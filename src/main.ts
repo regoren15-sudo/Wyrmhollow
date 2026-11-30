@@ -48,14 +48,23 @@ async function boot(): Promise<void> {
   if (at && at.length === 2 && at.every(Number.isFinite)) world.start = { x: at[0], y: at[1] };
   const hud = new Hud(world, renderOverview(world));
 
-  // render at the screen's real pixel density so pixel art stays sharp on phones
-  const dpr = Math.min(2, window.devicePixelRatio || 1); // 2x is sharp enough and keeps weaker phones fast
+  // Pixel-perfect canvas: one canvas pixel is exactly k screen pixels (k a whole number), so the
+  // browser never resamples the picture. Dense phone screens (dpr > 2) draw at half the device
+  // resolution and let CSS double it with nearest-neighbour scaling: just as sharp, far fewer pixels.
+  const canvasSize = () => {
+    const dpr = window.devicePixelRatio || 1;
+    const k = dpr > 2.2 ? 2 : 1;
+    return { w: Math.max(1, Math.floor((window.innerWidth * dpr) / k)), h: Math.max(1, Math.floor((window.innerHeight * dpr) / k)), zoom: k / dpr };
+  };
+  const cs = canvasSize();
   const game = new Phaser.Game({
-    type: Phaser.AUTO,
+    // ?canvas forces the Canvas 2D renderer (the fallback for browsers without WebGL)
+    type: params.has('canvas') ? Phaser.CANVAS : Phaser.AUTO,
     parent: 'game',
     pixelArt: true,
+    roundPixels: true,
     backgroundColor: '#1c1826',
-    scale: { mode: Phaser.Scale.NONE, width: Math.round(window.innerWidth * dpr), height: Math.round(window.innerHeight * dpr), zoom: 1 / dpr },
+    scale: { mode: Phaser.Scale.NONE, width: cs.w, height: cs.h, zoom: cs.zoom },
     scene: [],
     callbacks: {
       postBoot: (game) => {
@@ -69,8 +78,9 @@ async function boot(): Promise<void> {
     },
   });
   const fit = () => {
-    game.scale.resize(Math.round(window.innerWidth * dpr), Math.round(window.innerHeight * dpr));
-    game.scale.setZoom(1 / dpr);
+    const c = canvasSize();
+    game.scale.resize(c.w, c.h);
+    game.scale.setZoom(c.zoom);
   };
   window.addEventListener('resize', fit);
   window.addEventListener('orientationchange', () => setTimeout(fit, 200));

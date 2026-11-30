@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { buildHeroSheet } from '../gfx/hero';
 import { NatureSprites } from '../gfx/nature';
 import { BuildingSprites } from '../gfx/buildings';
+import { GradeFX, gradeAt } from './GradeFX';
 import { CHUNK, CHUNK_PX, ChunkLights, TILE, chunkLights, renderChunk, sunPhase } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { Biome, Deco, World, biomeAt, canStep, decoAt } from '../world/types';
@@ -32,6 +33,8 @@ export class WorldScene extends Phaser.Scene {
   private facing: Dir = 'down';
   private moving = false;
   private path: Pt[] = [];
+  private grade: GradeFX | null = null;
+  private gradeProbe: number[] = [];
   private marker!: Phaser.GameObjects.Graphics;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private onMove: (s: HeroState) => void = () => {};
@@ -110,16 +113,19 @@ export class WorldScene extends Phaser.Scene {
     const size = this.world.size * TILE;
     const cam = this.cameras.main;
     cam.setBounds(0, 0, size, size);
-    cam.startFollow(this.hero, true);
-    cam.setRoundPixels(true);
-    // colour grade: a touch richer and deeper, darker towards the corners (WebGL only)
-    if (this.renderer.type === Phaser.WEBGL && cam.postFX) {
+    // Pixel-perfect camera: the zoom is a whole number of screen pixels per art pixel, the view
+    // scrolls in steps of one screen pixel (not one art pixel, which made everything shake while
+    // walking), and every sprite is snapped to the screen-pixel grid when drawn.
+    cam.setRoundPixels(false); // Phaser's own rounding snaps the scroll to whole art pixels
+    Object.defineProperty(cam, 'renderRoundPixels', { get: () => Number.isInteger(cam.zoom), set: () => {} });
+    this.events.on(Phaser.Scenes.Events.PRE_RENDER, () => this.snapCamera());
+    // colour grading shader (WebGL only; the Canvas fallback just draws without it)
+    if (this.renderer.type === Phaser.WEBGL && !new URLSearchParams(location.search).has('nograde')) {
       try {
-        const cm = cam.postFX.addColorMatrix();
-        cm.saturate(0.04);
-        cm.contrast(0.07, true);
-        cam.postFX.addVignette(0.5, 0.5, 0.95, 0.26);
-      } catch { /* cosmetic only */ }
+        (this.renderer as Phaser.Renderer.WebGL.WebGLRenderer).pipelines.addPostPipeline('WyrmGrade', GradeFX);
+        cam.setPostPipeline('WyrmGrade');
+        this.grade = cam.getPostPipeline('WyrmGrade') as GradeFX;
+      } catch (e) { console.warn('grading unavailable', e); this.grade = null; }
     }
     this.applyZoom();
     this.scale.on('resize', () => this.applyZoom());
@@ -144,6 +150,12 @@ export class WorldScene extends Phaser.Scene {
       (window as unknown as { __wyrm: unknown }).__wyrm = {
         teleport: (x: number, y: number) => { this.path = []; this.tile = { x, y }; this.hero.setPosition(x * TILE + 8, y * TILE + 8); this.emitMove(); },
         pois: () => this.world.pois.map((p) => [p.x, p.y + 2]),
+        // where the hero lands on screen (device pixels from the centre): for jitter measurements
+        heroOnScreen: () => {
+          const c = this.cameras.main;
+          return [(this.hero.x - c.scrollX - c.width / 2) * c.zoom, (this.hero.y - c.scrollY - c.height / 2) * c.zoom, c.zoom];
+        },
+        walk: (dx: number, dy: number, n: number) => { this.path = Array.from({ length: n }, (_, k) => ({ x: this.tile.x + dx * (k + 1), y: this.tile.y + dy * (k + 1) })); },
       };
     }
     this.updateChunks(true);
@@ -152,6 +164,13 @@ export class WorldScene extends Phaser.Scene {
     this.villagers = new Villagers(this, this.world, () => ({ x: this.hero.x, y: this.hero.y }));
     this.villagers.dayNight = this.dayNight;
     this.emitMove();
+  }
+
+  /** Centre the view on the hero, on the screen-pixel grid. */
+  private snapCamera(): void {
+    const cam = this.cameras.main, z = cam.zoom;
+    const snap = (v: number) => Math.round(v * z) / z;
+    cam.setScroll(snap(this.hero.x) - cam.width / 2, snap(this.hero.y) - cam.height / 2);
   }
 
   private applyZoom(): void {
@@ -196,6 +215,17 @@ export class WorldScene extends Phaser.Scene {
     try {
       this.ambient.update(time, delta);
       this.dayNight.update(delta);
+      if (this.grade) {
+        this.grade.grade = gradeAt(this.dayNight.minutes / 60);
+        // safety net for weak devices: if the game runs slowly with grading on, switch it off
+        if (this.ready && this.gradeProbe.length < 180 && !new URLSearchParams(location.search).has("grade")) {
+          this.gradeProbe.push(delta);
+          if (this.gradeProbe.length === 180) {
+            const med = [...this.gradeProbe].sort((a, b) => a - b)[90];
+            if (med > 29) { this.cameras.main.removePostPipeline('WyrmGrade'); this.grade = null; console.info('colour grading off: device too slow', med); }
+          }
+        }
+      }
       this.villagers.update(delta);
     } catch (e) {
       console.warn('ambient update failed', e);

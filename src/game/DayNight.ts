@@ -16,12 +16,12 @@ const TINT: [number, [number, number, number]][] = [
   [0, [0.3, 0.34, 0.56]],
   [4.5, [0.32, 0.36, 0.58]],
   [5.5, [0.6, 0.52, 0.68]],   // blue hour before sunrise
-  [6.5, [0.98, 0.76, 0.74]],  // pink dawn
-  [8, [1, 0.93, 0.84]],       // warm morning
+  [6.5, [0.98, 0.82, 0.8]],   // pink dawn
+  [8, [1, 0.97, 0.92]],       // warm morning (the grading shader adds the sunlight warmth)
   [10, [1, 0.99, 0.95]],
   [14, [1, 1, 0.97]],         // neutral midday
-  [16.5, [1, 0.95, 0.84]],    // golden afternoon
-  [18.3, [1, 0.82, 0.64]],    // golden hour
+  [16.5, [1, 0.97, 0.9]],     // golden afternoon
+  [18.3, [1, 0.88, 0.74]],    // golden hour
   [19.5, [0.8, 0.58, 0.68]],  // violet dusk
   [20.7, [0.42, 0.42, 0.64]],
   [24, [0.3, 0.34, 0.56]],

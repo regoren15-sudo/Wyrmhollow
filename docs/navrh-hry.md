@@ -133,3 +133,12 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   (modrá hodinka, růžový úsvit, zlatá hodinka, fialový soumrak, modrá noc), blikající záře ohňů a pochodní
   (slabě i ve dne), sluneční paprsky mezi stromy v lese.
 - Další směr: místo přidávání objektů vylepšovat samotné vykreslování (vlastní WebGL shadery v Phaseru).
+- **Vykreslování (etapa „render“):**
+  - Pixel-perfect: plátno přesně v obrazových bodech zařízení (u hustých displejů polovina + CSS 2× nearest),
+    celočíselný zoom, kamera se posouvá po obrazových bodech (dříve po herních pixelech → chvění až 3 body),
+    všechny sprity se přichytávají k mřížce obrazovky; HUD je HTML nad plátnem.
+  - Vlastní GLSL shader (GradeFX): zkrocení sytosti (hlavně zelené), jemná S-křivka kontrastu, teplé světlo /
+    chladné stíny, tón podle hodiny, decentní vinětace; jasná teplá světla si nechávají barvu.
+  - Pojistky: Canvas 2D fallback (`?canvas`), automatické vypnutí shaderu na pomalém zařízení.
+  - Další etapa: přepracování generátoru Pix (koruny, skály, jemnější obrysy, stínování, fasády, méně vzorů,
+    klidnější tráva, jednotný směr světla).

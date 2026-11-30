@@ -6,3 +6,6 @@
 - Grafika se kreslí v kódu (`src/gfx/`), styl: dlaždice 16×16, 1px tmavý obrys (#14101c), stínování světlo zleva nahoře. Referenční návrh: `navrhy/mapa_v2.png`.
 - Svět musí být deterministický podle seedu (žádné Math.random v generátoru).
 - Plán etap a rozhodnutí: `docs/navrh-hry.md`.
+- Vykreslování: Phaser 3 WebGL (pixel-perfect kamera: celočíselný zoom, posun po obrazových bodech, `renderRoundPixels`),
+  barevné doladění shaderem `src/game/GradeFX.ts` (jen WebGL, při pomalém zařízení se samo vypne).
+  Canvas 2D fallback musí fungovat: testuj s `?canvas`; `?nograde` vypne shader, `?grade` vynutí.
