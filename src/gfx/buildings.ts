@@ -296,6 +296,7 @@ function flowerBox(p: Pix, x: number, y: number, w: number, r: Rnd): void {
   for (let k = 0; k < w; k++) p.set(x + k, y - 1, k % 2 ? [88, 141, 80] : pick(r, cols));
 }
 
+const door1 = (p: Pix, x: number, yBottom: number, w: number, h: number, s: Spec) => door(p, x, yBottom, w, h, s);
 function door(p: Pix, x: number, yBottom: number, w: number, h: number, s: Spec): void {
   const top = yBottom - h + 1;
   const wood: RGB = s.wall === 'plank' || s.wall === 'log' ? [96, 62, 40] : [128, 82, 50];
@@ -340,7 +341,7 @@ function snowOnRoof(p: Pix, x0: number, x1: number, y0: number, y1: number, r: R
 }
 
 // ------------------------------------------------------------------ house
-function house(r: Rnd, s: Spec): Pix {
+function house(r: Rnd, s: Spec, doorCenter?: number): Pix {
   const W = s.w * 16;
   const wallH = s.storeys === 2 ? 44 : 28;
   const roofH = s.roof === 'flat' ? 10 : Math.round(s.h * 16 * 0.72);
@@ -367,7 +368,7 @@ function house(r: Rnd, s: Spec): Pix {
   // door and windows
   // doors sized for the 16px-tall people who use them
   const doorW = s.sign === 'mug' ? 11 : 9, doorH = s.arched ? 17 : 16;
-  const dx = Math.round(W / 2 - doorW / 2) + (s.w >= 4 ? pick(r, [-10, 0, 10]) : 0);
+  const dx = doorCenter !== undefined ? Math.round(doorCenter - doorW / 2) : Math.round(W / 2 - doorW / 2) + (s.w >= 4 ? pick(r, [-10, 0, 10]) : 0);
   const floorY = wy1 - 2;
   const slots: number[] = [];
   for (let x = 6; x <= W - 13; x += 14) if (x + 9 < dx - 2 || x > dx + doorW + 3) slots.push(x);
@@ -402,6 +403,139 @@ function house(r: Rnd, s: Spec): Pix {
     else { p.rect(sx + 2, sy + 4, sx + 5, sy + 6, ic); p.set(sx + 3, sy + 3, ic); }
   }
   return p.outlined();
+}
+
+
+/**
+ * A house turned 90 degrees: the gable end faces the viewer and the ridge runs away from us.
+ * door: 'front' in the gable wall, 'left'/'right' round the side under a little porch roof,
+ * 'none' for a wing of a bigger house. `pad` adds room on both sides for the side porch.
+ */
+function endHouse(r: Rnd, s: Spec, door: 'front' | 'left' | 'right' | 'none', pad = 0): Pix {
+  const Wb = s.w * 16;
+  const W = Wb + pad * 2;
+  const wallH = s.storeys === 2 ? 40 : 26;
+  const gh = Math.round(Wb * 0.36);           // height of the gable triangle
+  const depth = Math.round(s.h * 16 * 0.5);   // how far back the roof runs (foreshortened)
+  const top = 5;
+  const H = top + depth + gh + wallH;
+  const p = new Pix(W, H);
+  const x0 = pad + 1, x1 = pad + Wb - 2, cx = (x0 + x1) / 2;
+  const wy0 = H - wallH, wy1 = H - 1;
+  const apex = wy0 - gh;
+  const edge = (x: number) => wy0 - gh * (1 - Math.abs(x - cx) / ((x1 - x0) / 2 + 1)); // gable outline
+  drawWall(p, x0, x1, wy0, wy1, s, r);
+  // chimney behind the ridge
+  if (s.chimneys) chimney(p, Math.round(cx) + ri(r, 2, 5), top + ri(r, 0, 3), apex - depth + 8, s);
+  // the roof: two planes running back from the gable; courses parallel to the eaves
+  const hw = (x1 - x0) / 2 + 2;
+  for (let x = x0 - 2; x <= x1 + 2; x++) {
+    const e = Math.round(edge(Math.min(x1 + 1, Math.max(x0 - 1, x)))) + 1;
+    const dist = Math.abs(x - cx);
+    const plane = x < cx - 0.5 ? -1 : x > cx + 0.5 ? 1 : 0;
+    for (let y = e - depth; y <= e; y++) {
+      let c = roofColor(s, y, Math.round(hw - dist), 0, Math.round(hw), plane);
+      if (plane < 0) c = lt(c, 8);
+      if (Math.abs(x - cx) < 0.6) c = lt(s.roofTint, 45); // ridge
+      if (x === x0 - 2) c = lt(s.roofTint, 40);
+      if (x === x1 + 2) c = dk(s.roofTint, 0.5);
+      if (y === e - depth) c = plane < 0 ? lt(s.roofTint, 30) : dk(s.roofTint, 0.7); // far end
+      p.set(x, y, c);
+    }
+    // bargeboard along the gable
+    p.set(x, e, x < cx ? lt(s.roofTint, 40) : dk(s.roofTint, 0.55));
+    p.set(x, e + 1, dk(s.roofTint, 0.45));
+  }
+  // gable wall
+  for (let y = apex + 2; y < wy0; y++)
+    for (let x = x0; x <= x1; x++) if (y > edge(x) + 1.5) p.set(x, y, s.wall === 'log' ? lt(s.wallTint, 8) : s.wall === 'timber' ? lt(s.wallTint, 4) : s.wallTint);
+  if (s.wall === 'timber') for (let y = Math.round(apex + 3); y < wy0; y++) p.set(Math.round(cx), y, BEAM);
+  if (s.roof === 'thatch' || s.roof === 'moss') for (let x = x0; x <= x1; x++) p.set(x, wy0, dk(s.wallTint, 0.7));
+  if (s.snow) snowOnRoof(p, x0 - 2, x1 + 2, top, apex - 2, r);
+  // gable window
+  if (gh >= 9) { const wy = Math.round(wy0 - gh * 0.55); window1(p, Math.round(cx) - 2, wy - 2, 4, 5, null); }
+  // front wall: door and windows
+  const floorY = wy1 - 2, doorW = 9, doorH = s.arched ? 17 : 16;
+  const dcx = Math.round(cx - doorW / 2 + 0.5);
+  const winY = s.storeys === 2 ? [wy0 + 6, wy0 + 22] : [wy0 + 7];
+  winY.forEach((y, k) => {
+    const last = k === winY.length - 1;
+    const xs = door === 'front' && last ? [x0 + 3, x1 - 9] : Wb >= 40 ? [x0 + 5, x1 - 11] : [Math.round(cx) - 3];
+    for (const wx of xs) {
+      if (door === 'front' && last && Wb < 40) continue;
+      window1(p, wx, y, 6, 7, s.shutter);
+      if (s.flowers && last && r() < 0.6) flowerBox(p, wx, y + 8, 6, r);
+    }
+  });
+  if (door === 'front') {
+    door1(p, dcx, floorY, doorW, doorH, s);
+    if (s.lantern) { p.rect(dcx + doorW + 1, floorY - 9, dcx + doorW + 2, floorY - 8, [250, 210, 90]); }
+  } else if (door === 'left' || door === 'right') {
+    // the entrance is round the side: a small porch roof, a post, a step and a lantern show where
+    const sgn = door === 'left' ? -1 : 1;
+    const wx = door === 'left' ? x0 : x1;
+    const py = floorY - 19;
+    for (let k = 0; k <= pad + 1; k++) {
+      const x = wx + sgn * k;
+      for (let y = py + Math.floor(k / 3); y <= py + 3 + Math.floor(k / 3); y++) p.set(x, y, y === py + Math.floor(k / 3) ? lt(s.roofTint, 30) : roofColor(s, x, y, py, py + 4, 0));
+    }
+    const postX = wx + sgn * (pad - 1);
+    p.rect(postX, py + 4 + Math.floor(pad / 3), postX, floorY, BEAM);
+    p.rect(wx + sgn * 1, floorY - 1, wx + sgn * (pad - 2), floorY, [150, 146, 150]);
+    // a sliver of the door frame at the corner
+    p.rect(wx, floorY - 16, wx, floorY - 1, [64, 42, 30]);
+    if (s.lantern) p.rect(wx + sgn * 2, py + 5, wx + sgn * 3, py + 6, [250, 210, 90]);
+  }
+  if (s.ivy) {
+    const ix = r() < 0.5 ? x0 + 1 : x1 - 4;
+    for (let y = wy1 - 2; y > wy0 + ri(r, 2, 8); y--) for (let k = 0; k < 3; k++) if ((y * 3 + k * 5) % 4 !== 0) p.set(ix + k, y, (y + k) % 3 ? [85, 123, 69] : [124, 162, 94]);
+  }
+  return p.outlined();
+}
+
+/** Paste `src` onto `dst` at (ox, oy), moving the windows/chimneys it recorded since `mark`. */
+function paste(dst: Pix, src: Pix, ox: number, oy: number, mark: { w: number; c: number }): void {
+  for (let y = 0; y < src.h; y++)
+    for (let x = 0; x < src.w; x++) {
+      const i = (y * src.w + x) * 4;
+      if (src.data[i + 3]) dst.set(ox + x, oy + y, [src.data[i], src.data[i + 1], src.data[i + 2]]);
+    }
+  for (let k = mark.w; k < collect.windows.length; k++) { const w = collect.windows[k]; collect.windows[k] = [w[0] + ox, w[1] + oy, w[2], w[3]]; }
+  for (let k = mark.c; k < collect.chimneys.length; k++) { const c = collect.chimneys[k]; collect.chimneys[k] = [c[0] + ox, c[1] + oy]; }
+}
+
+/** L-shaped house: the main block, and a gabled wing coming forward on one side. */
+function lHouse(r: Rnd, s: Spec, wingLeft: boolean): Pix {
+  const W = s.w * 16;
+  // main block: one row shallower, its door in the inner corner
+  const main: Spec = { ...s, h: s.h - 1, form: 'hip', porch: false };
+  const freeL = wingLeft ? 32 : 0, freeR = wingLeft ? W : W - 32;
+  const doorTile = wingLeft ? 2 + Math.floor((s.w - 2) / 2) : Math.floor((s.w - 2) / 2);
+  const m0 = { w: collect.windows.length, c: collect.chimneys.length };
+  const a = house(r, main, Math.min(freeR - 8, Math.max(freeL + 8, doorTile * 16 + 8)));
+  const ma = { w: m0.w, c: m0.c };
+  const wing: Spec = { ...s, w: 2, h: s.h, chimneys: 0, porch: false, ivy: false };
+  const m1 = { w: collect.windows.length, c: collect.chimneys.length };
+  const b = endHouse(r, wing, 'none');
+  const H = Math.max(a.h + 16, b.h);
+  const out = new Pix(W + 2, H);
+  // paste main first (it is further back), then the wing in front
+  const keepW = collect.windows.slice(m1.w), keepC = collect.chimneys.slice(m1.c);
+  collect.windows.length = m1.w; collect.chimneys.length = m1.c;
+  paste(out, a, 0, H - 16 - a.h, ma);
+  const m2 = { w: collect.windows.length, c: collect.chimneys.length };
+  collect.windows.push(...keepW); collect.chimneys.push(...keepC);
+  const wx = wingLeft ? 0 : W - 32;
+  // the main block's wall disappears behind the wing
+  paste(out, b, wx, H - b.h, m2);
+  // shadow where the wing meets the main wall
+  const sx = wingLeft ? wx + b.w : wx - 1;
+  for (let y = H - 16 - 26; y < H - 16; y++) for (let k = 0; k < 3; k++) {
+    const x = wingLeft ? sx + k : sx - k;
+    const i = (y * out.w + x) * 4;
+    if (out.data[i + 3]) out.set(x, y, dk([out.data[i], out.data[i + 1], out.data[i + 2]], 0.7 + k * 0.1));
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ special buildings
@@ -1271,7 +1405,7 @@ export class BuildingSprites {
   }
 
   private key(s: Structure): string {
-    return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}`;
+    return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}:${s.form ?? ''}`;
   }
 
   get(s: Structure): HTMLCanvasElement {
@@ -1284,7 +1418,14 @@ export class BuildingSprites {
     const theme = (THEMES[themeName as Theme] ? themeName : 'meadow') as Theme;
     let p: Pix;
     switch (s.kind) {
-      case 'house': p = house(r, randomSpec(r, theme, s.w, s.h, region)); break;
+      case 'house': {
+        const sp = randomSpec(r, theme, s.w, s.h, region);
+        if (sp.roof === 'flat') { p = house(r, sp); break; }
+        if (s.form === 'L' || s.form === 'R') p = lHouse(r, sp, s.form === 'L');
+        else if (s.form) p = endHouse(r, sp, s.form === 'endL' ? 'left' : s.form === 'endR' ? 'right' : 'front', s.form === 'end' ? 0 : 9);
+        else p = house(r, sp);
+        break;
+      }
       case 'inn': {
         const sp = randomSpec(r, theme, s.w, s.h, region);
         Object.assign(sp, { storeys: 2, form: sp.roof === 'flat' ? 'side' : 'cross', sign: 'mug', porch: true, lantern: true });

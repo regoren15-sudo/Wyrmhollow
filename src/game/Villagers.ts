@@ -5,7 +5,7 @@ import type { RGB } from '../gfx/pixel';
 import { TILE } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { mulberry32 } from '../world/rng';
-import { Paving, Poi, VillageTrait, World, canStep, isWalkable } from '../world/types';
+import { Paving, Poi, VillageTrait, World, canStep, doorOf, isWalkable } from '../world/types';
 import type { DayNight } from './DayNight';
 
 /**
@@ -127,7 +127,7 @@ export class Villagers {
     for (const st of w.structures) {
       if (!near(st.x, st.y)) continue;
       if (homes.has(st.kind)) {
-        const d = { x: st.x + Math.floor(st.w / 2), y: st.y + st.h };
+        const d = doorOf(st);
         if (isWalkable(w, d.x, d.y)) doors.push(d);
       }
       if (['fishrack', 'nets', 'logpile', 'ore', 'minecart', 'stall', 'sawmill', 'scarecrow', 'mine', 'target', 'weaponrack', 'tent', 'wagon', 'campfire', 'banner'].includes(st.kind)) {

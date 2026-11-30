@@ -1,7 +1,7 @@
 import { NameGen } from './names';
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
-import { Biome, Deco, Paving, Poi, PoiKind, Region, Structure, StructureKind, VillageTrait, World, isBlockingDeco, isWaterBiome } from './types';
+import { Biome, Deco, Paving, Poi, PoiKind, Region, Structure, StructureKind, VillageTrait, World, doorOf, isBlockingDeco, isWaterBiome } from './types';
 
 const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
 
@@ -208,16 +208,37 @@ class Features {
    * and two clear tiles in front. Returns the door tile.
    */
   private building(kind: StructureKind, cx: number, cy: number, wdt: number, hgt: number, L: number, dMin: number, dMax: number, dir?: number, spread = Math.PI): Pt | null {
+    // houses come in three layouts: long side to the street, gable end to the street, or L-shaped
+    let form: Structure['form'];
+    if (kind === 'house' && this.theme.split('|')[0] !== 'desert') {
+      const roll = this.rnd();
+      if (roll < 0.3) { form = 'end'; wdt = wdt >= 4 ? 3 : 2; hgt = hgt >= 3 ? 4 : 3; }
+      else if (roll < 0.52 && wdt >= 4) { form = this.rnd() < 0.5 ? 'L' : 'R'; hgt = 3; }
+    }
     for (let tries = 0; tries < 70; tries++) {
       const a = dir === undefined ? this.rnd() * Math.PI * 2 : dir + (this.rnd() * 2 - 1) * spread, d = dMin + this.rnd() * (dMax - dMin);
       const bx = Math.round(cx + Math.cos(a) * d - wdt / 2), by = Math.round(cy + Math.sin(a) * d * 0.85 - hgt / 2);
       if (!this.room(bx, by, wdt, hgt, L, 1)) continue;
-      const door = { x: bx + Math.floor(wdt / 2), y: by + hgt };
-      if (!this.fits(door.x, door.y, 1, 2, L) && this.w.paving[this.i(door.x, door.y)] !== Paving.Plaza) continue;
-      this.put(kind, bx, by, wdt, hgt);
+      let f = form;
+      // a gable-end house may have its entrance round the side, facing the square
+      if (f === 'end' && this.rnd() < 0.55) f = bx + wdt / 2 < cx ? 'endR' : 'endL';
+      const probe: Structure = { kind, x: bx, y: by, w: wdt, h: hgt, variant: 0, form: f };
+      const door = doorOf(probe);
+      const inside = f === 'L' || f === 'R';
+      const below = inside ? { x: door.x, y: by + hgt } : f === 'endL' || f === 'endR' ? { x: door.x + (f === 'endL' ? -1 : 1), y: door.y } : { x: door.x, y: door.y + 1 };
+      const ok = (x: number, y: number) => this.fits(x, y, 1, 1, L) || this.w.paving[this.i(x, y)] === Paving.Plaza;
+      if (!(inside || ok(door.x, door.y)) || !ok(below.x, below.y)) continue;
+      const st = this.put(kind, bx, by, wdt, hgt);
+      if (f) st.form = f;
+      if (inside) {
+        // the inner corner of the L stays open ground
+        const x0 = f === 'L' ? bx + 2 : bx, x1 = f === 'L' ? bx + wdt - 1 : bx + wdt - 3;
+        for (let x = x0; x <= x1; x++) this.w.solid[this.i(x, by + hgt - 1)] = 0;
+      }
       this.doors.push(door);
       // a few things leaning against the front wall
       for (const sx of [bx - 1, bx + wdt]) {
+        if (sx === door.x && by + hgt - 1 === door.y) continue;
         if (this.rnd() < 0.45 && this.fits(sx, by + hgt - 1, 1, 1, L)) {
           const k = pick(this.rnd, ['barrel', 'crate', 'woodpile', 'barrel', 'flowers', 'bench'] as StructureKind[]);
           this.put(k, sx, by + hgt - 1, 1, 1);
@@ -226,7 +247,8 @@ class Features {
       // sometimes a fenced vegetable garden beside the house
       if (kind === 'house' && this.rnd() < 0.35) {
         const gw = 3, gh = 2, gx = this.rnd() < 0.5 ? bx - gw - 1 : bx + wdt + 1, gy = by + hgt - gh;
-        if (this.room(gx, gy - 1, gw, gh + 1, L, 0)) {
+        const blocks = door.x >= gx - 1 && door.x <= gx + gw && door.y >= gy - 1 && door.y <= gy + gh;
+        if (!blocks && this.room(gx, gy - 1, gw, gh + 1, L, 0)) {
           for (let yy = gy; yy < gy + gh; yy++) for (let xx = gx; xx < gx + gw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Garden; this.w.deco[this.i(xx, yy)] = Deco.None; }
           this.put('fence', gx, gy - 1, gw, 1);
         }

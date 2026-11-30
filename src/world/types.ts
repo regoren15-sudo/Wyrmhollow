@@ -164,6 +164,24 @@ export interface Structure {
   variant: number;
   /** Building style of the settlement (meadow, forest, snow, desert, coast, town). */
   theme?: string;
+  /**
+   * House layout: undefined = long side to the viewer; 'end' = gable end to the viewer
+   * ('endL'/'endR' with the entrance on the west/east side); 'L'/'R' = L-shaped with a wing
+   * coming forward on the left/right and the door in the inner corner.
+   */
+  form?: 'end' | 'endL' | 'endR' | 'L' | 'R';
+}
+
+/** The tile in front of a building's entrance. */
+export function doorOf(st: Structure): { x: number; y: number } {
+  const by = st.y + st.h;
+  switch (st.form) {
+    case 'endL': return { x: st.x - 1, y: by - 1 };
+    case 'endR': return { x: st.x + st.w, y: by - 1 };
+    case 'L': return { x: st.x + 2 + Math.floor((st.w - 2) / 2), y: by - 1 };
+    case 'R': return { x: st.x + Math.floor((st.w - 2) / 2), y: by - 1 };
+  }
+  return { x: st.x + Math.floor(st.w / 2), y: by };
 }
 
 export function idx(w: World, x: number, y: number): number {
