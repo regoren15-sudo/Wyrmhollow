@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { buildCritters, cloudShadow } from '../gfx/critters';
+import type { DayNight } from './DayNight';
 import { TILE } from '../gfx/terrain';
 import { Biome, Deco, World, biomeAt, decoAt, isWaterBiome, isWalkable, canStep } from '../world/types';
 
@@ -32,6 +33,9 @@ export class Ambient {
   private nextBirds = 4000;
   private nextFish = 2000;
   private readonly wind = { x: 7, y: 2.5 };
+  dayNight: DayNight | null = null;
+  private smokeCount = 0;
+  private fireflies: { s: Phaser.GameObjects.Image; vx: number; vy: number; t: number }[] = [];
 
   constructor(private scene: Phaser.Scene, private world: World, private hero: () => { x: number; y: number }) {
     for (const set of buildCritters()) {
@@ -45,6 +49,18 @@ export class Ambient {
       scene.anims.create({ key: set.key, frames: set.frames.map((_, i) => ({ key: set.key, frame: i })), frameRate: 8, repeat: -1 });
     }
     for (let i = 0; i < 3; i++) scene.textures.addCanvas(`cloud${i}`, cloudShadow(i * 7919 + 17).toCanvas());
+    // smoke puff and firefly
+    const puff = document.createElement('canvas');
+    puff.width = 7; puff.height = 6;
+    const pc = puff.getContext('2d')!;
+    for (const [x, y, c] of [[2, 0, '#d8d4dc'], [3, 0, '#d8d4dc'], [4, 0, '#c8c4cc'], [1, 1, '#e4e0e8'], [2, 1, '#e8e4ec'], [3, 1, '#d8d4dc'], [4, 1, '#c8c4cc'], [5, 1, '#b8b4bc'], [0, 2, '#d8d4dc'], [1, 2, '#e8e4ec'], [2, 2, '#e4e0e8'], [3, 2, '#d8d4dc'], [4, 2, '#c8c4cc'], [5, 2, '#b8b4bc'], [6, 2, '#a8a4ac'], [1, 3, '#d8d4dc'], [2, 3, '#d0ccd4'], [3, 3, '#c8c4cc'], [4, 3, '#b8b4bc'], [5, 3, '#a8a4ac'], [2, 4, '#b8b4bc'], [3, 4, '#b0acb4'], [4, 4, '#a8a4ac']] as [number, number, string][]) { pc.fillStyle = c; pc.fillRect(x, y, 1, 1); }
+    scene.textures.addCanvas('puff', puff);
+    const ff = document.createElement('canvas');
+    ff.width = ff.height = 3;
+    const fc = ff.getContext('2d')!;
+    fc.fillStyle = '#6a8a20'; fc.fillRect(0, 1, 3, 1); fc.fillRect(1, 0, 1, 3);
+    fc.fillStyle = '#f4ff90'; fc.fillRect(1, 1, 1, 1);
+    scene.textures.addCanvas('firefly', ff);
     const v = scene.cameras.main.worldView;
     for (let i = 0; i < 4; i++) {
       const img = scene.add.image(rnd(v.x - 100, v.right + 100), rnd(v.y - 60, v.bottom + 60), `cloud${i % 3}`)
@@ -82,6 +98,50 @@ export class Ambient {
     this.updateBirds(time, dt);
     this.updateClouds(dt);
     this.updateSnow(dt);
+    this.updateSmoke();
+    this.updateFireflies(dt);
+  }
+
+  // ---------------------------------------------------------------- chimney smoke & fireflies
+  private updateSmoke(): void {
+    if (!this.dayNight || this.smokeCount > 60) return;
+    const v = this.view();
+    const chimneys = this.dayNight.chimneysIn(new Phaser.Geom.Rectangle(v.x - 16, v.y - 16, v.width + 32, v.height + 64));
+    if (!chimneys.length) return;
+    // more fires are lit in the evening and at night
+    const rate = 0.025 + this.dayNight.darkness * 0.03;
+    for (const [x, y] of chimneys) {
+      if (Math.random() > rate) continue;
+      this.smokeCount++;
+      const s = this.scene.add.image(x + rnd(-1, 1), y, 'puff').setDepth(D_AIR).setAlpha(0.85).setScale(0.7);
+      this.scene.tweens.add({
+        targets: s, y: y - rnd(18, 28), x: x + this.wind.x * rnd(1.6, 2.6), alpha: 0, scale: rnd(1.6, 2.2),
+        duration: rnd(1800, 2800), ease: 'Sine.easeOut',
+        onComplete: () => { s.destroy(); this.smokeCount--; },
+      });
+    }
+  }
+
+  private updateFireflies(dt: number): void {
+    const night = this.dayNight?.darkness ?? 0;
+    const want = night > 0.5 ? 14 : 0;
+    if (this.fireflies.length < want && Math.random() < 0.15) {
+      const { tx, ty } = this.randomTileInView(-16);
+      const b = biomeAt(this.world, tx, ty);
+      if (b === Biome.Forest || b === Biome.Grass || b === Biome.Swamp) {
+        const s = this.scene.add.image(tx * TILE + 8, ty * TILE + 4, 'firefly').setDepth(42).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+        this.fireflies.push({ s, vx: rnd(-6, 6), vy: rnd(-4, 4), t: rnd(0, 6) });
+      }
+    }
+    for (let i = this.fireflies.length - 1; i >= 0; i--) {
+      const f = this.fireflies[i];
+      f.t += dt;
+      if (Math.random() < 0.02) { f.vx = rnd(-8, 8); f.vy = rnd(-5, 5); }
+      f.s.x += f.vx * dt; f.s.y += f.vy * dt;
+      const blink = Math.max(0, Math.sin(f.t * 2.2)) * Math.min(1, night * 1.5);
+      f.s.setAlpha(this.fireflies.length > want ? f.s.alpha - dt : blink);
+      if (this.outside(f.s.x, f.s.y, 40) || (this.fireflies.length > want && f.s.alpha <= 0)) { f.s.destroy(); this.fireflies.splice(i, 1); }
+    }
   }
 
   // ---------------------------------------------------------------- water
@@ -124,7 +184,7 @@ export class Ambient {
   private updateFlyers(time: number, dt: number): void {
     // spawn
     const want = 6;
-    if (this.flyers.length < want && Math.random() < 0.08) {
+    if (this.flyers.length < want && Math.random() < 0.08 && (this.dayNight?.darkness ?? 0) < 0.4) {
       const { tx, ty } = this.randomTileInView(-16);
       const b = biomeAt(this.world, tx, ty);
       let key: string | null = null;

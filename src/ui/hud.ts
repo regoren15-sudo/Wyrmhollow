@@ -12,6 +12,8 @@ export class Hud {
   private title!: HTMLElement;
   private region!: HTMLElement;
   private coords!: HTMLElement;
+  private clockEl!: HTMLElement;
+  private lastClock: { day: number; hh: string; mm: string; isNight: boolean } | null = null;
   private mini!: HTMLCanvasElement;
   private mapDlg!: HTMLElement;
   private big!: HTMLCanvasElement;
@@ -28,6 +30,7 @@ export class Hud {
         <div class="row"><span class="title">Wyrmhollow</span><button class="btn small" data-act="lang"></button></div>
         <div class="region"></div>
         <div class="coords"></div>
+        <div class="clock"></div>
       </div>
       <canvas class="panel minimap" width="${MINI}" height="${MINI}"></canvas>
       <div class="dpad">
@@ -48,6 +51,7 @@ export class Hud {
     this.title = q('.title');
     this.region = q('.region');
     this.coords = q('.coords');
+    this.clockEl = q('.clock');
     this.mini = q('.minimap');
     this.mapDlg = q('.overlay');
     this.big = q('.bigmap');
@@ -110,7 +114,13 @@ export class Hud {
       legend.append(item);
     }
     if (!this.mapDlg.classList.contains('hidden')) this.openMap();
+    if (this.lastClock) this.setClock(this.lastClock);
     this.update(this.state);
+  }
+
+  setClock(c: { day: number; hh: string; mm: string; isNight: boolean }): void {
+    this.lastClock = c;
+    this.clockEl.textContent = `${c.isNight ? '☾' : '☀'} ${t().day} ${c.day} · ${c.hh}:${c.mm}`;
   }
 
   /** The place the hero is currently in, if any. */

@@ -2,11 +2,12 @@ import Phaser from 'phaser';
 import { buildHeroSheet } from '../gfx/hero';
 import { NatureSprites } from '../gfx/nature';
 import { BuildingSprites } from '../gfx/buildings';
-import { CHUNK, CHUNK_PX, TILE, renderChunk } from '../gfx/terrain';
+import { CHUNK, CHUNK_PX, ChunkLights, TILE, chunkLights, renderChunk } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { Biome, World, biomeAt, canStep } from '../world/types';
 import { input, Dir } from './input';
 import { Ambient } from './Ambient';
+import { DayNight } from './DayNight';
 import type { FromWorker, ToWorker } from '../workers/world.worker';
 
 export interface HeroState { x: number; y: number; biome: number }
@@ -39,16 +40,20 @@ export class WorldScene extends Phaser.Scene {
   private pending = new Set<string>();
   private onReady: () => void = () => {};
   private ready = false;
+  dayNight!: DayNight;
+  private onClock: (c: ReturnType<DayNight['clock']>) => void = () => {};
+  private clockTimer = 0;
 
   constructor() { super('world'); }
 
-  init(data: { world: World; painter: Worker | null; onMove: (s: HeroState) => void; onReady?: () => void }): void {
+  init(data: { world: World; painter: Worker | null; onMove: (s: HeroState) => void; onReady?: () => void; onClock?: (c: ReturnType<DayNight['clock']>) => void }): void {
+    this.onClock = data.onClock ?? (() => {});
     this.world = data.world;
     this.onMove = data.onMove;
     this.painter = data.painter;
     this.onReady = data.onReady ?? (() => {});
     this.painter?.addEventListener('message', (e: MessageEvent<FromWorker>) => {
-      if (e.data.type === 'chunk') this.chunkArrived(e.data.cx, e.data.cy, e.data.ground, e.data.over);
+      if (e.data.type === 'chunk') this.chunkArrived(e.data.cx, e.data.cy, e.data.ground, e.data.over, e.data.lights);
     });
     this.tile = { ...data.world.start };
   }
@@ -86,8 +91,11 @@ export class WorldScene extends Phaser.Scene {
       this.flashMarker(tx, ty, 0xfad25a);
     });
 
+    const hourParam = Number(new URLSearchParams(location.search).get('time'));
+    this.dayNight = new DayNight(this, Number.isFinite(hourParam) && hourParam > 0 ? hourParam : 8);
     this.updateChunks(true);
     this.ambient = new Ambient(this, this.world, () => ({ x: this.hero.x, y: this.hero.y }));
+    this.ambient.dayNight = this.dayNight;
     this.emitMove();
   }
 
@@ -130,6 +138,9 @@ export class WorldScene extends Phaser.Scene {
     if (!this.moving) this.tryStep();
     this.updateChunks(false);
     this.ambient.update(time, delta);
+    this.dayNight.update(delta);
+    this.clockTimer -= delta;
+    if (this.clockTimer <= 0) { this.clockTimer = 1000; this.onClock(this.dayNight.clock()); }
   }
 
   private tryStep(): void {
@@ -201,7 +212,7 @@ export class WorldScene extends Phaser.Scene {
     } else {
       for (const [cx, cy] of want.slice(0, all ? want.length : 1)) {
         const imgs = renderChunk(this.world, this.sprites, this.buildings, cx, cy);
-        this.addChunk(cx, cy, imgs.ground, imgs.over);
+        this.addChunk(cx, cy, imgs.ground, imgs.over, chunkLights(this.world, this.buildings, cx, cy));
       }
     }
     if (!this.ready && !this.pending.size && !want.length) { this.ready = true; this.onReady(); }
@@ -212,11 +223,12 @@ export class WorldScene extends Phaser.Scene {
         ch.ground.destroy(); ch.over.destroy();
         ch.keys.forEach((k) => this.textures.remove(k));
         this.chunks.delete(key);
+        this.dayNight.removeChunk(key);
       }
     }
   }
 
-  private chunkArrived(cx: number, cy: number, ground: ImageBitmap, over: ImageBitmap): void {
+  private chunkArrived(cx: number, cy: number, ground: ImageBitmap, over: ImageBitmap, lights: ChunkLights): void {
     const k = `${cx},${cy}`;
     this.pending.delete(k);
     if (this.chunks.has(k)) { ground.close(); over.close(); return; }
@@ -227,15 +239,16 @@ export class WorldScene extends Phaser.Scene {
       b.close();
       return c;
     };
-    this.addChunk(cx, cy, toCanvas(ground), toCanvas(over));
+    this.addChunk(cx, cy, toCanvas(ground), toCanvas(over), lights);
   }
 
-  private addChunk(cx: number, cy: number, groundC: HTMLCanvasElement, overC: HTMLCanvasElement): void {
+  private addChunk(cx: number, cy: number, groundC: HTMLCanvasElement, overC: HTMLCanvasElement, lights: ChunkLights): void {
     const gk = `cg-${cx}-${cy}`, ok = `co-${cx}-${cy}`;
     this.textures.addCanvas(gk, groundC);
     this.textures.addCanvas(ok, overC);
     const ground = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, gk).setOrigin(0).setDepth(0);
     const over = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, ok).setOrigin(0).setDepth(20);
     this.chunks.set(`${cx},${cy}`, { ground, over, keys: [gk, ok] });
+    this.dayNight.addChunk(`${cx},${cy}`, lights);
   }
 }

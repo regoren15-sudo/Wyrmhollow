@@ -63,6 +63,7 @@ async function boot(): Promise<void> {
           world, painter,
           onMove: (s: Parameters<Hud['update']>[0]) => hud.update(s),
           onReady: () => { clearInterval(spin); loading.remove(); },
+          onClock: (c: Parameters<Hud['setClock']>[0]) => hud.setClock(c),
         });
       },
     },

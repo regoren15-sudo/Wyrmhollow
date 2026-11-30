@@ -241,7 +241,12 @@ function drawCrossGable(p: Pix, cx: number, gw: number, yEave: number, yTop: num
 }
 
 // ------------------------------------------------------------------ details
+/** Where the lit windows and smoking chimneys of the sprite being drawn are (sprite pixels). */
+export interface SpriteMeta { w: number; h: number; windows: [number, number, number, number][]; chimneys: [number, number][] }
+let collect: { windows: [number, number, number, number][]; chimneys: [number, number][] } = { windows: [], chimneys: [] };
+
 function window1(p: Pix, x: number, y: number, w: number, h: number, shutter: RGB | null): void {
+  collect.windows.push([x, y, w, h]);
   p.rect(x - 1, y - 1, x + w, y + h, [70, 48, 34]);
   p.rect(x, y, x + w - 1, y + h - 1, GLASS);
   p.rect(x, y + Math.floor(h / 2), x + w - 1, y + Math.floor(h / 2), [70, 48, 34]);
@@ -280,6 +285,8 @@ function door(p: Pix, x: number, yBottom: number, w: number, h: number, s: Spec)
 }
 
 function chimney(p: Pix, x: number, y0: number, y1: number, s: Spec): void {
+  const ex = collect.chimneys.find(([cx]) => cx === x + 2);
+  if (ex) ex[1] = Math.min(ex[1], y0 - 1); else collect.chimneys.push([x + 2, y0 - 1]);
   const c: RGB = s.wall === 'brick' ? [168, 84, 64] : [150, 146, 150];
   for (let y = y0; y <= y1; y++)
     for (let xx = x; xx < x + 5; xx++) {
@@ -529,7 +536,8 @@ function bigCastle(r: Rnd): Pix {
   // dormer + chimney
   p.rect(92, 14, 100, 24, shadeC(STONE, 0.95)); p.rect(94, 17, 98, 23, [250, 214, 110]); p.rect(91, 12, 101, 14, dk(roofT, 0.8));
   // windows of the keep (lit) + banners + door with steps
-  for (const wy of [44, 70]) for (const wx of [72, 88, 104, 118]) { p.rect(wx - 1, wy - 1, wx + 4, wy + 8, [56, 50, 58]); p.rect(wx, wy, wx + 3, wy + 7, [250, 206, 100]); p.rect(wx, wy, wx + 3, wy, [255, 240, 180]); p.rect(wx + 1, wy + 3, wx + 2, wy + 3, [200, 150, 70]); }
+  collect.windows.push([94, 17, 5, 7]);
+  for (const wy of [44, 70]) for (const wx of [72, 88, 104, 118]) { collect.windows.push([wx, wy, 4, 8]); p.rect(wx - 1, wy - 1, wx + 4, wy + 8, [56, 50, 58]); p.rect(wx, wy, wx + 3, wy + 7, [250, 206, 100]); p.rect(wx, wy, wx + 3, wy, [255, 240, 180]); p.rect(wx + 1, wy + 3, wx + 2, wy + 3, [200, 150, 70]); }
   for (const bx of [66, 122]) { p.rect(bx, 52, bx + 4, 72, [190, 40, 50]); p.rect(bx + 4, 52, bx + 4, 72, [130, 24, 34]); p.rect(bx + 1, 58, bx + 3, 61, [250, 210, 80]); p.set(bx + 1, 73, [190, 40, 50]); p.set(bx + 3, 73, [190, 40, 50]); }
   p.rect(88, 96, 103, 120, [40, 30, 34]); for (let y = 90; y < 96; y++) { const hw = Math.sqrt(Math.max(0, 64 - (y - 96) ** 2)); for (let x = Math.round(95.5 - hw); x <= Math.round(95.5 + hw); x++) p.set(x, y, [40, 30, 34]); }
   p.rect(89, 98, 102, 120, [110, 72, 44]); for (let x = 91; x < 102; x += 3) p.rect(x, 98, x, 120, [80, 52, 32]);
@@ -607,7 +615,7 @@ function tower(dark: boolean): Pix {
     for (let x = Math.floor(11 - hw); x < Math.ceil(11 + hw); x++) p.set(x, y, x < 9 ? roofT[2] : x < 13 ? roofT[1] : roofT[0]);
   }
   const glow: RGB = dark ? [200, 120, 255] : [250, 210, 90];
-  p.rect(9, top + 6, 12, top + 12, OUTLINE); p.rect(10, top + 7, 11, top + 11, glow);
+  p.rect(9, top + 6, 12, top + 12, OUTLINE); p.rect(10, top + 7, 11, top + 11, glow); collect.windows.push([10, top + 7, 2, 5]);
   if (dark) { p.rect(9, top + 22, 12, top + 28, OUTLINE); p.rect(10, top + 23, 11, top + 27, glow); }
   p.rect(8, H - 10, 13, H - 1, OUTLINE); p.rect(9, H - 9, 12, H - 1, [96, 60, 36]);
   return p.outlined();
@@ -712,7 +720,7 @@ function lighthouse(): Pix {
     }
   }
   p.rect(3, 14, 14, 15, [60, 60, 70]);
-  p.rect(5, 7, 12, 13, OUTLINE); p.rect(6, 8, 11, 12, [255, 236, 120]); p.set(6, 8, [255, 255, 230]);
+  p.rect(5, 7, 12, 13, OUTLINE); p.rect(6, 8, 11, 12, [255, 236, 120]); collect.windows.push([6, 8, 6, 5]); p.set(6, 8, [255, 255, 230]);
   for (let y = 0; y < 7; y++) { const hw = y * 1.2; for (let x = Math.floor(8.5 - hw); x <= Math.ceil(8.5 + hw); x++) p.set(x, y, x < 9 ? [204, 56, 52] : [150, 36, 40]); }
   p.rect(7, H - 7, 10, H - 1, [96, 60, 36]);
   return p.outlined();
@@ -971,12 +979,24 @@ function fenceV(tiles: number): Pix {
 // ------------------------------------------------------------------ registry
 export class BuildingSprites {
   private cache = new Map<string, HTMLCanvasElement>();
+  private metas = new Map<string, SpriteMeta>();
+
+  /** Window rectangles and chimney tops of a structure's sprite. */
+  meta(s: Structure): SpriteMeta {
+    this.get(s);
+    return this.metas.get(this.key(s))!;
+  }
+
+  private key(s: Structure): string {
+    return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}`;
+  }
 
   get(s: Structure): HTMLCanvasElement {
-    const key = `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}`;
+    const key = this.key(s);
     let c = this.cache.get(key);
     if (c) return c;
     const r = mulberry32(s.variant * 7919 + s.kind.length * 131 + s.w * 17 + s.h);
+    collect = { windows: [], chimneys: [] };
     const theme = (s.theme ?? 'meadow') as Theme;
     let p: Pix;
     switch (s.kind) {
@@ -1020,6 +1040,13 @@ export class BuildingSprites {
     }
     c = p.toCanvas();
     this.cache.set(key, c);
+    // outlined sprites are shifted by one pixel
+    const o = 1; // every sprite is outlined, which shifts it by one pixel
+    this.metas.set(key, {
+      w: c.width, h: c.height,
+      windows: collect.windows.map(([x, y, w, h]) => [x + o, y + o, w, h] as [number, number, number, number]),
+      chimneys: collect.chimneys.map(([x, y]) => [x + o, y + o] as [number, number]),
+    });
     return c;
   }
 }

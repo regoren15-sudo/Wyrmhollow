@@ -493,6 +493,32 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
     }
 }
 
+/** Lit windows, chimney tops and lamp glows of the structures anchored in a chunk (world pixels). */
+export interface ChunkLights {
+  windows: [number, number, number, number][];
+  chimneys: [number, number][];
+  glows: [number, number, number][]; // x, y, radius
+}
+
+export function chunkLights(w: World, buildings: BuildingSprites, cx: number, cy: number): ChunkLights {
+  const out: ChunkLights = { windows: [], chimneys: [], glows: [] };
+  const x0 = cx * CHUNK, y0 = cy * CHUNK;
+  for (const st of structuresNear(w, cx, cy)) {
+    if (st.x < x0 || st.x >= x0 + CHUNK || st.y < y0 || st.y >= y0 + CHUNK) continue; // each structure once
+    const m = buildings.meta(st);
+    const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
+    const left = Math.round((st.x + st.w / 2) * TILE - m.w / 2), top = (st.y + st.h) * TILE + dy - m.h;
+    for (const [x, y, ww, hh] of m.windows) out.windows.push([left + x, top + y, ww, hh]);
+    for (const [x, y] of m.chimneys) out.chimneys.push([left + x, top + y]);
+    if (st.kind === 'lamp') out.glows.push([left + Math.round(m.w / 2), top + 3, 18]);
+    if (st.kind === 'campfire') out.glows.push([left + Math.round(m.w / 2) - 1, top + 4, 28]);
+    if (st.kind === 'smithy') out.glows.push([left + m.w - 18, top + m.h - 8, 16]);
+    if (st.kind === 'lighthouse') out.glows.push([left + Math.round(m.w / 2), top + 10, 40]);
+    if (st.kind === 'mine') out.glows.push([left + 32, top + 13, 12]);
+  }
+  return out;
+}
+
 export interface ChunkImages {
   ground: HTMLCanvasElement;
   over: HTMLCanvasElement;

@@ -2,7 +2,7 @@
 // so the game itself never stutters while new parts of the map appear.
 import { BuildingSprites } from '../gfx/buildings';
 import { NatureSprites } from '../gfx/nature';
-import { renderChunk } from '../gfx/terrain';
+import { ChunkLights, chunkLights, renderChunk } from '../gfx/terrain';
 import { generateWorld } from '../world/generator';
 import type { World } from '../world/types';
 
@@ -12,7 +12,7 @@ export type ToWorker =
 
 export type FromWorker =
   | { type: 'world'; world: World }
-  | { type: 'chunk'; cx: number; cy: number; ground: ImageBitmap; over: ImageBitmap }
+  | { type: 'chunk'; cx: number; cy: number; ground: ImageBitmap; over: ImageBitmap; lights: ChunkLights }
   | { type: 'nochunks' };
 
 let world: World | null = null;
@@ -35,6 +35,6 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
     const imgs = renderChunk(world, nature, buildings, m.cx, m.cy);
     const toBitmap = (c: HTMLCanvasElement) => (c as unknown as OffscreenCanvas).transferToImageBitmap();
     const ground = toBitmap(imgs.ground), over = toBitmap(imgs.over);
-    post({ type: 'chunk', cx: m.cx, cy: m.cy, ground, over }, [ground, over]);
+    post({ type: 'chunk', cx: m.cx, cy: m.cy, ground, over, lights: chunkLights(world, buildings, m.cx, m.cy) }, [ground, over]);
   }
 };
