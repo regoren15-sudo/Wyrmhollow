@@ -74,16 +74,28 @@ function clumpCrown(p: Pix, cx: number, cy: number, rx: number, ry: number, leaf
     pts.push([cx + Math.cos(a) * (rx - rr * 0.8), cy + Math.sin(a) * (ry - rr * 0.8), rr]);
   }
   pts.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  const tint = (c: RGB, t: number): RGB => [Math.max(0, Math.min(255, c[0] + t * 1.2)), Math.max(0, Math.min(255, c[1] + t * 0.6)), Math.max(0, Math.min(255, c[2] - t * 0.4))];
   for (const [x0, y0, rr] of pts) {
     const depth = Math.max(0, Math.min(1, (y0 - (cy - ry)) / (2 * ry)));
-    for (let y = Math.floor(y0 - rr); y <= Math.ceil(y0 + rr); y++)
-      for (let x = Math.floor(x0 - rr); x <= Math.ceil(x0 + rr); x++) {
-        const dx = (x + 0.5 - x0) / rr, dy = (y + 0.5 - y0) / rr, d2 = dx * dx + dy * dy;
+    // each bunch of leaves is a slightly different green: some sunnier, some bluer
+    const shift = (r() - 0.5) * 14;
+    const tone: RGB[] = [tint(leaf[0], shift), tint(leaf[1], shift), tint(leaf[2], shift)];
+    // leafy, scalloped edge instead of a perfect circle
+    const lobes = 4 + Math.floor(r() * 3), ph = r() * 6.3;
+    for (let y = Math.floor(y0 - rr * 1.2); y <= Math.ceil(y0 + rr * 1.2); y++)
+      for (let x = Math.floor(x0 - rr * 1.2); x <= Math.ceil(x0 + rr * 1.2); x++) {
+        const dx = (x + 0.5 - x0) / rr, dy = (y + 0.5 - y0) / rr;
+        const bump = 1 + 0.13 * Math.sin(Math.atan2(dy, dx) * lobes + ph);
+        const d2 = (dx * dx + dy * dy) / (bump * bump);
         if (d2 > 1) continue;
         const s = dx * 0.6 + dy * 0.8 + d2 * 0.25 + depth * 0.7 - 0.35 + ((x + y) & 1 ? 0.07 : 0);
-        let c: RGB = s < -0.7 ? hi : s < -0.25 ? leaf[2] : s < 0.4 ? leaf[1] : leaf[0];
-        if (d2 > 0.62 && dx + dy > 0.2) c = deep; // shadowed rim separates the clumps
-        else if (d2 > 0.8 && depth > 0.65) c = leaf[0];
+        let c: RGB = s < -0.25 ? tone[2] : s < 0.4 ? tone[1] : tone[0];
+        // sparkle of sunlit leaves only on the upper, light-facing bunches
+        if (s < -0.72 && depth < 0.55 && ((x * 5 + y * 3) % 4 !== 0)) c = hi;
+        // little leaf shapes: darker notches scattered through the lit half
+        else if (s < 0.1 && s > -0.6 && ((x * 7 + y * 13 + Math.floor(ph * 10)) % 11 === 0)) c = tone[0];
+        if (d2 > 0.62 && dx + dy > 0.2) c = deep; // shadowed rim separates the bunches
+        else if (d2 > 0.8 && depth > 0.65) c = tone[0];
         p.set(x, y, c);
       }
   }
@@ -95,15 +107,23 @@ function broadleaf(r: Rnd, leaf: Tone, opts: { w?: number; h?: number; fruit?: R
   const trunkH = Math.max(4, Math.round(h * 0.28));
   const canopyH = h - trunkH + 2;
   const cx = w / 2;
-  // trunk first so the crown overlaps it; roots flare at the foot
+  // trunk with bark streaks, two limbs reaching into the crown, roots flaring at the foot
   const tw = w > 20 ? 3 : 2;
   const tx = Math.round(cx - tw / 2);
   const trunk = opts.trunk ?? PAL.trunk;
-  p.rect(tx, canopyH - 4, tx + tw, h - 1, trunk);
-  p.rect(tx, canopyH - 4, tx, h - 1, lighten(trunk, 22));
-  p.rect(tx + tw, canopyH - 4, tx + tw, h - 1, PAL.trunkD);
+  for (let y = canopyH - 6; y < h; y++)
+    for (let k = 0; k <= tw; k++) {
+      let c: RGB = k === 0 ? lighten(trunk, 22) : k === tw ? PAL.trunkD : trunk;
+      if (k > 0 && k < tw && r() < 0.18) c = PAL.trunkD;   // bark furrows
+      if (y < canopyH - 2) c = [c[0] * 0.7, c[1] * 0.7, c[2] * 0.74]; // in the crown's shade
+      p.set(tx + k, y, c);
+    }
+  for (const sgn of [-1, 1]) {
+    const len = Math.round(w * 0.22);
+    for (let k = 1; k <= len; k++) p.set(tx + (sgn > 0 ? tw : 0) + sgn * k, canopyH - 4 - Math.round(k * 0.8), sgn < 0 ? trunk : PAL.trunkD);
+  }
   p.set(tx - 1, h - 1, trunk); p.set(tx + tw + 1, h - 1, PAL.trunkD);
-  if (w > 20) { p.set(tx - 2, h - 1, PAL.trunkD); p.set(tx - 1, h - 2, trunk); }
+  if (w > 20) { p.set(tx - 2, h - 1, PAL.trunkD); p.set(tx - 1, h - 2, trunk); p.set(tx + tw + 2, h - 1, PAL.trunkD); }
   const rc = Math.max(3, w * 0.15);
   clumpCrown(p, cx, canopyH * 0.5 + 0.5, w * 0.48, canopyH * 0.5, leaf, r, rc, Math.max(rc + 1, w * 0.25));
   if (opts.fruit)
@@ -219,24 +239,36 @@ function pine(r: Rnd, snow: boolean): Pix {
   const h = 5 + layers * 6 + ri(r, 0, 3);
   const p = new Pix(w, h);
   const hw = w / 2;
+  const hi = lighten(tone[2], 22), deep: RGB = [tone[0][0] * 0.7, tone[0][1] * 0.72, tone[0][2] * 0.8];
+  const tx = Math.floor(hw) - 1;
+  for (let y = h - 5; y < h; y++) { p.set(tx, y, PAL.trunk); p.set(tx + 1, y, PAL.trunkD); }
   for (let l = 0; l < layers; l++) {
     const top = l * 6, bot = top + 9;
-    const maxW = (hw - 1) * ((l + 1.6) / (layers + 0.6));
+    const lean = (r() - 0.5) * 1.2; // tiers are never perfectly centred
+    const maxW = (hw - 1) * ((l + 1.6) / (layers + 0.6)) * (0.9 + r() * 0.15);
     for (let y = top; y < bot && y < h - 3; y++) {
-      const ww = ((y - top + 1) / (bot - top)) * maxW + 0.5;
+      const t = (y - top + 1) / (bot - top);
+      const ww = t * maxW + 0.5;
       for (let x = 0; x < w; x++) {
-        const dx = x + 0.5 - hw;
-        if (Math.abs(dx) > ww) continue;
-        let c = dx < -1 ? tone[2] : dx < 2 ? tone[1] : tone[0];
-        if (y === bot - 1 && x % 2) c = tone[0];
-        else if (((x * 37 + y * 11) % 13) === 0) c = dx < 0 ? tone[1] : tone[0];
-        if (snow && y < top + 3 && dx < 1.5) c = y === top || (x + y) % 2 ? PAL.sn1 : PAL.sn2;
+        const dx = x + 0.5 - hw - lean * t;
+        // the tier's lower edge droops at the tips and is ragged
+        const tipDrop = Math.abs(dx) > ww - 2 ? 1 : 0;
+        if (Math.abs(dx) > ww || (y === bot - 1 && tipDrop === 0 && (x + l) % 3 === 0)) continue;
+        if (y > bot - 2 - tipDrop && Math.abs(dx) < ww - 3) continue;
+        const sh = dx / Math.max(1, ww); // -1 lit side .. +1 shade side
+        let c: RGB = sh < -0.45 ? tone[2] : sh < 0.25 ? tone[1] : tone[0];
+        // needle strokes: short diagonal marks, lighter on the lit side, darker in the shade
+        const k = (x * 3 + y * 5 + l * 7) % 9;
+        if (k === 0) c = sh < 0 ? hi : tone[1];
+        else if (k === 4) c = sh < 0 ? tone[1] : deep;
+        // each tier casts a shadow on the one below
+        if (y < top + 2 && l > 0) c = [c[0] * 0.8, c[1] * 0.82, c[2] * 0.86];
+        if (snow && y < top + 3 && sh < 0.4) c = y === top || (x + y) % 2 ? PAL.sn1 : PAL.sn2;
         p.set(x, y, c);
       }
     }
   }
-  const tx = Math.floor(hw) - 1;
-  for (let y = h - 4; y < h; y++) { p.set(tx, y, PAL.trunk); p.set(tx + 1, y, PAL.trunkD); }
+  p.set(Math.floor(hw), 0, snow ? PAL.sn1 : hi);
   return p.outlined();
 }
 
