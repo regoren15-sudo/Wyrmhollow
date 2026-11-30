@@ -971,9 +971,27 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
         }
     }
   }
+  // contact shadows: a dark seam right where things touch the ground, so nothing looks pasted on
+  for (const ob of objs) {
+    if (ob.img.height < 6 || (ob.shadow === 'none' && ob.foot === undefined)) continue;
+    const a = alphaOf(ob.img), W = ob.img.width, H = ob.img.height;
+    const bottom = ob.y + H;
+    let minX = W, maxX = -1;
+    for (let sx = 0; sx < W; sx++) {
+      // lowest opaque pixel in this column, if it is near the base
+      let low = -1;
+      for (let sy = H - 1; sy >= H - 4; sy--) if (a[sy * W + sx]) { low = sy; break; }
+      if (low < 0) continue;
+      minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
+      const gy = ob.y + low + 1;
+      mark(ob.x + sx, gy, 3);
+      if (bayer(ob.x + sx + ox, gy + 1 + oy) < 0.5) mark(ob.x + sx, gy + 1, 2);
+    }
+    if (maxX >= 0) { mark(ob.x + minX - 1, bottom - 1, 2); mark(ob.x + maxX + 1, bottom - 1, 2); mark(ob.x + maxX + 2, bottom - 1, 1); }
+  }
   for (let i = 0; i < shade.length; i++) {
     if (!shade[i]) continue;
-    const f = shade[i] === 2 ? 0.66 : 0.82, j = i * 4;
+    const f = shade[i] === 3 ? 0.52 : shade[i] === 2 ? 0.66 : 0.82, j = i * 4;
     p.data[j] *= f * 0.97; p.data[j + 1] *= f; p.data[j + 2] *= Math.min(1, f * 1.12);
   }
 

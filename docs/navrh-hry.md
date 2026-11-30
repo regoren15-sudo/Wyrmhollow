@@ -100,3 +100,14 @@ Název: **Wyrmhollow** (česky Dračí sluj).
     vede z cesty pěšina s ukazatelem, ostatní jsou skryté. Truhly s poklady i mimo cesty.
   - **Měřítko:** svět 1024×1024, vesnice od sebe ≥ 62 dlaždic, chůze 5,7 dlaždice/s (běh 10).
   - Truhly zatím nejdou otevřít – obsah přijde s předměty (etapa 4).
+- Vesnice jako hromádka budov → přirozené sídlo:
+  - **Náves:** větší dlážděný střed s dominantou (studna / socha), lípou na okraji, lavičkami, lampami,
+    vývěskou a truhlíky; hospoda, obchod, kovárna a kaple stojí čelem k návsi (u kaple hřbitůvek).
+  - **Hierarchie cest:** hlavní silnice → 2–4 uličky (polní cesty) z návsi → pěšinky ke dveřím a k polím.
+  - **Domy podél uliček:** na severní straně čelem k uličce, na straně jižní občas zády; u uliček
+    sever–jih stojí domy štítem k uličce s bočním vchodem.
+  - **Zóny:** náves → obytný pás podél uliček → hospodářské budovy (stodoly, stáje, pila) na okraji → pole a pastviny;
+    na vjezdech ukazatel, někdy boží muka nebo lampa.
+  - **Každá domácnost něco dělá:** sedlák (seno, kolečko, kůlna), včelař, drůbež, dřevař, pradlena, rybář,
+    horník, obchodník… a asi třetina domů je jen tichý domov s lavičkou nebo ovocným stromem (nepřeplácat).
+  - **Kontaktní stíny:** tmavý lem tam, kde se budovy, stromy, ploty a věci dotýkají země.

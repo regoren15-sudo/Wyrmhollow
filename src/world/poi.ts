@@ -14,6 +14,40 @@ type Pt = { x: number; y: number };
 
 const SETTLED: PoiKind[] = ['capital', 'village', 'port', 'castle'];
 
+/** What a household does, shown by its yard: a few props in order of importance and maybe a shed or washing line. */
+type Job = { props: StructureKind[]; big?: StructureKind };
+const QUIET: Job = { props: [] };
+const JOBS: Record<VillageTrait, Job[]> = {
+  farming: [
+    { props: ['hay', 'wheelbarrow', 'tools'], big: 'shed' }, { props: ['beehive', 'beehive', 'flowers'] }, { props: ['coop', 'barrel'] },
+    { props: ['woodpile', 'chopblock'], big: 'shed' }, { props: ['barrel'], big: 'laundry' }, { props: ['bench', 'flowers'] }, QUIET, QUIET,
+  ],
+  fishing: [
+    { props: ['nets', 'barrel', 'crate'] }, { props: ['barrel', 'crate', 'tools'], big: 'shed' }, { props: ['woodpile'], big: 'laundry' },
+    { props: ['bench', 'flowers'] }, QUIET, QUIET,
+  ],
+  lumber: [
+    { props: ['woodpile', 'chopblock', 'tools'], big: 'shed' }, { props: ['woodpile', 'woodpile', 'wheelbarrow'] }, { props: ['barrel'], big: 'laundry' },
+    { props: ['bench'] }, QUIET, QUIET,
+  ],
+  mining: [
+    { props: ['ore', 'wheelbarrow', 'tools'] }, { props: ['crate', 'barrel', 'crate'], big: 'shed' }, { props: ['woodpile'], big: 'laundry' }, QUIET, QUIET,
+  ],
+  market: [
+    { props: ['crate', 'barrel', 'crate'], big: 'shed' }, { props: ['flowers', 'beehive', 'bench'] }, { props: ['barrel', 'flowers'], big: 'laundry' },
+    { props: ['bench', 'flowers'] }, QUIET, QUIET,
+  ],
+};
+/** Workplaces get the clutter of their trade. */
+const WORKPLACE: Partial<Record<StructureKind, Job>> = {
+  inn: { props: ['barrel', 'barrel', 'crate', 'bench'] },
+  smithy: { props: ['woodpile', 'barrel', 'tools'] },
+  shop: { props: ['crate', 'barrel', 'crate'] },
+  barn: { props: ['hay', 'hay', 'wheelbarrow'], big: 'cart' },
+  stable: { props: ['hay', 'barrel', 'tools'] },
+  chapel: { props: ['flowers', 'bench'] },
+};
+
 export function buildFeatures(w: World, addRamp: (a: number, b: number) => void): void {
   const f = new Features(w, addRamp);
   f.run();
@@ -142,6 +176,7 @@ class Features {
     this.wild();
     this.landmarks();
     this.roads();
+    this.entrances();
     this.trails();
     this.wayside();
   }
@@ -208,56 +243,164 @@ class Features {
    * Place a building somewhere around the square: a free spot with a margin, a free doorstep
    * and two clear tiles in front. Returns the door tile.
    */
+  /** Pick a house layout: long side to the street, gable end to the street, or L-shaped. */
+  private houseForm(wdt: number, hgt: number): [Structure['form'], number, number] {
+    if (this.theme.split('|')[0] === 'desert') return [undefined, wdt, hgt];
+    const roll = this.rnd();
+    if (roll < 0.3) return ['end', wdt >= 4 ? 3 : 2, hgt >= 3 ? 4 : 3];
+    if (roll < 0.52 && wdt >= 4) return [this.rnd() < 0.5 ? 'L' : 'R', wdt, 3];
+    return [undefined, wdt, hgt];
+  }
+
+  /**
+   * Place a building somewhere around the square: a free spot with a margin, a free doorstep
+   * and two clear tiles in front. Returns the door tile.
+   */
   private building(kind: StructureKind, cx: number, cy: number, wdt: number, hgt: number, L: number, dMin: number, dMax: number, dir?: number, spread = Math.PI): Pt | null {
-    // houses come in three layouts: long side to the street, gable end to the street, or L-shaped
     let form: Structure['form'];
-    if (kind === 'house' && this.theme.split('|')[0] !== 'desert') {
-      const roll = this.rnd();
-      if (roll < 0.3) { form = 'end'; wdt = wdt >= 4 ? 3 : 2; hgt = hgt >= 3 ? 4 : 3; }
-      else if (roll < 0.52 && wdt >= 4) { form = this.rnd() < 0.5 ? 'L' : 'R'; hgt = 3; }
-    }
-    for (let tries = 0; tries < 70; tries++) {
+    if (kind === 'house') [form, wdt, hgt] = this.houseForm(wdt, hgt);
+    for (let tries = 0; tries < 150; tries++) {
       const a = dir === undefined ? this.rnd() * Math.PI * 2 : dir + (this.rnd() * 2 - 1) * spread, d = dMin + this.rnd() * (dMax - dMin);
       const bx = Math.round(cx + Math.cos(a) * d - wdt / 2), by = Math.round(cy + Math.sin(a) * d * 0.85 - hgt / 2);
-      if (!this.room(bx, by, wdt, hgt, L, 1)) continue;
       let f = form;
       // a gable-end house may have its entrance round the side, facing the square
       if (f === 'end' && this.rnd() < 0.55) f = bx + wdt / 2 < cx ? 'endR' : 'endL';
-      const probe: Structure = { kind, x: bx, y: by, w: wdt, h: hgt, variant: 0, form: f };
-      const door = doorOf(probe);
-      const inside = f === 'L' || f === 'R';
-      const below = inside ? { x: door.x, y: by + hgt } : f === 'endL' || f === 'endR' ? { x: door.x + (f === 'endL' ? -1 : 1), y: door.y } : { x: door.x, y: door.y + 1 };
-      const ok = (x: number, y: number) => this.fits(x, y, 1, 1, L) || this.w.paving[this.i(x, y)] === Paving.Plaza;
-      if (!(inside || ok(door.x, door.y)) || !ok(below.x, below.y)) continue;
-      const st = this.put(kind, bx, by, wdt, hgt);
-      if (f) st.form = f;
-      if (inside) {
-        // the inner corner of the L stays open ground
-        const x0 = f === 'L' ? bx + 2 : bx, x1 = f === 'L' ? bx + wdt - 1 : bx + wdt - 3;
-        for (let x = x0; x <= x1; x++) this.w.solid[this.i(x, by + hgt - 1)] = 0;
-      }
-      this.doors.push(door);
-      if (['house', 'inn', 'smithy', 'shop', 'barn', 'stable', 'chapel'].includes(kind)) this.homes.push({ st, door });
-      // a few things leaning against the front wall
-      for (const sx of [bx - 1, bx + wdt]) {
-        if (sx === door.x && by + hgt - 1 === door.y) continue;
-        if (this.rnd() < 0.45 && this.fits(sx, by + hgt - 1, 1, 1, L)) {
-          const k = pick(this.rnd, ['barrel', 'crate', 'woodpile', 'barrel', 'flowers', 'bench'] as StructureKind[]);
-          this.put(k, sx, by + hgt - 1, 1, 1);
-        }
-      }
-      // sometimes a fenced vegetable garden beside the house
-      if (kind === 'house' && this.rnd() < 0.5) {
-        const gw = 3, gh = 2, gx = this.rnd() < 0.5 ? bx - gw - 1 : bx + wdt + 1, gy = by + hgt - gh;
-        const blocks = door.x >= gx - 1 && door.x <= gx + gw && door.y >= gy - 1 && door.y <= gy + gh;
-        if (!blocks && this.room(gx, gy - 1, gw, gh + 1, L, 0)) {
-          for (let yy = gy; yy < gy + gh; yy++) for (let xx = gx; xx < gx + gw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Garden; this.w.deco[this.i(xx, yy)] = Deco.None; }
-          this.put('fence', gx, gy - 1, gw, 1);
-        }
-      }
-      return door;
+      const door = this.placeAt(kind, bx, by, wdt, hgt, f, L);
+      if (door) return door;
     }
     return null;
+  }
+
+  /** Put a building exactly here if the ground, its margin and its doorstep allow it. */
+  private placeAt(kind: StructureKind, bx: number, by: number, wdt: number, hgt: number, f: Structure['form'], L: number): Pt | null {
+    if (!this.room(bx, by, wdt, hgt, L, 1)) return null;
+    const probe: Structure = { kind, x: bx, y: by, w: wdt, h: hgt, variant: 0, form: f };
+    const door = doorOf(probe);
+    const inside = f === 'L' || f === 'R';
+    const below = inside ? { x: door.x, y: by + hgt } : f === 'endL' || f === 'endR' ? { x: door.x + (f === 'endL' ? -1 : 1), y: door.y } : { x: door.x, y: door.y + 1 };
+    const ok = (x: number, y: number) => {
+      const pv = this.w.paving[this.i(x, y)];
+      return this.fits(x, y, 1, 1, L) || ((pv === Paving.Plaza || pv === Paving.Road || pv === Paving.Path) && !this.w.solid[this.i(x, y)] && this.w.level[this.i(x, y)] === L);
+    };
+    if (!(inside || ok(door.x, door.y)) || !ok(below.x, below.y)) return null;
+    const st = this.put(kind, bx, by, wdt, hgt);
+    if (f) st.form = f;
+    if (inside) {
+      // the inner corner of the L stays open ground
+      const x0 = f === 'L' ? bx + 2 : bx, x1 = f === 'L' ? bx + wdt - 1 : bx + wdt - 3;
+      for (let x = x0; x <= x1; x++) this.w.solid[this.i(x, by + hgt - 1)] = 0;
+    }
+    this.doors.push(door);
+    if (['house', 'inn', 'smithy', 'shop', 'barn', 'stable', 'chapel'].includes(kind)) this.homes.push({ st, door });
+    // sometimes a fenced vegetable garden beside the house
+    if (kind === 'house' && this.rnd() < 0.4) {
+      const gw = 3, gh = 2, gx = this.rnd() < 0.5 ? bx - gw - 1 : bx + wdt + 1, gy = by + hgt - gh;
+      const blocks = door.x >= gx - 1 && door.x <= gx + gw && door.y >= gy - 1 && door.y <= gy + gh;
+      if (!blocks && this.room(gx, gy - 1, gw, gh + 1, L, 0)) {
+        for (let yy = gy; yy < gy + gh; yy++) for (let xx = gx; xx < gx + gw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Garden; this.w.deco[this.i(xx, yy)] = Deco.None; }
+        this.put('fence', gx, gy - 1, gw, 1);
+      }
+    }
+    // a small graveyard beside the chapel
+    if (kind === 'chapel') {
+      const side = this.rnd() < 0.5 ? -1 : 1;
+      const gx0 = side < 0 ? bx - 5 : bx + wdt + 1;
+      for (let yy = by; yy < by + hgt; yy += 2) for (let xx = gx0; xx < gx0 + 4; xx += 2) if (this.fits(xx, yy, 1, 1, L) && this.rnd() < 0.85) this.put('tombstone', xx, yy, 1, 1);
+    }
+    return door;
+  }
+
+  // ------------------------------------------------------------------ lanes
+  /**
+   * Side lanes leaving the square: grassy cart tracks that wander a little. Returns their tiles
+   * (in order, starting at the square) so houses can line up along them.
+   */
+  private lanes(cx: number, cy: number, r: number, L: number, n: number, dir?: number): Pt[][] {
+    const out: Pt[][] = [];
+    const usedA: number[] = [];
+    const trace = (a: number, len: number): Pt[] => {
+      let fx = cx + Math.cos(a) * (r + 0.5), fy = cy + Math.sin(a) * (r + 0.5);
+      let ang = a;
+      const pts: Pt[] = [];
+      let last: Pt | null = null;
+      for (let k = 0; k < len * 2 && pts.length < len; k++) {
+        fx += Math.cos(ang) * 0.7; fy += Math.sin(ang) * 0.7;
+        ang += (hash2(Math.round(fx), Math.round(fy), this.w.seed, 77) - 0.5) * 0.35;
+        const t = { x: Math.round(fx), y: Math.round(fy) };
+        if (last && t.x === last.x && t.y === last.y) continue;
+        const steps: Pt[] = [];
+        if (last && t.x !== last.x && t.y !== last.y) steps.push({ x: t.x, y: last.y }); // keep it 4-connected
+        steps.push(t);
+        for (const q of steps) {
+          const pv = this.w.paving[this.i(q.x, q.y)];
+          const free = this.fits(q.x, q.y, 1, 1, L) || ((pv === Paving.Plaza || pv === Paving.Road) && !this.w.solid[this.i(q.x, q.y)]);
+          if (!this.inb(q.x, q.y, 4) || !free || this.w.level[this.i(q.x, q.y)] !== L) return pts;
+          pts.push(q);
+        }
+        last = t;
+      }
+      return pts;
+    };
+    const cand: { a: number; pts: Pt[] }[] = [];
+    for (let k = 0; k < 16; k++) {
+      const a = (k / 16) * Math.PI * 2 + (this.rnd() - 0.5) * 0.2;
+      if (dir !== undefined && Math.cos(a - dir) > 0.6) continue; // not straight into the water
+      const pts = trace(a, 9 + Math.floor(this.rnd() * 7));
+      cand.push({ a, pts });
+    }
+    cand.sort((p, q) => q.pts.length - p.pts.length + (this.rnd() - 0.5) * 3);
+    for (const c of cand) {
+      if (out.length >= n || c.pts.length < 6) continue;
+      if (usedA.some((u) => Math.abs(Math.atan2(Math.sin(c.a - u), Math.cos(c.a - u))) < 1.1)) continue;
+      const pts = trace(c.a, c.pts.length); // re-trace: earlier lanes may have taken tiles
+      if (pts.length < 6) continue;
+      usedA.push(c.a);
+      for (const q of pts) { const i = this.i(q.x, q.y); if (!this.w.paving[i]) this.w.paving[i] = Paving.Road; if (this.w.deco[i] !== Deco.Peak) this.w.deco[i] = Deco.None; }
+      this.w.roads.push({ kind: 'track', pts: [[cx, cy], ...pts.map((q) => [q.x, q.y] as [number, number])] });
+      out.push(pts);
+    }
+    return out;
+  }
+
+  /** Line houses up along a lane, facing it: front doors on the lane's upper side, gable ends with side doors along north-south lanes. */
+  private houseRow(lane: Pt[], L: number, want: number, small: boolean): number {
+    let made = 0;
+    let k = 2;
+    while (k < lane.length - 1 && made < want) {
+      const p = lane[k];
+      const a = lane[Math.max(0, k - 2)], b = lane[Math.min(lane.length - 1, k + 2)];
+      const horiz = Math.abs(b.x - a.x) >= Math.abs(b.y - a.y);
+      let placed = 0;
+      if (horiz) {
+        // north side: the door opens onto the lane
+        {
+          const wide = this.rnd();
+          let [f, w, h] = this.houseForm(small ? (wide < 0.6 ? 3 : 4) : wide < 0.35 ? 3 : wide < 0.8 ? 4 : 5, this.rnd() < 0.5 ? 2 : 3);
+          if (f === 'endL' || f === 'endR') f = 'end';
+          // the door lands on the lane's column, one tile of yard between house and lane
+          const bx = f === 'L' ? p.x - 2 - Math.floor((w - 2) / 2) : f === 'R' ? p.x - Math.floor((w - 2) / 2) : p.x - Math.floor(w / 2);
+          const by = p.y - 1 - h;
+          if (this.placeAt('house', bx, by, w, h, f, L)) { made++; placed = Math.max(placed, w); }
+          // no room for that one: try a small cottage instead
+          else if (this.placeAt('house', p.x - 1, p.y - 3, 3, 2, undefined, L)) { made++; placed = Math.max(placed, 3); }
+        }
+        // south side: now and then a house with its back to the lane
+        if (made < want && this.rnd() < 0.7) {
+          const [f, w, h] = this.houseForm(small ? 3 : 4, 2);
+          if (f !== 'L' && f !== 'R' && this.placeAt('house', p.x - Math.floor(w / 2), p.y + 2, w, h, f === 'endL' || f === 'endR' ? 'end' : f, L)) { made++; placed = Math.max(placed, w); }
+        }
+      } else {
+        // along a north-south lane the gable ends face the lane and the doors open onto it
+        for (const west of this.rnd() < 0.5 ? [true, false] : [false, true]) {
+          if (made >= want) break;
+          const w = this.rnd() < 0.5 ? 2 : 3, h = this.rnd() < 0.5 ? 3 : 4;
+          const bx = west ? p.x - 1 - w : p.x + 2, by = p.y - h + 1;
+          if (this.placeAt('house', bx, by, w, h, west ? 'endR' : 'endL', L)) { made++; placed = Math.max(placed, h); }
+        }
+      }
+      k += placed ? placed + 2 + Math.floor(this.rnd() * 2) : 1;
+    }
+    return made;
   }
 
   private doors: Pt[] = [];
@@ -275,13 +418,6 @@ class Features {
    * one side and a fruit tree behind.
    */
   private homesteads(L: number, trait: VillageTrait): void {
-    const pool: Record<VillageTrait, StructureKind[]> = {
-      farming: ['woodpile', 'hay', 'wheelbarrow', 'coop', 'beehive', 'barrel', 'tools', 'chopblock', 'hay'],
-      fishing: ['barrel', 'crate', 'nets', 'tools', 'woodpile', 'barrel', 'chopblock'],
-      lumber: ['woodpile', 'chopblock', 'tools', 'barrel', 'wheelbarrow', 'woodpile'],
-      mining: ['crate', 'barrel', 'ore', 'tools', 'woodpile', 'wheelbarrow'],
-      market: ['crate', 'barrel', 'flowers', 'bench', 'woodpile', 'beehive', 'crate'],
-    };
     for (const { st, door } of this.homes) {
       const bx = st.x, by = st.y, w = st.w, h = st.h;
       const keep = new Set<number>();
@@ -290,21 +426,22 @@ class Features {
       // never close a gap between two buildings
       const open = (x: number, y: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => this.w.solid[this.i(x + dx, y + dy)]).length <= 1;
       const isHouse = st.kind === 'house';
-      // a shed or a washing line beside or behind the house
-      if (isHouse && this.rnd() < 0.5) {
-        const k: StructureKind = this.rnd() < 0.55 ? 'shed' : 'laundry';
+      // every household does something: its yard shows what (and some are simply quiet homes)
+      const job = isHouse ? pick(this.rnd, JOBS[trait]) : WORKPLACE[st.kind] ?? { props: [] };
+      if (job.big) {
+        const k = job.big;
         for (const [x, y] of this.shuffle([[bx - 3, by + h - 1], [bx + w + 1, by + h - 1], [bx, by - 2], [bx + w - 2, by - 2]])) {
           if (ok(x, y) && ok(x + 1, y) && open(x, y) && open(x + 1, y)) { this.put(k, x, y, 2, 1); break; }
         }
       }
-      // small things against the walls
+      // things against the walls: the working side of the house first
       const ring: Pt[] = [];
-      for (let y = by; y < by + h; y++) ring.push({ x: bx - 1, y }, { x: bx + w, y });
+      for (let y = by + h - 1; y >= by; y--) ring.push({ x: bx - 1, y }, { x: bx + w, y });
       for (let x = bx; x < bx + w; x++) ring.push({ x, y: by - 1 });
-      let n = (isHouse ? 1 : 0) + Math.floor(this.rnd() * 3);
-      for (const c of this.shuffle(ring)) {
-        if (n <= 0) break;
-        if (ok(c.x, c.y) && open(c.x, c.y)) { this.put(pick(this.rnd, pool[trait]), c.x, c.y, 1, 1); n--; }
+      let n = 0;
+      for (const c of ring) {
+        if (n >= job.props.length) break;
+        if (ok(c.x, c.y) && open(c.x, c.y) && this.rnd() < 0.8) { this.put(job.props[n], c.x, c.y, 1, 1); n++; }
       }
       // a fence along one side of the plot
       if (isHouse && this.rnd() < 0.45) {
@@ -313,8 +450,8 @@ class Features {
         for (let y = by; y <= by + h; y++) if (!ok(fx, y) || !open(fx, y)) fine = false;
         if (fine) this.put('fencev', fx, by, 1, h + 1, true, 0);
       }
-      // fruit tree or a bush behind
-      if (this.rnd() < 0.45) {
+      // fruit tree or a bush behind (quiet homes more often)
+      if (this.rnd() < (job.props.length ? 0.35 : 0.7)) {
         const x = bx + Math.floor(this.rnd() * w), y = by - 2;
         if (ok(x, y) && open(x, y) && ok(x, y + 1)) this.w.deco[this.i(x, y)] = this.rnd() < 0.6 ? Deco.Tree : Deco.Bush;
       }
@@ -394,14 +531,18 @@ class Features {
 
   private squareProps(cx: number, cy: number, r: number, L: number, n: number): void {
     let made = 0;
-    for (let tries = 0; tries < 40 && made < n; tries++) {
+    const kinds: StructureKind[] = ['bench', 'lamp', 'board', 'flowers', 'bench', 'lamp', 'flowers'];
+    for (let tries = 0; tries < 60 && made < n + 2; tries++) {
       const a = this.rnd() * Math.PI * 2;
       const x = Math.round(cx + Math.cos(a) * (r + 1)), y = Math.round(cy + Math.sin(a) * (r + 1));
       if (!this.room(x, y, 1, 1, L, 0) || this.w.paving[this.i(x, y)]) continue;
-      this.put(made % 2 ? 'bench' : 'lamp', x, y, 1, 1);
+      // never stand where a lane leaves the square
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => this.w.paving[this.i(x + dx, y + dy)] === Paving.Road && this.w.paving[this.i(x - dx, y - dy)] === Paving.Plaza)) continue;
+      this.put(kinds[made % kinds.length], x, y, 1, 1);
       made++;
     }
   }
+
 
   /** Count tiles matching a test in a square around (cx, cy); also returns their average direction. */
   private around(cx: number, cy: number, r: number, test: (b: Biome) => boolean): { n: number; dir: number } {
@@ -546,32 +687,42 @@ class Features {
     const poi = this.addPoi(kind, cx, cy, 13);
     poi.trait = trait;
     this.traitCount[trait]++;
-    const square = trait === 'market' ? 3 : 2;
+    const square = trait === 'market' ? 4 : 3;
+    this.clear(cx, cy, square + 1);
     this.plaza(cx, cy, square);
+    // the heart of the village: a well (or a statue in market towns), an old linden at the edge
     this.put(trait === 'market' ? 'statue' : 'well', cx, cy, 1, 1);
+    for (const [dx, dy] of this.shuffle([[square + 1, -square], [-square - 1, -square], [square + 1, square - 1], [-square - 1, square - 1]])) {
+      if (this.fits(cx + dx, cy + dy, 1, 1, L) && this.fits(cx + dx, cy + dy + 1, 1, 1, L)) { this.w.deco[this.i(cx + dx, cy + dy)] = Deco.BigOak; break; }
+    }
     const water = this.around(cx, cy, 12, (b) => b === Biome.Water || b === Biome.Deep || b === Biome.River);
+    // public buildings face the square
     const big: [StructureKind, number, number][] = [];
-    if (isStart || trait === 'market' || this.rnd() < 0.35) big.push(['inn', 5, 3]);
+    if (isStart || trait === 'market' || this.rnd() < 0.45) big.push(['inn', 5, 3]);
     if (trait === 'mining' || this.rnd() < 0.3) big.push(['smithy', 4, 3]);
     if (trait === 'market') big.push(['shop', 4, 3], ['shop', 4, 3]);
     else if (this.rnd() < 0.3) big.push(['shop', 4, 3]);
-    if (this.rnd() < 0.3) big.push(['chapel', 3, 4]);
-    if (trait === 'farming') big.push(['barn', 5, 3], ['stable', 4, 3]);
-    if (trait === 'farming' && this.rnd() < 0.5) big.push(['barn', 5, 3]);
-    if (trait === 'lumber') big.push(['sawmill', 4, 3]);
-    if (trait === 'market' && this.rnd() < 0.6) big.push(['stable', 4, 3]);
-
-    // layout: fishers crowd the shore, miners huddle together, farmers spread out
+    if (this.rnd() < 0.35) big.push(['chapel', 3, 4]);
     const dir = trait === 'fishing' && water.n ? water.dir : undefined;
     const spread = trait === 'fishing' ? 1.6 : Math.PI;
-    const [dMin, dMax] = { fishing: [4, 11], mining: [4, 8], farming: [5, 15], lumber: [4, 11], market: [5, 11] }[trait];
-    for (const [k, bw, bh] of big) this.building(k, cx, cy, bw, bh, L, dMin, dMax, dir, spread);
-    const houses = (isStart ? 6 : 4) + Math.floor(this.rnd() * 4) + (trait === 'market' ? 2 : 0);
+    for (const [k, bw, bh] of big) this.building(k, cx, cy, bw, bh, L, square + 2, square + 6);
+    // lanes out of the square, houses lined up along them
+    const nLanes = { farming: 4, lumber: 3, market: 4, fishing: 3, mining: 2 }[trait];
+    const small = trait === 'fishing' || trait === 'mining';
+    let houses = (isStart ? 7 : 5) + Math.floor(this.rnd() * 4) + (trait === 'market' ? 2 : 0);
+    for (const lane of this.lanes(cx, cy, square, L, nLanes, trait === 'fishing' ? undefined : undefined)) houses -= this.houseRow(lane, L, Math.ceil(houses / 2), small);
+    const [dMin, dMax] = { fishing: [4, 11], mining: [4, 8], farming: [6, 15], lumber: [5, 11], market: [6, 12] }[trait];
     for (let k = 0; k < houses; k++) {
       const wide = this.rnd();
-      const small = trait === 'fishing' || trait === 'mining';
-      this.building('house', cx, cy, small ? (wide < 0.6 ? 3 : 4) : wide < 0.35 ? 3 : wide < 0.8 ? 4 : 5, this.rnd() < 0.5 ? 2 : 3, L, dMin, dMax + 1, dir, spread);
+      this.building('house', cx, cy, small ? (wide < 0.6 ? 3 : 4) : wide < 0.35 ? 3 : wide < 0.8 ? 4 : 5, this.rnd() < 0.5 ? 2 : 3, L, dMin, dMax + 5, dir, spread);
     }
+    // working buildings out towards the fields
+    const work: [StructureKind, number, number][] = [];
+    if (trait === 'farming') work.push(['barn', 5, 3], ['stable', 4, 3]);
+    if (trait === 'farming' && this.rnd() < 0.5) work.push(['barn', 5, 3]);
+    if (trait === 'lumber') work.push(['sawmill', 4, 3]);
+    if (trait === 'market' && this.rnd() < 0.6) work.push(['stable', 4, 3]);
+    for (const [k, bw, bh] of work) this.building(k, cx, cy, bw, bh, L, dMax - 2, dMax + 4);
 
     // trade-specific yards
     if (trait === 'fishing' && water.n) {
@@ -615,8 +766,7 @@ class Features {
       }
     }
 
-    this.squareProps(cx, cy, square, L, 3);
-    if (this.fits(cx - square - 1, cy + square + 1, 1, 1, L)) this.put('sign', cx - square - 1, cy + square + 1, 1, 1, true, 0);
+    this.squareProps(cx, cy, square, L, 4);
     this.homesteads(L, trait);
     this.footpaths(L);
     if (trait === 'farming') {
@@ -917,6 +1067,31 @@ class Features {
           this.addPoi('lighthouse', x, y + 1, 3);
         }
       }
+    }
+  }
+
+  /** Where a road enters a village: a signpost, and now and then a wayside shrine or a lamp. */
+  private entrances(): void {
+    for (const poi of this.w.pois) {
+      if (poi.kind !== 'village' && poi.kind !== 'port' && poi.kind !== 'capital') continue;
+      const R = poi.kind === 'capital' ? 22 : 13;
+      const done: Pt[] = [];
+      for (let y = poi.y - R - 2; y <= poi.y + R + 2; y++)
+        for (let x = poi.x - R - 2; x <= poi.x + R + 2; x++) {
+          if (done.length >= 3 || !this.inb(x, y, 3)) continue;
+          const d = Math.hypot(x - poi.x, y - poi.y);
+          if (d < R || d > R + 1.5 || this.w.paving[this.i(x, y)] !== Paving.Road) continue;
+          if (done.some((q) => Math.hypot(q.x - x, q.y - y) < 8)) continue;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const sx = x + dx, sy = y + dy, L = this.lv(sx, sy);
+            if (!this.fits(sx, sy, 1, 1, L)) continue;
+            this.put('sign', sx, sy, 1, 1, true, 0);
+            const ex = x - dx, ey = y - dy;
+            if (this.rnd() < 0.5 && this.fits(ex, ey, 1, 1, this.lv(ex, ey))) this.put(this.rnd() < 0.5 ? 'shrine' : 'lamp', ex, ey, 1, 1);
+            done.push({ x, y });
+            break;
+          }
+        }
     }
   }
 

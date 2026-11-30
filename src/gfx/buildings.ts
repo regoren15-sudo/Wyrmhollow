@@ -1597,6 +1597,21 @@ function altar(): Pix {
   return p.outlined();
 }
 
+/** Village notice board: a little roof over pinned notices. */
+function board(r: Rnd): Pix {
+  const p = new Pix(18, 26);
+  p.rect(2, 6, 3, 25, WOOD.d); p.rect(14, 6, 15, 25, WOOD.d);
+  for (let y = 0; y < 5; y++) { const hw = 6 + y * 0.8; for (let x = Math.floor(8.5 - hw); x <= Math.ceil(8.5 + hw); x++) p.set(x, y, y === 0 ? [150, 104, 62] : x < 9 ? [130, 90, 56] : [104, 70, 44]); }
+  p.rect(1, 6, 16, 16, WOOD.W); p.rect(1, 6, 16, 6, WOOD.w); p.rect(1, 16, 16, 16, WOOD.d);
+  const paper: RGB[] = [[240, 236, 220], [230, 220, 190], [250, 246, 236]];
+  for (const [x, y, w, h] of [[3, 8, 4, 5], [8, 7, 3, 4], [12, 9, 3, 5], [8, 12, 3, 3]]) {
+    const c = pick(r, paper);
+    p.rect(x, y, x + w - 1, y + h - 1, c); p.set(x + 1, y, [190, 50, 50]);
+    for (let yy = y + 1; yy < y + h; yy += 2) p.rect(x, yy, x + w - 2, yy, dk(c, 0.75));
+  }
+  return p.outlined();
+}
+
 function tombstone(r: Rnd): Pix {
   const p = new Pix(12, 16);
   const tone: RGB[] = [[170, 168, 176], [140, 138, 148], [104, 100, 112]];
@@ -1690,6 +1705,7 @@ export class BuildingSprites {
       case 'palisadev': p = palisadeV(s.h); break;
       case 'altar': p = altar(); break;
       case 'tombstone': p = tombstone(r); break;
+      case 'board': p = board(r); break;
       case 'campfire': p = campfire(); break;
       case 'stall': p = stall(r); break;
       case 'sign': p = sign(); break;
