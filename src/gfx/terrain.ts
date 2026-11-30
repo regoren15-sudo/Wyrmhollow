@@ -27,14 +27,17 @@ function baseLandColor(b: number, gx: number, gy: number, seed: number): RGB {
   switch (b) {
     case Biome.Grass: {
       // warm, sunny meadow grass drawn as short blades: a dark stalk with a lit tip above it
-      const blade = hash2(gx, gy + 1, seed, 41) < 0.075, tip = hash2(gx, gy + 2, seed, 41) < 0.075;
-      let c: RGB = n > 1.0 || (n > 0.65 && !odd) ? [126, 170, 70] : n < -1.25 || (n < -0.95 && odd) ? [86, 132, 60] : [106, 152, 64];
+      // blades gather in patches; between them the turf is calm
+      const bp = 0.012 + 0.07 * Math.max(0, Math.min(1, nz.noise(gx * 0.035 + 17, gy * 0.035 - 9) * 1.4 + 0.3));
+      const blade = hash2(gx, gy + 1, seed, 41) < bp, tip = hash2(gx, gy + 2, seed, 41) < bp;
+      let c: RGB = n > 1.0 || (n > 0.65 && !odd) ? [120, 164, 70] : n < -1.25 || (n < -0.95 && odd) ? [90, 134, 62] : [106, 150, 66];
       if (blade) c = [c[0] * 0.78, c[1] * 0.82, c[2] * 0.8];
       else if (tip) c = [Math.min(255, c[0] + 26), Math.min(255, c[1] + 22), c[2] + 6];
       return c;
     }
     case Biome.Forest: {
-      const blade = hash2(gx, gy + 1, seed, 41) < 0.06, tip = hash2(gx, gy + 2, seed, 41) < 0.06;
+      const bp = 0.01 + 0.06 * Math.max(0, Math.min(1, nz.noise(gx * 0.035 + 17, gy * 0.035 - 9) * 1.4 + 0.3));
+      const blade = hash2(gx, gy + 1, seed, 41) < bp, tip = hash2(gx, gy + 2, seed, 41) < bp;
       let c: RGB = n > 1.0 || (n > 0.65 && !odd) ? [96, 140, 66] : n < -1.1 || (n < -0.8 && odd) ? [60, 98, 52] : [78, 120, 58];
       if (blade) c = [c[0] * 0.8, c[1] * 0.82, c[2] * 0.82];
       else if (tip) c = [c[0] + 20, c[1] + 18, c[2] + 4];
@@ -85,7 +88,7 @@ function landColor(b: number, gx: number, gy: number, seed: number): RGB {
   // quantise into steps with ordered dithering: patches stay pixel-art crisp
   const d = Math.max(-2, Math.min(2, Math.floor(m * 2 + bayer(gx, gy)))) / 2;
   if (!d) return c;
-  return [c[0] + d * 16, c[1] + d * (d > 0 ? 6 : 10), c[2] - d * 7];
+  return [c[0] + d * 10, c[1] + d * (d > 0 ? 5 : 7), c[2] - d * 4];
 }
 
 /** Each region kind tints its grass a little: golden woods warm, pine woods dark, heaths brownish purple... */
@@ -931,7 +934,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
         const lush = nz.noise(tx * 0.21 + 7, ty * 0.21) + 0.6;
         const dark: RGB = b === Biome.Hills ? [110, 120, 70] : PAL.g0;
         const lite: RGB = b === Biome.Hills ? [190, 190, 120] : PAL.g3;
-        const n = Math.round(2 + lush * 4);
+        const n = Math.round(1 + lush * 2.5);
         for (let k = 0; k < n; k++) {
           const a = Math.floor(H(80 + k) * 13) + 1, c = Math.floor(H(90 + k) * 12) + 3;
           const kind = H(70 + k);
@@ -962,13 +965,13 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
             }
           }
           const dry = nz.noise(tx * 0.13 - 90, ty * 0.13 + 50);
-          if (dry > 0.4 && b === Biome.Grass) for (let k = 0; k < 10; k++) {
+          if (dry > 0.48 && b === Biome.Grass) for (let k = 0; k < 6; k++) {
             const a = Math.floor(H(170 + k) * 15), c0 = Math.floor(H(185 + k) * 15);
             setL(X + a, Y + c0, k % 3 ? [170, 160, 86] : [146, 132, 72]);
             if (k % 2) setL(X + a, Y + c0 - 1, [190, 178, 100]);
           }
           const litter = H(200);
-          if (litter < 0.18) { // a twig
+          if (litter < 0.07) { // a twig
             const a = 2 + Math.floor(H(201) * 10), c0 = 3 + Math.floor(H(202) * 10), dir = H(203) < 0.5 ? 1 : -1;
             for (let k = 0; k < 4; k++) setL(X + a + k, Y + c0 + (k > 1 ? dir : 0), k === 3 ? [90, 64, 44] : [120, 86, 56]);
             setL(X + a + 2, Y + c0 - 1, [120, 86, 56]);
@@ -989,7 +992,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
             setL(X + a, Y + c, fc);
             if (H(170 + k) < 0.4) { setL(X + a - 1, Y + c, fc); setL(X + a + 1, Y + c, fc); setL(X + a, Y + c - 1, fc); }
           }
-        } else if ((b === Biome.Grass && H(100) < 0.38) || (b === Biome.Forest && H(100) < 0.12) || (b === Biome.Hills && H(100) < 0.1)) {
+        } else if ((b === Biome.Grass && H(100) < 0.2) || (b === Biome.Forest && H(100) < 0.08) || (b === Biome.Hills && H(100) < 0.07)) {
           // a little clump of wild flowers: leaves, stems, and a few heads with a lit side and a centre
           const FL: [RGB, RGB, RGB][] = [
             [[250, 250, 246], [214, 210, 220], [250, 200, 60]],  // daisy

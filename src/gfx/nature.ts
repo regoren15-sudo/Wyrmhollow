@@ -42,7 +42,7 @@ const ROCKS: Record<string, Tone> = {
   moss: [[60, 66, 62], [110, 116, 104], [150, 160, 132]],
   sand: [[120, 90, 62], [184, 148, 104], [222, 196, 148]],
   snow: [[96, 104, 128], [160, 170, 190], [236, 242, 250]],
-  dark: [[46, 42, 54], [86, 80, 92], [126, 118, 126]],
+  dark: [[66, 62, 76], [108, 102, 114], [152, 146, 152]],
 };
 export interface MountainPal { light: RGB; mid: RGB; dark: RGB; hi: RGB; crack: RGB; snowL: RGB; snowD: RGB }
 export const MOUNTAIN_PALS: MountainPal[] = [
@@ -154,7 +154,7 @@ function heather(r: Rnd): Pix {
       p.set(x, y, k >= hh - 2 ? bloom[Math.min(2, (k === hh - 1 ? 1 : 0) + (x < W / 2 ? 1 : 0))] : stem[(x + k) % 2]);
     }
   }
-  return p.outlined([44, 40, 46]);
+  return p.outlined();
 }
 
 function birch(r: Rnd): Pix {
@@ -287,21 +287,88 @@ function cactus(r: Rnd): Pix {
 }
 
 // ------------------------------------------------------------------ rocks & ground details
+/**
+ * A rock with a broken, faceted shape: an irregular outline with a flat base, split into facets
+ * that meet at a peak up and to the left. Each facet is lit by how much it faces the light
+ * (top-left), so the stone reads as a solid chunk rather than a smooth ball.
+ */
 function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
   const p = new Pix(w, h);
-  const lumps = w > 14 ? ri(r, 2, 3) : 1;
-  for (let i = 0; i < lumps; i++) {
-    const q = new Pix(w, h);
-    const rx = lumps === 1 ? w / 2 : w * (0.3 + r() * 0.12);
-    const cx = lumps === 1 ? w / 2 : rx + r() * (w - rx * 2);
-    const ry = Math.min(h, rx * (0.75 + r() * 0.3));
-    q.ball(cx, h - ry * 0.85, rx, ry, ...tone);
-    for (let k = 0; k < q.data.length; k += 4) if (q.data[k + 3]) p.data.set(q.data.subarray(k, k + 4), k);
+  const cx = w / 2 + (r() - 0.5) * w * 0.1, cy = h * 0.58;
+  const rx = w / 2 - 0.6, ry = h * 0.56;
+  const n = ri(r, 6, 8);
+  const pts: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.5;
+    const k = 0.78 + r() * 0.22;
+    let x = cx + Math.cos(a) * rx * k, y = cy + Math.sin(a) * ry * k;
+    if (Math.sin(a) > 0.35) y = h - 0.5 - r() * 0.6; // flat base where it sits on the ground
+    pts.push([Math.max(0.2, Math.min(w - 0.2, x)), Math.max(0.2, Math.min(h - 0.2, y))]);
   }
-  for (let x = 0; x < w; x++) p.clear(x, h - 1);
-  for (let i = 0; i < Math.max(1, w / 6); i++) {
-    const x = ri(r, 2, w - 3), y = ri(r, 2, h - 3);
-    if (p.alpha(x, y) && p.alpha(x + 1, y + 1)) { p.set(x, y, tone[0]); p.set(x + 1, y + 1, tone[0]); }
+  const inside = (x: number, y: number) => {
+    let c = false;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+    }
+    return c;
+  };
+  // a flat top plane in the middle, bevelled facets round the rim; each lit by where it faces
+  const top: [number, number] = [cx - rx * 0.12, cy - ry * 0.3];
+  const L = [-0.6, -0.8];
+  const edgeShade: number[] = [], edgeAng: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % n];
+    let nx = by - ay, ny = -(bx - ax);
+    const mx = (ax + bx) / 2 - top[0], my = (ay + by) / 2 - top[1];
+    if (nx * mx + ny * my < 0) { nx = -nx; ny = -ny; }
+    const len = Math.hypot(nx, ny) || 1;
+    edgeShade.push(((nx / len) * L[0] + (ny / len) * L[1]) * 0.75 + (r() - 0.5) * 0.2);
+    edgeAng.push(Math.atan2(my, mx));
+  }
+  const facetAt = (x: number, y: number) => {
+    const a = Math.atan2(y - top[1], x - top[0]);
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < n; i++) { const d = Math.abs(Math.atan2(Math.sin(a - edgeAng[i]), Math.cos(a - edgeAng[i]))); if (d < bd) { bd = d; best = i; } }
+    return best;
+  };
+  const hi = lighten(tone[2], 22);
+  const deep: RGB = [tone[0][0] * 0.82, tone[0][1] * 0.82, tone[0][2] * 0.88];
+  const topShade = 0.3 + (r() - 0.5) * 0.15;
+  const fid = new Int16Array(w * h).fill(-1);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (!inside(x + 0.5, y + 0.5)) continue;
+      // how far from the top plane towards the rim (0 centre .. 1 rim)
+      const t = Math.min(1, Math.hypot((x + 0.5 - top[0]) / rx, (y + 0.5 - top[1]) / ry) * 1.25);
+      const f = facetAt(x + 0.5, y + 0.5);
+      const onRim = t > 0.68;
+      fid[y * w + x] = onRim ? f : n;
+      let v = onRim ? edgeShade[f] : topShade;
+      v -= Math.max(0, (y - h * 0.72) / h) * 1.1; // darker towards the ground
+      p.set(x, y, v > 0.55 ? hi : v > 0.18 ? tone[2] : v > -0.22 ? tone[1] : v > -0.6 ? tone[0] : deep);
+    }
+  // ridges where planes meet: lit edge on the brighter side, a dark seam on the other
+  const shadeOf = (f: number) => (f === n ? topShade : edgeShade[f]);
+  for (let y = 1; y < h - 1; y++)
+    for (let x = 1; x < w - 1; x++) {
+      const f = fid[y * w + x];
+      if (f < 0) continue;
+      const fr = fid[y * w + x + 1], fd = fid[(y + 1) * w + x];
+      const other = fr >= 0 && fr !== f ? fr : fd >= 0 && fd !== f ? fd : -1;
+      if (other < 0) continue;
+      const diff = shadeOf(f) - shadeOf(other);
+      if (diff > 0.12) p.set(x, y, lighten(tone[2], 8));       // a catch-light along the edge
+      else if (diff < -0.45) p.set(x, y, tone[0]);             // a real fold: dark seam
+    }
+  // a crack or two
+  for (let k = 0; k < (w > 14 ? 2 : 1); k++) {
+    let x = ri(r, Math.floor(w * 0.3), Math.floor(w * 0.7)), y = ri(r, 1, Math.floor(h * 0.4));
+    for (let s = 0; s < ri(r, 2, Math.max(3, Math.floor(h * 0.5))); s++) {
+      if (fid[y * w + x] >= 0) p.set(x, y, deep);
+      y++; if (r() < 0.45) x += r() < 0.5 ? -1 : 1;
+      if (y >= h - 1 || x < 1 || x >= w - 1) break;
+    }
   }
   // a cap of moss on the top of grey and mossy stones
   if (moss) {
@@ -343,7 +410,7 @@ function lupin(r: Rnd): Pix {
     const hgt = 1 + ((x * 5) % 3);
     for (let k = 0; k < hgt; k++) p.set(x, H - 1 - k, k === hgt - 1 ? leaf[2] : (x + k) % 2 ? leaf[1] : leaf[0]);
   }
-  return p.outlined([40, 44, 36]);
+  return p.outlined();
 }
 
 /** A low round shrub covered in blossom: yellow broom, white elder, orange... */

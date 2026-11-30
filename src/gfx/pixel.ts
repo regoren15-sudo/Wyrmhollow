@@ -64,14 +64,39 @@ export class Pix {
     return p;
   }
 
-  /** New image 2px larger with a 1px dark outline around opaque pixels. */
-  outlined(col: RGB = OUTLINE): Pix {
+  /**
+   * New image 2px larger with a 1px outline. By default the outline is "selective": each outline
+   * pixel is a deep, slightly cool shade of the colour it borders, darker on the bottom-right
+   * (away from the light) than on the top-left. That reads much softer than a black line while
+   * keeping the silhouette clear. Pass a colour to get a plain single-colour outline instead.
+   */
+  outlined(col?: RGB): Pix {
     const o = new Pix(this.w + 2, this.h + 2);
-    for (let y = 0; y < this.h; y++)
-      for (let x = 0; x < this.w; x++)
-        if (this.alpha(x, y)) {
-          o.set(x, y + 1, col); o.set(x + 2, y + 1, col); o.set(x + 1, y, col); o.set(x + 1, y + 2, col);
+    const at = (x: number, y: number) => (x >= 0 && y >= 0 && x < this.w && y < this.h ? this.data[(y * this.w + x) * 4 + 3] : 0);
+    for (let y = -1; y <= this.h; y++)
+      for (let x = -1; x <= this.w; x++) {
+        if (at(x, y)) continue;
+        // which opaque neighbours does this outline pixel touch?
+        const l = at(x - 1, y), r = at(x + 1, y), u = at(x, y - 1), d = at(x, y + 1);
+        if (!l && !r && !u && !d) continue;
+        if (col) { o.set(x + 1, y + 1, col); continue; }
+        let sr = 0, sg = 0, sb = 0, n = 0;
+        for (const [nx, ny, ok] of [[x - 1, y, l], [x + 1, y, r], [x, y - 1, u], [x, y + 1, d]] as [number, number, number][]) {
+          if (!ok) continue;
+          const i = (ny * this.w + nx) * 4;
+          sr += this.data[i]; sg += this.data[i + 1]; sb += this.data[i + 2]; n++;
         }
+        sr /= n; sg /= n; sb /= n;
+        // outline below/right of the shape faces away from the light: darker
+        const shadowSide = (l || u) && !(r || d);
+        const litSide = (r || d) && !(l || u);
+        const f = shadowSide ? 0.3 : litSide ? 0.46 : 0.36;
+        let cr = sr * f * 0.92 + 6, cg = sg * f * 0.94 + 6, cb = sb * f + 14;
+        // never let it get light enough to lose the silhouette
+        const lum = cr * 0.3 + cg * 0.59 + cb * 0.11;
+        if (lum > 62) { const k = 62 / lum; cr *= k; cg *= k; cb *= k; }
+        o.set(x + 1, y + 1, [cr, cg, cb]);
+      }
     for (let y = 0; y < this.h; y++)
       for (let x = 0; x < this.w; x++) {
         const i = (y * this.w + x) * 4;
