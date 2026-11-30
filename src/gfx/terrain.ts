@@ -410,7 +410,7 @@ function roadSegsNear(w: World, cx: number, cy: number): Seg[] {
         const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const v = pavingAt(w, x + dx, y + dy); return v === Paving.Bridge || v === Paving.Dock; });
         return near;
       });
-      const sm = smoothLine(pts, anchor, 3);
+      const sm = smoothLine(pts, anchor, 4);
       // gentle meander away from fixed points
       let s = 0;
       const out: [number, number, number][] = [];
@@ -420,7 +420,7 @@ function roadSegsNear(w: World, cx: number, cy: number): Seg[] {
         const prev = sm[Math.max(0, i - 1)], next = sm[Math.min(sm.length - 1, i + 1)];
         const dx = next[0] - prev[0], dy = next[1] - prev[1], l = Math.hypot(dx, dy) || 1;
         const fixed = anchor.some((an, k) => an && Math.hypot(pts[k][0] - x, pts[k][1] - y) < 20);
-        const m = fixed ? 0 : nz.noise(s * 0.02 + line.pts[0][0], 3.7) * 3;
+        const m = fixed ? 0 : nz.noise(s * 0.018 + line.pts[0][0], 3.7) * 4;
         const base = line.kind === 'path' ? 3.4 : line.kind === 'track' ? 6.2 : 7.6;
         const hw = base + nz.noise(s * 0.035, line.pts[0][1] * 0.1 + 9) * (line.kind === 'path' ? 1 : 2.2);
         out.push([x - (dy / l) * m, y + (dx / l) * m, hw]);
@@ -449,7 +449,7 @@ function drawRoads(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number, 
   const N = CHUNK_PX, ox = cx * CHUNK_PX, oy = cy * CHUNK_PX;
   const seed = w.seed, nz = texNoise(seed);
   // per pixel: how far inside the nearest road we are (negative = inside), its distance, half width and kind
-  const m = new Float32Array(N * N).fill(99), dd = new Float32Array(N * N), hw = new Float32Array(N * N), kd = new Uint8Array(N * N);
+  const m = new Float32Array(N * N).fill(99), dd = new Float32Array(N * N), hw = new Float32Array(N * N), kd = new Uint8Array(N * N), upper = new Uint8Array(N * N);
   for (const g of segs) {
     const pad = Math.max(g.hwA, g.hwB) + 2;
     const x0 = Math.max(0, Math.floor(Math.min(g.ax, g.bx) - pad - ox)), x1 = Math.min(N - 1, Math.ceil(Math.max(g.ax, g.bx) + pad - ox));
@@ -463,7 +463,7 @@ function drawRoads(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number, 
         const h = g.hwA + (g.hwB - g.hwA) * t;
         const v = d - h - (g.kind === 2 ? 0 : 0.6); // roads win over footpaths where they meet
         const i = y * N + x;
-        if (v < m[i]) { m[i] = v; dd[i] = d; hw[i] = h; kd[i] = g.kind; }
+        if (v < m[i]) { m[i] = v; dd[i] = d; hw[i] = h; kd[i] = g.kind; upper[i] = py < g.ay + vy * t - 0.5 ? 1 : 0; }
       }
   }
   const worn: RGB = [150, 142, 98];
@@ -491,13 +491,18 @@ function drawRoads(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number, 
       } else {
         const patch = nz.noise(gx * 0.08 + 90, gy * 0.08);
         c = patch > 0.35 ? [176, 130, 84] : patch < -0.35 ? [150, 106, 68] : PAL.d1;
-        if (v > -1.1) c = b < 0.5 ? PAL.d0 : blend(cur, PAL.d0, 0.5);              // crumbly edge
-        else if (Math.abs(d - half * 0.48) < 0.75 && h < 0.85) c = [134, 94, 60];  // wheel ruts
+        if (v > -1.3) {
+          // the road is worn into the ground: a soft shadow under the grass lip on the upper side,
+          // and a gentle dithered blend into the grass on the lower side
+          c = upper[i] ? (b < 0.7 ? [122, 88, 58] : blend(cur, [122, 88, 58], 0.6)) : b < 0.5 ? blend(cur, PAL.d1, 0.7) : null;
+        }
+        else if (upper[i] && v > -2.3 && b < 0.5) c = [150, 108, 70];               // shade just inside the upper edge
+        else if (Math.abs(d - half * 0.48) < 0.75 && h < 0.8) c = [150, 108, 70];  // wheel ruts
         else if (kind === 1 && d < half * 0.22) c = b < 0.65 ? [112, 140, 78] : [96, 124, 70]; // grass between the ruts
         else if (h < 0.035) c = [196, 190, 176];                                 // pebbles
-        else if (h < 0.055) c = [118, 112, 104];
-        else if (h < 0.08) c = PAL.d2;
-        if (v > -1.6 && v <= -1.1 && h > 0.9) c = PAL.g1;                       // grass creeping in
+        else if (h < 0.05) c = [124, 118, 110];
+        else if (h < 0.075) c = PAL.d2;
+        if (v > -1.9 && v <= -1.3 && h > 0.88) c = PAL.g1;                       // grass creeping in
       }
       if (c) p.set(x, y, c);
     }

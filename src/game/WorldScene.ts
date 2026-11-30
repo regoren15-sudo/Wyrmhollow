@@ -4,7 +4,7 @@ import { NatureSprites } from '../gfx/nature';
 import { BuildingSprites } from '../gfx/buildings';
 import { CHUNK, CHUNK_PX, ChunkLights, TILE, chunkLights, renderChunk } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
-import { Biome, World, biomeAt, canStep } from '../world/types';
+import { Biome, Deco, World, biomeAt, canStep, decoAt } from '../world/types';
 import { input, Dir } from './input';
 import { Ambient } from './Ambient';
 import { DayNight } from './DayNight';
@@ -44,6 +44,10 @@ export class WorldScene extends Phaser.Scene {
   dayNight!: DayNight;
   private villagers!: Villagers;
   private heroShadow!: Phaser.GameObjects.Image;
+  /** Tree tops and roofs (drawn above characters); a see-through hole opens around a hidden hero. */
+  private overLayer!: Phaser.GameObjects.Container;
+  private peek!: Phaser.GameObjects.Image;
+  private peekOpen = 0;
   private onClock: (c: ReturnType<DayNight['clock']>) => void = () => {};
   private clockTimer = 0;
 
@@ -80,6 +84,26 @@ export class WorldScene extends Phaser.Scene {
       this.textures.addCanvas('footshadow', c);
     }
     this.heroShadow = this.add.image(0, 0, 'footshadow').setDepth(5);
+    this.overLayer = this.add.container(0, 0).setDepth(20);
+    if (!this.textures.exists('peek')) {
+      // dithered disc: solid in the middle, checkered rim, so the hole keeps a pixel-art edge
+      const R = 30, c = document.createElement('canvas');
+      c.width = c.height = R * 2;
+      const g = c.getContext('2d')!;
+      const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+      g.fillStyle = '#fff';
+      for (let y = 0; y < R * 2; y++)
+        for (let x = 0; x < R * 2; x++) {
+          const d = Math.hypot(x + 0.5 - R, y + 0.5 - R) / R;
+          if (d < 0.62 || (d < 1 && (1 - d) / 0.38 > (bayer[(y & 3) * 4 + (x & 3)] + 0.5) / 16)) g.fillRect(x, y, 1, 1);
+        }
+      this.textures.addCanvas('peek', c);
+    }
+    this.peek = this.make.image({ key: 'peek', add: false });
+    this.peek.setScale(0);
+    const mask = this.peek.createBitmapMask();
+    mask.invertAlpha = true;
+    this.overLayer.setMask(mask);
     this.hero = this.add.sprite(this.tile.x * TILE + 8, this.tile.y * TILE + 8, 'hero', 0).setDepth(10);
     this.marker = this.add.graphics().setDepth(9);
 
@@ -169,6 +193,10 @@ export class WorldScene extends Phaser.Scene {
     }
     this.hero.setDepth(10 + this.hero.y / 100000);
     this.heroShadow.setPosition(this.hero.x + 1, this.hero.y + 7);
+    // open the see-through hole only while something tall stands in front of the hero
+    const target = this.heroHidden() ? 1 : 0;
+    this.peekOpen += (target - this.peekOpen) * Math.min(1, delta / 120);
+    this.peek.setPosition(this.hero.x, this.hero.y - 4).setScale(this.peekOpen < 0.02 ? 0 : this.peekOpen);
     this.clockTimer -= delta;
     if (this.clockTimer <= 0) { this.clockTimer = 1000; this.onClock(this.dayNight.clock()); }
   }
@@ -216,6 +244,22 @@ export class WorldScene extends Phaser.Scene {
 
   private emitMove(): void {
     this.onMove({ x: this.tile.x, y: this.tile.y, biome: biomeAt(this.world, this.tile.x, this.tile.y) });
+  }
+
+  /** Is the hero standing behind a tree, rock spire or building (something drawn over them)? */
+  private heroHidden(): boolean {
+    const tx = Math.round((this.hero.x - 8) / TILE), ty = Math.round((this.hero.y - 8) / TILE);
+    const w = this.world;
+    const TALL = new Set<number>([Deco.Tree, Deco.Pine, Deco.SnowPine, Deco.Birch, Deco.AutumnTree, Deco.BigOak, Deco.Willow, Deco.Palm, Deco.DeadTree, Deco.Crag, Deco.Boulder]);
+    for (let dy = 1; dy <= 2; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        if (TALL.has(decoAt(w, tx + dx, ty + dy))) return true;
+    const tallBuildings = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'stable', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'sawmill', 'ruins']);
+    for (const st of w.structures) {
+      if (!tallBuildings.has(st.kind) || st.y < ty + 1 || st.y > ty + 4) continue;
+      if (tx >= st.x - 1 && tx <= st.x + st.w) return true;
+    }
+    return false;
   }
 
   /** Keep chunks around the camera rendered; build at most a few per frame. */
@@ -277,7 +321,8 @@ export class WorldScene extends Phaser.Scene {
     this.textures.addCanvas(gk, groundC);
     this.textures.addCanvas(ok, overC);
     const ground = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, gk).setOrigin(0).setDepth(0);
-    const over = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, ok).setOrigin(0).setDepth(20);
+    const over = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, ok).setOrigin(0);
+    this.overLayer.add(over);
     this.chunks.set(`${cx},${cy}`, { ground, over, keys: [gk, ok] });
     this.dayNight.addChunk(`${cx},${cy}`, lights);
   }
