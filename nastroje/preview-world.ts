@@ -17,7 +17,13 @@ for (let i = 0; i < w.size * w.size; i++) {
   let c = COLORS[w.biome[i]];
   if (w.deco[i] === 1 || w.deco[i] === 2) c = [c[0] * 0.75, c[1] * 0.75, c[2] * 0.75];
   if (w.deco[i] === 9) c = [70, 62, 72];
+  const f = 0.7 + w.level[i] * 0.12;
+  c = [c[0] * f, c[1] * f, c[2] * f].map((v) => Math.min(255, v)) as [number, number, number];
+  const x = i % w.size, y = (i / w.size) | 0;
+  if (y > 0 && w.level[i - w.size] > w.level[i]) c = [30, 20, 20];
+  if (w.ramp[i]) c = [255, 230, 0];
   buf.set(c.map(Math.round), i * 3);
+  void x;
 }
 for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) buf.set([255, 0, 0], ((w.start.y + dy) * w.size + w.start.x + dx) * 3);
 console.log('biome %', counts.map((c) => ((c / (w.size * w.size)) * 100).toFixed(1)).join(' '));

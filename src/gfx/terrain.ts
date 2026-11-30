@@ -1,6 +1,6 @@
 import { Noise2D } from '../world/noise';
 import { hash2 } from '../world/rng';
-import { Biome, Deco, World, biomeAt, decoAt, isWaterBiome } from '../world/types';
+import { Biome, Deco, World, biomeAt, decoAt, isWaterBiome, levelAt, rampAt } from '../world/types';
 import { OUTLINE, Pix, RGB } from './pixel';
 import { NatureSprites } from './nature';
 import { PAL } from './palette';
@@ -85,7 +85,7 @@ function bankColor(b: number): RGB {
  * (smoothstep-weighted, so corners round off) after a small noise warp that makes borders wavy.
  * A tile's own centre always keeps its own biome, so visuals stay true to collisions.
  */
-function smoothField(w: World, gx0: number, gy0: number, size: number): Uint8Array {
+function smoothField(w: World, get: (tx: number, ty: number) => number, gx0: number, gy0: number, size: number): Uint8Array {
   const out = new Uint8Array(size * size);
   const nz = texNoise(w.seed);
   // warp is smooth, so evaluate it on a 2px grid
@@ -103,10 +103,10 @@ function smoothField(w: World, gx0: number, gy0: number, size: number): Uint8Arr
     for (let x = 0; x < size; x++) {
       const gx = gx0 + x;
       const tx = Math.floor(gx / TILE), ty = Math.floor(gy / TILE);
-      const own = biomeAt(w, tx, ty);
+      const own = get(tx, ty);
       // fast path: tile and all neighbours share the biome
-      if (biomeAt(w, tx - 1, ty) === own && biomeAt(w, tx + 1, ty) === own && biomeAt(w, tx, ty - 1) === own && biomeAt(w, tx, ty + 1) === own &&
-          biomeAt(w, tx - 1, ty - 1) === own && biomeAt(w, tx + 1, ty - 1) === own && biomeAt(w, tx - 1, ty + 1) === own && biomeAt(w, tx + 1, ty + 1) === own) {
+      if (get(tx - 1, ty) === own && get(tx + 1, ty) === own && get(tx, ty - 1) === own && get(tx, ty + 1) === own &&
+          get(tx - 1, ty - 1) === own && get(tx + 1, ty - 1) === own && get(tx - 1, ty + 1) === own && get(tx + 1, ty + 1) === own) {
         out[y * size + x] = own;
         continue;
       }
@@ -123,16 +123,125 @@ function smoothField(w: World, gx0: number, gy0: number, size: number): Uint8Arr
         for (let i = 0; i < n; i++) if (cand[i] === b) { wt[i] += ww; return; }
         cand[n] = b; wt[n] = ww; n++;
       };
-      addW(biomeAt(w, x0, y0), (1 - u) * (1 - v));
-      addW(biomeAt(w, x0 + 1, y0), u * (1 - v));
-      addW(biomeAt(w, x0, y0 + 1), (1 - u) * v);
-      addW(biomeAt(w, x0 + 1, y0 + 1), u * v);
+      addW(get(x0, y0), (1 - u) * (1 - v));
+      addW(get(x0 + 1, y0), u * (1 - v));
+      addW(get(x0, y0 + 1), (1 - u) * v);
+      addW(get(x0 + 1, y0 + 1), u * v);
       let best = 0;
       for (let i = 1; i < n; i++) if (wt[i] > wt[best]) best = i;
       out[y * size + x] = cand[best];
     }
   }
   return out;
+}
+
+const CLIFF_H = 11; // height of a cliff face in pixels
+const SIDE_W = 5; // width of an east/west cliff wall
+
+interface RockTone { lip: RGB; light: RGB; mid: RGB; dark: RGB; crack: RGB }
+const ROCK_EARTH: RockTone = { lip: [176, 150, 112], light: [150, 124, 96], mid: [120, 96, 76], dark: [86, 68, 58], crack: [58, 44, 42] };
+const ROCK_SAND: RockTone = { lip: [236, 200, 140], light: [214, 168, 110], mid: [188, 140, 90], dark: [150, 104, 66], crack: [112, 74, 50] };
+const ROCK_SNOW: RockTone = { lip: [240, 246, 252], light: [170, 180, 204], mid: [136, 146, 172], dark: [98, 106, 134], crack: [70, 74, 100] };
+const ROCK_GREY: RockTone = { lip: PAL.r3, light: PAL.r2, mid: PAL.r1, dark: PAL.r0, crack: [44, 38, 52] };
+
+function rockFor(b: number): RockTone {
+  if (b === Biome.Sand || b === Biome.Desert) return ROCK_SAND;
+  if (b === Biome.Snow) return ROCK_SNOW;
+  if (b === Biome.Mountain || b === Biome.Hills) return ROCK_GREY;
+  return ROCK_EARTH;
+}
+
+/**
+ * Cliffs between height steps. South-facing edges get a full rock face (or stairs / a waterfall),
+ * the other edges a dark outline, and the ground below a face gets a short shadow.
+ */
+function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y: number) => number, lv: (x: number, y: number) => number): void {
+  const N = CHUNK_PX;
+  // pass 1: which pixels are cliff faces, and how far below the edge they are (1..CLIFF_H)
+  const face = new Uint8Array((N + 2) * N);
+  const F = (x: number, y: number) => (x < -1 || x > N ? 0 : face[y * (N + 2) + x + 1]);
+  for (let y = 0; y < N; y++)
+    for (let x = -1; x <= N; x++) {
+      const L = lv(x, y);
+      for (let k = 1; k <= CLIFF_H; k++) if (lv(x, y - k) > L) { face[y * (N + 2) + x + 1] = k; break; }
+    }
+  const shadeTo = (x: number, y: number, f: number) => {
+    const i = (y * N + x) * 4;
+    p.set(x, y, [p.data[i] * f, p.data[i + 1] * f, p.data[i + 2] * f * 1.05]);
+  };
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const gx = ox + x, gy = oy + y;
+      const k = F(x, y);
+      const L = lv(x, y);
+      if (k) {
+        const top = fb(x, y - k);
+        const edgeRow = gy - k + 1;
+        const stairs = rampAt(w, gx >> 4, (edgeRow + 6) >> 4) && levelAt(w, gx >> 4, (edgeRow + 6) >> 4) === L;
+        if (isWet(top)) {
+          // waterfall
+          const streak = (gx * 7 + (gy >> 1)) % 5;
+          p.set(x, y, k === 1 ? PAL.w3 : k === CLIFF_H ? [255, 255, 255] : streak === 0 ? [255, 255, 255] : streak < 3 ? PAL.w3 : PAL.w2);
+          continue;
+        }
+        if (stairs) {
+          const lx = gx & 15;
+          const step = (k - 1) % 3;
+          let c: RGB = step === 0 ? PAL.r3 : step === 1 ? PAL.r2 : PAL.r1;
+          if (lx <= 1 || lx >= 14) c = lx === 0 || lx === 15 ? OUTLINE : PAL.r0;
+          p.set(x, y, c);
+          continue;
+        }
+        const t = rockFor(top);
+        const h = hash2(gx, gy, w.seed, 500);
+        let c: RGB = t.mid;
+        const crackCol = hash2(gx, 0, w.seed, 501) < 0.18;
+        if (k === 1) c = t.lip;
+        else if (k === CLIFF_H) c = OUTLINE;
+        else if (k === CLIFF_H - 1) c = t.dark;
+        else if (crackCol && k > 2) c = t.crack;
+        else if ((gx + (k >> 1)) % 6 === 0) c = t.light;
+        else if (h < 0.12) c = t.dark;
+        else if (h > 0.9) c = t.light;
+        // grass / snow hanging over the lip
+        if ((top === Biome.Grass || top === Biome.Forest || top === Biome.Swamp) && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 502) * 3))
+          c = k === 1 ? PAL.g1 : PAL.g0;
+        if (top === Biome.Snow && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 503) * 2)) c = PAL.sn1;
+        p.set(x, y, c);
+        continue;
+      }
+      // east/west walls: a narrow strip of rock on the lower side of the edge
+      let sideL = 0, sideR = 0;
+      for (let s = 1; s <= SIDE_W; s++) {
+        if (!sideL && lv(x - s, y) > L) sideL = s;
+        if (!sideR && lv(x + s, y) > L) sideR = s;
+      }
+      const side = sideL && (!sideR || sideL <= sideR) ? sideL : sideR;
+      if (side && !isWet(fb(x, y))) {
+        const hiB = fb(sideL === side ? x - side : x + side, y);
+        const t = rockFor(hiB);
+        const lit = side === sideR; // wall facing west catches the light
+        const gx = ox + x, gy = oy + y;
+        let c: RGB;
+        if (side === SIDE_W) c = OUTLINE;
+        else if (side === 1) c = (top => (top === Biome.Grass || top === Biome.Forest) && (gy & 3) === 0 ? PAL.g0 : lit ? t.lip : t.light)(hiB);
+        else if (side === SIDE_W - 1) c = lit ? t.mid : t.dark;
+        else c = lit ? t.light : t.mid;
+        if (side > 1 && side < SIDE_W && hash2(gx, gy, w.seed, 504) < 0.1) c = t.crack;
+        // stairs cut into a side wall
+        if (rampAt(w, gx >> 4, gy >> 4) && levelAt(w, gx >> 4, gy >> 4) === L && side < SIDE_W) c = (gy % 3 === 0) ? PAL.r0 : gy % 3 === 1 ? PAL.r3 : PAL.r2;
+        p.set(x, y, c);
+        continue;
+      }
+      // a higher wall to the west throws a short shadow eastwards
+      if (lv(x - SIDE_W - 1, y) > L || lv(x - SIDE_W - 2, y) > L) shadeTo(x, y, 0.8);
+      // shadow cast below a face
+      if (lv(x, y - CLIFF_H - 1) > L || lv(x, y - CLIFF_H - 2) > L || lv(x, y - CLIFF_H - 3) > L) shadeTo(x, y, lv(x, y - CLIFF_H - 1) > L ? 0.66 : 0.8);
+      // outline next to higher ground or beside a face
+      if (lv(x - 1, y) > L || lv(x + 1, y) > L || lv(x, y + 1) > L || F(x - 1, y) || F(x + 1, y)) p.set(x, y, OUTLINE);
+      // light rim on the upper edge of a plateau
+      else if (lv(x, y - 1) < L || lv(x - 1, y) < L || lv(x + 1, y) < L) shadeTo(x, y, 1.18);
+    }
 }
 
 export interface ChunkImages {
@@ -148,9 +257,11 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
   const tx0 = cx * CHUNK, ty0 = cy * CHUNK;
 
   // ---- smooth biome field (with a margin so shorelines can look across chunk edges)
-  const M = 7;
+  const M = 12;
   const SW = CHUNK_PX + M * 2;
-  const field = smoothField(w, ox - M, oy - M, SW);
+  const field = smoothField(w, (x, y) => biomeAt(w, x, y), ox - M, oy - M, SW);
+  const lfield = smoothField(w, (x, y) => levelAt(w, x, y), ox - M, oy - M, SW);
+  const lv = (x: number, y: number) => lfield[(y + M) * SW + x + M];
   const fb = (x: number, y: number) => field[(y + M) * SW + x + M];
   const wetAt = (x: number, y: number) => isWet(fb(x, y));
   /** set a pixel only where the smoothed ground is land (details never spill into water) */
@@ -161,7 +272,12 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
     for (let x = 0; x < CHUNK_PX; x++) {
       const gx = ox + x;
       const b = fb(x, y);
-      p.set(x, y, isWet(b) ? waterColor(b, gx, gy) : landColor(b, gx, gy, seed));
+      if (isWet(b)) p.set(x, y, waterColor(b, gx, gy));
+      else {
+        // higher steps are a touch lighter, so height reads even away from the cliffs
+        const c = landColor(b, gx, gy, seed), f = 0.93 + lv(x, y) * 0.035;
+        p.set(x, y, [c[0] * f, c[1] * f, c[2] * f]);
+      }
     }
   }
 
@@ -248,6 +364,8 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
     }
   }
 
+  drawCliffs(p, w, ox, oy, fb, lv);
+
   const ground = p.toCanvas();
   const over = document.createElement('canvas');
   over.width = over.height = CHUNK_PX;
@@ -306,7 +424,10 @@ export function renderOverview(w: World): HTMLCanvasElement {
       const i = y * w.size + x;
       let c = C[w.biome[i]];
       if (w.deco[i] === Deco.Peak) c = [80, 72, 86];
-      p.set(x, y, c);
+      const f = 0.86 + w.level[i] * 0.07;
+      // cliff edges show as a darker line
+      const cliff = y > 0 && w.level[i - w.size] > w.level[i] && !w.ramp[i];
+      p.set(x, y, cliff ? [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6] : [c[0] * f, c[1] * f, c[2] * f]);
     }
   return p.toCanvas();
 }

@@ -1,6 +1,6 @@
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
-import { Biome, Deco, World, isWalkable, isWaterBiome } from './types';
+import { Biome, Deco, World, canStep, isWalkable, isWaterBiome } from './types';
 
 export const DEFAULT_WORLD_SIZE = 512;
 
@@ -126,6 +126,9 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
     });
   }
 
+  // ---- height steps (plateaus separated by cliffs)
+  const level = computeLevels(biome, elevation, size);
+
   // ---- decorations
   const species = new Noise2D(seed + 6);
   for (let y = 0; y < size; y++) {
@@ -214,9 +217,138 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
     }
   }
 
-  const world: World = { seed, size, biome, deco, elevation, start: { x: size >> 1, y: size >> 1 } };
+  const ramp = new Uint8Array(n);
+  const world: World = { seed, size, biome, deco, elevation, level, ramp, start: { x: size >> 1, y: size >> 1 } };
+  // a sprinkling of stairs on south-facing cliffs, then make sure everything is reachable
+  for (let y = 1; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      if (level[i - size] === level[i] + 1 && hash2(x, y, seed, 77) < 0.06 && isWalkable(world, x, y) && isWalkable(world, x, y - 1)) addRamp(world, i, i - size);
+    }
   world.start = findStart(world);
+  connectByStairs(world);
   return world;
+}
+
+const LEVEL_STEPS = [0.42, 0.53, 0.64];
+
+function computeLevels(biome: Uint8Array, elevation: Float32Array, size: number): Uint8Array {
+  const n = size * size;
+  const isSea = (b: number) => b === Biome.Deep || b === Biome.Water;
+  let lv = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (isSea(biome[i])) continue;
+    const e = elevation[i];
+    lv[i] = (e >= LEVEL_STEPS[0] ? 1 : 0) + (e >= LEVEL_STEPS[1] ? 1 : 0) + (e >= LEVEL_STEPS[2] ? 1 : 0);
+  }
+  // majority filter: smooth out ragged contour lines
+  for (let pass = 0; pass < 2; pass++) {
+    const next = lv.slice();
+    const cnt = [0, 0, 0, 0];
+    for (let y = 1; y < size - 1; y++)
+      for (let x = 1; x < size - 1; x++) {
+        const i = y * size + x;
+        if (isSea(biome[i])) continue;
+        cnt.fill(0);
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) cnt[lv[i + dy * size + dx]]++;
+        let best = lv[i];
+        for (let k = 0; k < 4; k++) if (cnt[k] > cnt[best]) best = k;
+        if (cnt[best] >= 5) next[i] = best;
+      }
+    lv = next;
+  }
+  // tiny plateaus or pits become part of their surroundings
+  const comp = new Int32Array(n).fill(-1);
+  const stack: number[] = [];
+  for (let s0 = 0; s0 < n; s0++) {
+    if (comp[s0] >= 0 || isSea(biome[s0])) continue;
+    const members: number[] = [];
+    const around = [0, 0, 0, 0];
+    comp[s0] = s0; stack.push(s0);
+    while (stack.length) {
+      const i = stack.pop()!;
+      members.push(i);
+      const x = i % size, y = (i / size) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= size || yy >= size) continue;
+        const j = yy * size + xx;
+        if (isSea(biome[j])) continue;
+        if (lv[j] !== lv[s0]) { around[lv[j]]++; continue; }
+        if (comp[j] < 0) { comp[j] = s0; stack.push(j); }
+      }
+    }
+    if (members.length < 40) {
+      let best = -1;
+      for (let k = 0; k < 4; k++) if (around[k] > 0 && (best < 0 || around[k] > around[best])) best = k;
+      if (best >= 0) for (const i of members) lv[i] = best;
+    }
+  }
+  return lv;
+}
+
+function addRamp(w: World, a: number, b: number): void {
+  const lower = w.level[a] < w.level[b] ? a : b;
+  w.ramp[lower] = 1;
+  for (const i of [a, b]) if (w.deco[i] !== Deco.Peak) w.deco[i] = Deco.None;
+}
+
+/**
+ * Flood-fill from the start; whenever a cliff (one step high) blocks the way into an unexplored area,
+ * build stairs there. Candidates are taken in pseudo-random order so stairs spread naturally.
+ */
+function connectByStairs(w: World): void {
+  const size = w.size;
+  const reach = new Uint8Array(size * size);
+  const heap: [number, number, number][] = [];
+  const push = (k: number, a: number, b: number) => {
+    heap.push([k, a, b]);
+    let i = heap.length - 1;
+    while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; }
+  };
+  const pop = () => {
+    const top = heap[0], last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = i * 2 + 1, r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]]; i = m;
+      }
+    }
+    return top;
+  };
+  const flood = (from: number) => {
+    const stack = [from];
+    reach[from] = 1;
+    while (stack.length) {
+      const i = stack.pop()!;
+      const x = i % size, y = (i / size) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const xx = x + dx, yy = y + dy;
+        if (!isWalkable(w, xx, yy)) continue;
+        const j = yy * size + xx;
+        if (reach[j]) continue;
+        if (canStep(w, x, y, xx, yy)) { reach[j] = 1; stack.push(j); }
+        else if (Math.abs(w.level[i] - w.level[j]) === 1) {
+          // prefer stairs on north/south edges, where they read best
+          push(hash2(xx, yy, w.seed, 78) + (dy === 0 ? 0.5 : 0), i, j);
+        }
+      }
+    }
+  };
+  flood(w.start.y * size + w.start.x);
+  while (heap.length) {
+    const [, a, b] = pop();
+    if (reach[b]) continue;
+    addRamp(w, a, b);
+    reach[b] = 1;
+    flood(b);
+  }
 }
 
 /** Spiral out from the centre to a grassy spot with plenty of reachable land. */
@@ -233,7 +365,8 @@ function findStart(w: World): { x: number; y: number } {
           const i = (y + dy) * w.size + (x + dx);
           if (w.deco[i] !== Deco.Peak) w.deco[i] = Deco.None;
         }
-      if (reachable(w, x, y, 3000) >= 3000) return { x, y };
+      // stairs get added afterwards, so here any one-step climb counts as passable
+      if (reachable(w, x, y, 3000, true) >= 3000) return { x, y };
     }
   }
   return { x: c, y: c };
@@ -251,7 +384,7 @@ function clearing(w: World, x: number, y: number): boolean {
 }
 
 /** Count walkable tiles reachable from (x, y), stopping at `limit`. */
-export function reachable(w: World, x: number, y: number, limit: number): number {
+export function reachable(w: World, x: number, y: number, limit: number, climbAnywhere = false): number {
   const seen = new Uint8Array(w.size * w.size);
   const q = [y * w.size + x];
   seen[q[0]] = 1;
@@ -262,7 +395,10 @@ export function reachable(w: World, x: number, y: number, limit: number): number
     const cx = i % w.size, cy = (i / w.size) | 0;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const xx = cx + dx, yy = cy + dy;
-      if (!isWalkable(w, xx, yy)) continue;
+      const ok = climbAnywhere
+        ? isWalkable(w, xx, yy) && Math.abs(w.level[cy * w.size + cx] - w.level[yy * w.size + xx]) <= 1
+        : canStep(w, cx, cy, xx, yy);
+      if (!ok) continue;
       const j = yy * w.size + xx;
       if (seen[j]) continue;
       seen[j] = 1;

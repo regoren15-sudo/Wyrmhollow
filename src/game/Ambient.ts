@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { buildCritters, cloudShadow } from '../gfx/critters';
 import { TILE } from '../gfx/terrain';
-import { Biome, Deco, World, biomeAt, decoAt, isWaterBiome, isWalkable } from '../world/types';
+import { Biome, Deco, World, biomeAt, decoAt, isWaterBiome, isWalkable, canStep } from '../world/types';
 
 /**
  * Purely cosmetic life in the world: water sparkles, shore foam, jumping fish, butterflies,
@@ -210,7 +210,7 @@ export class Ambient {
       if (dist < 3.5) r.hops = Math.floor(rnd(4, 7)); // startled: run away
       if (r.hops > 0) {
         const away = Math.abs(r.tx - hx) > Math.abs(r.ty - hy) ? [[Math.sign(r.tx - hx) || 1, 0], [0, Math.random() < 0.5 ? 1 : -1]] : [[0, Math.sign(r.ty - hy) || 1], [Math.random() < 0.5 ? 1 : -1, 0]];
-        const step = away.find(([dx, dy]) => isWalkable(this.world, r.tx + dx, r.ty + dy));
+        const step = away.find(([dx, dy]) => canStep(this.world, r.tx, r.ty, r.tx + dx, r.ty + dy));
         if (!step) { r.hops = 0; continue; }
         this.hop(r, step[0], step[1], 170);
         r.hops--;
@@ -218,7 +218,7 @@ export class Ambient {
         r.next = time + rnd(900, 3500);
         if (Math.random() < 0.35) {
           const [dx, dy] = pickOne([[1, 0], [-1, 0], [0, 1], [0, -1]]);
-          if (isWalkable(this.world, r.tx + dx, r.ty + dy)) this.hop(r, dx, dy, 260);
+          if (canStep(this.world, r.tx, r.ty, r.tx + dx, r.ty + dy)) this.hop(r, dx, dy, 260);
         } else {
           r.s.setFrame(1); // ear twitch
           this.scene.time.delayedCall(220, () => r.s.active && r.s.setFrame(0));

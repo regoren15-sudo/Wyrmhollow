@@ -61,6 +61,10 @@ export interface World {
   deco: Uint8Array;
   /** 0..1 terrain height, kept for later systems (difficulty, rivers, dungeons). */
   elevation: Float32Array;
+  /** Height step 0..3. Neighbouring tiles on different steps are separated by a cliff. */
+  level: Uint8Array;
+  /** 1 = stairs: lets you climb one step between this tile and a neighbour. */
+  ramp: Uint8Array;
   start: { x: number; y: number };
 }
 
@@ -86,4 +90,21 @@ export function isWalkable(w: World, x: number, y: number): boolean {
   const b = w.biome[i];
   if (isWaterBiome(b) || b === Biome.Mountain) return false;
   return !isBlockingDeco(w.deco[i]);
+}
+
+export function levelAt(w: World, x: number, y: number): number {
+  return inBounds(w, x, y) ? w.level[y * w.size + x] : 0;
+}
+
+export function rampAt(w: World, x: number, y: number): boolean {
+  return inBounds(w, x, y) && w.ramp[y * w.size + x] === 1;
+}
+
+/** Can you walk from (x, y) to the neighbouring tile (nx, ny)? Cliffs block unless there are stairs. */
+export function canStep(w: World, x: number, y: number, nx: number, ny: number): boolean {
+  if (!isWalkable(w, nx, ny)) return false;
+  const a = levelAt(w, x, y), b = levelAt(w, nx, ny);
+  if (a === b) return true;
+  if (Math.abs(a - b) > 1) return false;
+  return rampAt(w, x, y) || rampAt(w, nx, ny);
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateWorld, reachable } from '../src/world/generator';
 import { findPath } from '../src/world/pathfind';
-import { Biome, isWalkable } from '../src/world/types';
+import { Biome, canStep, isWalkable } from '../src/world/types';
 
 describe('world generator', () => {
   const w = generateWorld(1234, 256);
@@ -30,6 +30,47 @@ describe('world generator', () => {
       expect(isWalkable(ww, ww.start.x, ww.start.y)).toBe(true);
       expect(reachable(ww, ww.start.x, ww.start.y, 3000)).toBe(3000);
     }
+  });
+});
+
+describe('height steps', () => {
+  const w = generateWorld(42, 256);
+
+  it('has cliffs, and cliffs only open where there are stairs', () => {
+    let cliffs = 0, open = 0;
+    for (let y = 1; y < w.size; y++)
+      for (let x = 0; x < w.size; x++) {
+        const i = y * w.size + x;
+        if (w.level[i] === w.level[i - w.size] || !isWalkable(w, x, y) || !isWalkable(w, x, y - 1)) continue;
+        cliffs++;
+        if (canStep(w, x, y, x, y - 1)) {
+          open++;
+          expect(w.ramp[i] || w.ramp[i - w.size]).toBe(1);
+        }
+      }
+    expect(cliffs).toBeGreaterThan(50);
+    expect(open).toBeGreaterThan(0);
+    expect(open).toBeLessThan(cliffs);
+  });
+
+  it('connects every plateau of the starting land with stairs', () => {
+    // flood with free climbing vs. flood that respects cliffs: same area
+    const free = new Set<number>(), real = new Set<number>();
+    const flood = (set: Set<number>, ok: (x: number, y: number, nx: number, ny: number) => boolean) => {
+      const st = [w.start.y * w.size + w.start.x];
+      set.add(st[0]);
+      while (st.length) {
+        const i = st.pop()!, x = i % w.size, y = (i / w.size) | 0;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const nx = x + dx, ny = y + dy, j = ny * w.size + nx;
+          if (set.has(j) || !ok(x, y, nx, ny)) continue;
+          set.add(j); st.push(j);
+        }
+      }
+    };
+    flood(free, (x, y, nx, ny) => isWalkable(w, nx, ny) && Math.abs(w.level[y * w.size + x] - w.level[ny * w.size + nx]) <= 1);
+    flood(real, (x, y, nx, ny) => canStep(w, x, y, nx, ny));
+    expect(real.size).toBe(free.size);
   });
 });
 

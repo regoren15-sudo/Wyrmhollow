@@ -1,4 +1,4 @@
-import { World, isWalkable } from './types';
+import { World, canStep, isWalkable } from './types';
 
 export interface Pt { x: number; y: number }
 
@@ -52,7 +52,7 @@ export function findPath(w: World, from: Pt, to: Pt, maxNodes = 6000): Pt[] | nu
     const cx = cur % w.size, cy = (cur / w.size) | 0, cg = g.get(cur)!;
     for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = cx + dx, ny = cy + dy;
-      if (!isWalkable(w, nx, ny)) continue;
+      if (!canStep(w, cx, cy, nx, ny)) continue;
       const nk = key(nx, ny), ng = cg + 1;
       if (ng < (g.get(nk) ?? Infinity)) {
         g.set(nk, ng);

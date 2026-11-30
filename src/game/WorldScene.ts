@@ -3,7 +3,7 @@ import { buildHeroSheet } from '../gfx/hero';
 import { NatureSprites } from '../gfx/nature';
 import { CHUNK, CHUNK_PX, TILE, renderChunk } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
-import { Biome, World, biomeAt, isWalkable } from '../world/types';
+import { Biome, World, biomeAt, canStep } from '../world/types';
 import { input, Dir } from './input';
 import { Ambient } from './Ambient';
 
@@ -130,7 +130,7 @@ export class WorldScene extends Phaser.Scene {
     this.facing = dir;
     const d = DIRS[dir];
     const nx = this.tile.x + d.x, ny = this.tile.y + d.y;
-    if (!isWalkable(this.world, nx, ny)) {
+    if (!canStep(this.world, this.tile.x, this.tile.y, nx, ny)) {
       this.path = [];
       this.hero.anims.stop();
       this.hero.setFrame(DIR_ROW[dir] * 3);
