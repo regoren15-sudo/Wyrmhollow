@@ -2,14 +2,15 @@ import { Noise2D } from '../world/noise';
 import { hash2 } from '../world/rng';
 import { Biome, Deco, World, biomeAt, decoAt, isWaterBiome } from '../world/types';
 import { OUTLINE, Pix, RGB } from './pixel';
-import { PAL, SpriteSet } from './sprites';
+import { NatureSprites } from './nature';
+import { PAL } from './palette';
 
 export const TILE = 16;
 export const CHUNK = 16; // tiles per chunk side
 export const CHUNK_PX = TILE * CHUNK;
 
 const isWet = (b: number) => isWaterBiome(b) || b === Biome.Ford;
-const softLand = (b: number) => !isWet(b) && b !== Biome.Mountain;
+const softLand = (b: number) => !isWet(b);
 
 const noiseCache = new Map<number, Noise2D>();
 function texNoise(seed: number): Noise2D {
@@ -86,7 +87,7 @@ export interface ChunkImages {
 }
 
 /** Render one chunk into a ground layer (below actors) and an overlay layer (tree tops etc., above actors). */
-export function renderChunk(w: World, sprites: SpriteSet, cx: number, cy: number): ChunkImages {
+export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: number): ChunkImages {
   const seed = w.seed;
   const ox = cx * CHUNK_PX, oy = cy * CHUNK_PX;
   const p = new Pix(CHUNK_PX, CHUNK_PX);
@@ -218,22 +219,22 @@ export function renderChunk(w: World, sprites: SpriteSet, cx: number, cy: number
   // ---- objects (including ones anchored just outside the chunk that reach into it)
   type Obj = { img: HTMLCanvasElement; x: number; y: number; top: number; shadow: boolean };
   const objs: Obj[] = [];
-  for (let ty = ty0 - 1; ty < ty0 + CHUNK + 3; ty++)
-    for (let tx = tx0 - 2; tx < tx0 + CHUNK + 2; tx++) {
+  for (let ty = ty0 - 1; ty < ty0 + CHUNK + 4; ty++)
+    for (let tx = tx0 - 3; tx < tx0 + CHUNK + 3; tx++) {
       const d = decoAt(w, tx, ty);
       if (d === Deco.None || d === Deco.Reeds) continue;
-      const variants = sprites.deco.get(d);
-      if (!variants) continue;
-      const img = variants[Math.floor(hash2(tx, ty, seed, 200) * variants.length)];
+      const pk = sprites.pick(d, biomeAt(w, tx, ty), w.elevation[ty * w.size + tx] ?? 0, tx, ty, seed);
+      if (!pk) continue;
+      const img = pk.img;
       const jx = Math.floor(hash2(tx, ty, seed, 201) * 7) - 3;
-      const jy = d === Deco.Peak ? 0 : Math.floor(hash2(tx, ty, seed, 202) * 4) - 2;
-      const bottom = ty * TILE + TILE + (d === Deco.Peak ? 2 : d === Deco.Rock || d === Deco.Bush ? -1 : 0);
+      const jy = d === Deco.Peak ? 0 : pk.tall ? Math.floor(hash2(tx, ty, seed, 202) * 4) - 2 : Math.floor(hash2(tx, ty, seed, 202) * 3) - 1;
+      const bottom = ty * TILE + TILE + pk.dy;
       objs.push({
         img,
         x: tx * TILE + 8 - (img.width >> 1) + jx - ox,
         y: bottom + jy - img.height - oy,
         top: ty * TILE - oy,
-        shadow: d !== Deco.Peak,
+        shadow: pk.shadow,
       });
     }
   objs.sort((a, b) => a.y + a.img.height - (b.y + b.img.height) || a.x - b.x);

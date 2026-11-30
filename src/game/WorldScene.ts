@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
-import { buildHeroSheet, buildSprites, SpriteSet } from '../gfx/sprites';
+import { buildHeroSheet } from '../gfx/hero';
+import { NatureSprites } from '../gfx/nature';
 import { CHUNK, CHUNK_PX, TILE, renderChunk } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { Biome, World, biomeAt, isWalkable } from '../world/types';
@@ -15,7 +16,7 @@ const STEP_MS = 150;
 
 export class WorldScene extends Phaser.Scene {
   private world!: World;
-  private sprites!: SpriteSet;
+  private sprites!: NatureSprites;
   private chunks = new Map<string, LoadedChunk>();
   private hero!: Phaser.GameObjects.Sprite;
   private tile: Pt = { x: 0, y: 0 };
@@ -35,7 +36,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.sprites = buildSprites();
+    this.sprites = new NatureSprites();
     const tex = this.textures.addCanvas('hero', buildHeroSheet())!;
     for (let i = 0; i < 12; i++) tex.add(i, 0, i * 16, 0, 16, 16);
     for (const d of Object.keys(DIR_ROW) as Dir[]) {

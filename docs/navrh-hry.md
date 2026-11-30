@@ -52,3 +52,8 @@ Název: **Wyrmhollow** (česky Dračí sluj).
 6. Dungeony
 7. Kooperace
 8. Hudba, zvuky, ladění, překlady
+
+## Zpětná vazba z hraní
+- **Etapa 1 (zpětná vazba):** příroda málo rozmanitá → víc druhů stromů, kameny různých velikostí, hory každá jiná, drobné ozdoby (řeší se hned).
+- Svět působí prázdně → vyřeší cesty a zajímavá místa (POI) v etapě 2.
+- **Vzhled hrdiny podle vybavení:** postava se bude skládat z vrstev (tělo, zbroj, helma, zbraň, štít), aby se měnila podle toho, co má na sobě (etapa 4).

@@ -15,7 +15,7 @@ export const enum Biome {
 
 export const enum Deco {
   None = 0,
-  Tree = 1,
+  Tree = 1, // broadleaf
   Pine = 2,
   SnowPine = 3,
   Rock = 4,
@@ -24,6 +24,19 @@ export const enum Deco {
   DeadTree = 7,
   Reeds = 8,
   Peak = 9,
+  Birch = 10,
+  AutumnTree = 11,
+  BigOak = 12,
+  Willow = 13,
+  Palm = 14,
+  Boulder = 15,
+  SmallRock = 16,
+  Mushrooms = 17,
+  Stump = 18,
+  Log = 19,
+  Fern = 20,
+  TallGrass = 21,
+  Bones = 22,
 }
 
 export const BIOME_COUNT = 12;
@@ -32,7 +45,10 @@ export function isWaterBiome(b: number): boolean {
   return b === Biome.Deep || b === Biome.Water || b === Biome.River;
 }
 
-const BLOCKING_DECO = new Set<number>([Deco.Tree, Deco.Pine, Deco.SnowPine, Deco.Rock, Deco.Cactus, Deco.DeadTree, Deco.Peak]);
+const BLOCKING_DECO = new Set<number>([
+  Deco.Tree, Deco.Pine, Deco.SnowPine, Deco.Rock, Deco.Cactus, Deco.DeadTree, Deco.Peak,
+  Deco.Birch, Deco.AutumnTree, Deco.BigOak, Deco.Willow, Deco.Palm, Deco.Boulder, Deco.Log,
+]);
 
 export function isBlockingDeco(d: number): boolean {
   return BLOCKING_DECO.has(d);

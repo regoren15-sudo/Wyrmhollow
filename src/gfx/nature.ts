@@ -1,0 +1,514 @@
+import { Biome, Deco } from '../world/types';
+import { hash2, mulberry32 } from '../world/rng';
+import { PAL } from './palette';
+import { OUTLINE, Pix, RGB } from './pixel';
+
+/**
+ * All nature sprites (trees, rocks, mountains, small ground details).
+ * Each kind is generated in several procedural variants so the world does not repeat itself.
+ */
+
+type Tone = [RGB, RGB, RGB]; // dark, mid, light
+type Rnd = () => number;
+
+const lighten = (c: RGB, d = 40): RGB => [Math.min(255, c[0] + d), Math.min(255, c[1] + d * 0.85), Math.min(255, c[2] + d * 0.6)];
+const ri = (r: Rnd, a: number, b: number) => a + Math.floor(r() * (b - a + 1));
+
+// ------------------------------------------------------------------ palettes
+const LEAVES: Tone[] = [
+  [[26, 84, 48], [44, 124, 60], [78, 162, 74]],
+  [[20, 70, 46], [34, 106, 58], [62, 140, 70]],
+  [[40, 104, 50], [70, 150, 64], [120, 190, 86]],
+  [[30, 90, 60], [48, 132, 84], [92, 176, 104]],
+];
+const AUTUMN: Tone[] = [
+  [[150, 60, 30], [212, 104, 40], [246, 164, 70]],
+  [[140, 40, 40], [196, 66, 50], [236, 120, 80]],
+  [[150, 110, 30], [214, 166, 50], [246, 214, 100]],
+];
+const BIRCH_LEAF: Tone[] = [
+  [[60, 120, 50], [108, 170, 70], [170, 214, 110]],
+  [[70, 130, 40], [130, 184, 64], [196, 226, 120]],
+];
+const PINES: Tone[] = [
+  [[18, 58, 44], [26, 80, 56], [40, 110, 70]],
+  [[16, 52, 52], [24, 76, 70], [40, 104, 88]],
+  [[24, 66, 40], [36, 92, 52], [60, 128, 66]],
+];
+const ROCKS: Record<string, Tone> = {
+  grey: [PAL.r0, PAL.r2, PAL.r3],
+  moss: [[60, 66, 62], [110, 116, 104], [150, 160, 132]],
+  sand: [[120, 90, 62], [184, 148, 104], [222, 196, 148]],
+  snow: [[96, 104, 128], [160, 170, 190], [236, 242, 250]],
+  dark: [[46, 42, 54], [86, 80, 92], [126, 118, 126]],
+};
+interface MountainPal { light: RGB; mid: RGB; dark: RGB; hi: RGB; crack: RGB; snowL: RGB; snowD: RGB }
+const MOUNTAIN_PALS: MountainPal[] = [
+  { light: [150, 140, 146], mid: [112, 102, 112], dark: [70, 62, 78], hi: [186, 176, 172], crack: [46, 40, 54], snowL: [240, 246, 252], snowD: [182, 198, 226] },
+  { light: [164, 136, 108], mid: [126, 100, 82], dark: [82, 64, 58], hi: [200, 174, 140], crack: [54, 40, 40], snowL: [246, 244, 240], snowD: [198, 196, 206] },
+  { light: [140, 150, 170], mid: [100, 110, 134], dark: [60, 66, 92], hi: [184, 192, 210], crack: [38, 42, 62], snowL: [236, 244, 255], snowD: [170, 190, 226] },
+  { light: [130, 140, 96], mid: [100, 110, 78], dark: [64, 72, 60], hi: [164, 172, 116], crack: [44, 50, 44], snowL: [240, 246, 252], snowD: [182, 198, 226] },
+];
+
+// ------------------------------------------------------------------ trees
+function broadleaf(r: Rnd, leaf: Tone, opts: { w?: number; h?: number; fruit?: RGB; trunk?: RGB } = {}): Pix {
+  const w = opts.w ?? ri(r, 14, 18), h = opts.h ?? ri(r, 18, 22);
+  const p = new Pix(w, h);
+  const trunkH = Math.max(4, Math.round(h * 0.28));
+  const canopyH = h - trunkH + 2;
+  const cx = w / 2;
+  // a few overlapping leaf clumps make every crown different
+  const blobs: [number, number, number, number][] = [[cx, canopyH * 0.55, w * 0.42, canopyH * 0.42]];
+  const n = ri(r, 2, 4);
+  for (let i = 0; i < n; i++) {
+    const rx = w * (0.2 + r() * 0.12), ry = rx * (0.85 + r() * 0.3);
+    blobs.push([rx + r() * (w - rx * 2), ry + r() * (canopyH - ry * 2), rx, ry]);
+  }
+  blobs.sort((a, b) => a[1] - b[1]);
+  // trunk first so crown overlaps it
+  const tw = w > 20 ? 3 : 2;
+  const tx = Math.round(cx - tw / 2);
+  const trunk = opts.trunk ?? PAL.trunk;
+  p.rect(tx, canopyH - 4, tx + tw, h - 1, trunk);
+  p.rect(tx + tw, canopyH - 4, tx + tw, h - 1, PAL.trunkD);
+  if (w > 20) { p.set(tx - 1, h - 1, trunk); p.set(tx + tw + 1, h - 1, PAL.trunkD); }
+  for (const [bx, by, rx, ry] of blobs) {
+    const q = new Pix(w, h);
+    q.ball(bx, by, rx, ry, ...leaf);
+    for (let i = 0; i < q.data.length; i += 4) if (q.data[i + 3]) p.data.set(q.data.subarray(i, i + 4), i);
+  }
+  for (let i = 0; i < 4; i++) {
+    const x = ri(r, 2, w - 4), y = ri(r, 2, Math.round(canopyH * 0.5));
+    if (p.alpha(x, y)) p.set(x, y, lighten(leaf[2], 45));
+  }
+  if (opts.fruit)
+    for (let i = 0; i < 6; i++) {
+      const x = ri(r, 2, w - 3), y = ri(r, 3, canopyH - 3);
+      if (p.alpha(x, y)) p.set(x, y, opts.fruit);
+    }
+  return p.outlined();
+}
+
+function birch(r: Rnd): Pix {
+  const w = ri(r, 12, 14), h = ri(r, 22, 26);
+  const p = new Pix(w, h);
+  const leaf = BIRCH_LEAF[ri(r, 0, BIRCH_LEAF.length - 1)];
+  const tx = Math.floor(w / 2) - 1;
+  for (let y = 6; y < h; y++) {
+    p.set(tx, y, [236, 232, 220]); p.set(tx + 1, y, [196, 190, 180]);
+    if ((y * 7 + tx) % 5 === 0) p.set(tx + (y % 2), y, [40, 34, 40]);
+  }
+  const top = h - 9;
+  for (let i = 0; i < 4; i++) {
+    const q = new Pix(w, h);
+    const by = 3 + i * (top / 4) + r() * 2, rx = w * 0.3 + r() * 2;
+    q.ball(w / 2 + (r() * 4 - 2), by, rx, rx * 0.8, ...leaf);
+    for (let k = 0; k < q.data.length; k += 4) if (q.data[k + 3]) p.data.set(q.data.subarray(k, k + 4), k);
+  }
+  return p.outlined();
+}
+
+function willow(r: Rnd): Pix {
+  const w = ri(r, 18, 22), h = ri(r, 20, 22);
+  const p = new Pix(w, h);
+  const leaf: Tone = [[50, 96, 56], [84, 140, 74], [140, 186, 104]];
+  const cx = w / 2;
+  p.rect(Math.floor(cx) - 1, 8, Math.floor(cx), h - 1, [92, 72, 56]);
+  p.ball(cx, 7, w * 0.46, 6.5, ...leaf);
+  // drooping strands
+  for (let x = 1; x < w - 1; x += 2) {
+    const len = ri(r, 4, 10);
+    for (let y = 9; y < Math.min(h - 2, 9 + len); y++) p.set(x, y, (x + y) % 3 ? leaf[1] : leaf[0]);
+  }
+  return p.outlined();
+}
+
+function palm(r: Rnd): Pix {
+  const w = 22, h = ri(r, 24, 28);
+  const p = new Pix(w, h);
+  const lean = r() < 0.5 ? -1 : 1;
+  let x = 11;
+  for (let y = h - 1; y > 6; y--) {
+    const k = h - 1 - y;
+    if (k % 6 === 5) x += lean;
+    p.set(x, y, (y % 3) ? [168, 124, 76] : [120, 86, 52]);
+    p.set(x + 1, y, (y % 3) ? [132, 94, 58] : [100, 70, 44]);
+  }
+  const fx = x, fy = 6;
+  const frond = (dx: number, dy: number) => {
+    for (let i = 0; i < 9; i++) {
+      const px = Math.round(fx + dx * i), py = Math.round(fy + dy * i + (i * i) / 14);
+      p.set(px, py, [40, 120, 56]); p.set(px, py - 1, [88, 170, 70]);
+      if (i % 2) p.set(px, py + 1, [30, 90, 50]);
+    }
+  };
+  frond(-1, -0.4); frond(1, -0.4); frond(-1, 0.25); frond(1, 0.25); frond(-0.3, -0.7); frond(0.4, -0.65);
+  p.set(fx, fy + 1, [110, 70, 40]); p.set(fx + 1, fy + 1, [90, 56, 34]); // coconuts
+  return p.outlined();
+}
+
+function pine(r: Rnd, snow: boolean): Pix {
+  const tone = PINES[ri(r, 0, PINES.length - 1)];
+  const layers = ri(r, 3, 5);
+  const w = ri(r, 12, 16);
+  const h = 4 + layers * 5 + ri(r, 0, 2);
+  const p = new Pix(w, h);
+  const hw = w / 2;
+  for (let l = 0; l < layers; l++) {
+    const top = l * 5, bot = top + 8;
+    const maxW = (hw - 1) * ((l + 1.6) / (layers + 0.6));
+    for (let y = top; y < bot && y < h - 3; y++) {
+      const ww = ((y - top + 1) / (bot - top)) * maxW + 0.5;
+      for (let x = 0; x < w; x++) {
+        const dx = x + 0.5 - hw;
+        if (Math.abs(dx) > ww) continue;
+        let c = dx < -1 ? tone[2] : dx < 2 ? tone[1] : tone[0];
+        if (y === bot - 1 && x % 2) c = tone[0];
+        if (snow && y < top + 3 && dx < 1.5) c = y === top || (x + y) % 2 ? PAL.sn1 : PAL.sn2;
+        p.set(x, y, c);
+      }
+    }
+  }
+  const tx = Math.floor(hw) - 1;
+  for (let y = h - 4; y < h; y++) { p.set(tx, y, PAL.trunk); p.set(tx + 1, y, PAL.trunkD); }
+  return p.outlined();
+}
+
+function deadTree(r: Rnd): Pix {
+  const w = 13, h = ri(r, 14, 18);
+  const p = new Pix(w, h);
+  const bark: RGB = [92, 74, 60], barkL: RGB = [124, 104, 84];
+  for (let y = 4; y < h; y++) { p.set(6, y, barkL); p.set(7, y, bark); }
+  const branch = (x: number, y: number, dx: number, len: number) => {
+    for (let i = 0; i < len; i++) { x += dx; y -= i % 2 ? 1 : 0; p.set(x, y, bark); }
+    p.set(x, y - 1, bark);
+  };
+  branch(6, ri(r, 7, 10), -1, ri(r, 3, 5));
+  branch(7, ri(r, 5, 8), 1, ri(r, 3, 5));
+  if (r() < 0.6) branch(6, ri(r, 11, 13), -1, 3);
+  for (let y = 0; y < 4; y++) p.set(6 + (y % 2), y, bark);
+  p.set(5, h - 1, bark); p.set(8, h - 1, bark);
+  return p.outlined();
+}
+
+function bush(r: Rnd, leaf: Tone, berry?: RGB): Pix {
+  const w = ri(r, 10, 14), h = ri(r, 8, 10);
+  const p = new Pix(w, h);
+  const n = ri(r, 2, 3);
+  for (let i = 0; i < n; i++) {
+    const q = new Pix(w, h);
+    const rx = w * 0.32 + r() * 1.5;
+    q.ball(rx + r() * (w - rx * 2), h - rx * 0.9 - r() * 1.5, rx, rx * 0.9, ...leaf);
+    for (let k = 0; k < q.data.length; k += 4) if (q.data[k + 3]) p.data.set(q.data.subarray(k, k + 4), k);
+  }
+  if (berry) for (let i = 0; i < 4; i++) { const x = ri(r, 1, w - 2), y = ri(r, 1, h - 3); if (p.alpha(x, y)) p.set(x, y, berry); }
+  return p.outlined();
+}
+
+function cactus(r: Rnd): Pix {
+  if (r() < 0.35) {
+    const p = new Pix(10, 9);
+    p.ball(5, 5, 5, 4.5, [40, 100, 56], [70, 150, 70], [130, 200, 100]);
+    for (let x = 0; x < 10; x++) p.clear(x, 8);
+    p.set(5, 0, [240, 110, 150]); p.set(4, 1, [240, 110, 150]); p.set(6, 1, [240, 110, 150]);
+    return p.outlined();
+  }
+  const h = ri(r, 12, 16);
+  const p = new Pix(10, h);
+  const G: RGB = [70, 150, 70], g: RGB = [130, 200, 100], d: RGB = [40, 100, 56];
+  for (let y = 1; y < h; y++) { p.set(3, y, G); p.set(4, y, g); p.set(5, y, G); p.set(6, y, d); }
+  p.set(4, 0, G); p.set(5, 0, G);
+  const armL = ri(r, 4, 7), armR = ri(r, 3, 6);
+  for (let y = armL; y < armL + 4; y++) p.set(0, y, G);
+  p.set(1, armL + 3, G); p.set(2, armL + 3, G);
+  for (let y = armR; y < armR + 3; y++) p.set(9, y, d);
+  p.set(8, armR + 2, d); p.set(7, armR + 2, d);
+  return p.outlined();
+}
+
+// ------------------------------------------------------------------ rocks & ground details
+function rock(r: Rnd, tone: Tone, w: number, h: number): Pix {
+  const p = new Pix(w, h);
+  const lumps = w > 14 ? ri(r, 2, 3) : 1;
+  for (let i = 0; i < lumps; i++) {
+    const q = new Pix(w, h);
+    const rx = lumps === 1 ? w / 2 : w * (0.3 + r() * 0.12);
+    const cx = lumps === 1 ? w / 2 : rx + r() * (w - rx * 2);
+    const ry = Math.min(h, rx * (0.75 + r() * 0.3));
+    q.ball(cx, h - ry * 0.85, rx, ry, ...tone);
+    for (let k = 0; k < q.data.length; k += 4) if (q.data[k + 3]) p.data.set(q.data.subarray(k, k + 4), k);
+  }
+  for (let x = 0; x < w; x++) p.clear(x, h - 1);
+  for (let i = 0; i < Math.max(1, w / 6); i++) {
+    const x = ri(r, 2, w - 3), y = ri(r, 2, h - 3);
+    if (p.alpha(x, y) && p.alpha(x + 1, y + 1)) { p.set(x, y, tone[0]); p.set(x + 1, y + 1, tone[0]); }
+  }
+  return p.outlined();
+}
+
+function pebbles(r: Rnd, tone: Tone): Pix {
+  const p = new Pix(12, 8);
+  for (let i = 0; i < 3; i++) {
+    const x = ri(r, 0, 8), y = ri(r, 2, 5), s = ri(r, 2, 3);
+    p.rect(x, y, x + s, y + s - 1, tone[1]);
+    p.set(x, y, tone[2]);
+    p.rect(x, y + s - 1, x + s, y + s - 1, tone[0]);
+  }
+  return p.outlined();
+}
+
+function mushrooms(r: Rnd): Pix {
+  const red = r() < 0.5;
+  const cap: RGB = red ? [214, 48, 52] : [176, 120, 72], capL: RGB = red ? [250, 110, 100] : [214, 164, 110];
+  const p = new Pix(11, 8);
+  const one = (x: number, h: number) => {
+    p.rect(x + 1, 7 - h + 2, x + 2, 7, [236, 228, 210]);
+    p.rect(x, 7 - h, x + 3, 7 - h + 1, cap);
+    p.set(x + 1, 7 - h, capL);
+    if (red) p.set(x + 2, 7 - h + 1, [255, 255, 255]);
+  };
+  one(0, ri(r, 4, 5)); one(5, ri(r, 3, 4)); if (r() < 0.5) one(7, 3);
+  return p.outlined();
+}
+
+function stump(): Pix {
+  return Pix.from([
+    ".dddddd.",
+    "dRrRRrRd",
+    "dRRrrRRd",
+    "TtTTtTTT",
+    "TtTTtTTT",
+    "TTtTTTtT",
+  ], { d: [100, 68, 42], R: [214, 170, 110], r: [180, 136, 84], T: [120, 80, 50], t: [90, 58, 36] }).outlined();
+}
+
+function log(): Pix {
+  return Pix.from([
+    "..TTTTTTTTTTTTTTTTT.",
+    ".dTtTTTTtTTTTtTTTTTT",
+    "dRrRtTTTTTTtTTTTTtTT",
+    "dRrRTTTtTTTTTTTTTTTT",
+    ".dTTTTTTTTTtTTTTtTTT",
+    "..TTTTTTTTTTTTTTTTT.",
+  ], { d: [100, 68, 42], R: [214, 170, 110], r: [180, 136, 84], T: [120, 80, 50], t: [80, 50, 32] }).outlined();
+}
+
+function fern(r: Rnd): Pix {
+  const p = new Pix(13, 9);
+  const c1: RGB = [52, 128, 60], c2: RGB = [96, 170, 80];
+  const frond = (dx: number) => {
+    for (let i = 0; i < 6; i++) {
+      const x = Math.round(6 + dx * i), y = 8 - i + (Math.abs(dx) > 0.9 ? Math.floor(i / 2) : 0);
+      p.set(x, y, c1); if (i % 2) p.set(x, y - 1, c2);
+    }
+  };
+  frond(-1); frond(1); frond(-0.5); frond(0.5); if (r() < 0.5) frond(0);
+  return p.outlined();
+}
+
+function tallGrass(r: Rnd, dry: boolean): Pix {
+  const p = new Pix(12, 9);
+  const a: RGB = dry ? [150, 136, 80] : [56, 130, 60], b: RGB = dry ? [200, 184, 110] : [110, 186, 84];
+  for (let i = 0; i < 6; i++) {
+    const x = ri(r, 1, 10), hh = ri(r, 4, 8);
+    for (let y = 0; y < hh; y++) p.set(x + (y > hh - 3 && i % 2 ? 1 : 0), 8 - y, y > hh - 3 ? b : a);
+  }
+  if (dry && r() < 0.5) p.set(ri(r, 2, 9), 2, [190, 120, 200]);
+  return p.outlined();
+}
+
+function bones(): Pix {
+  return Pix.from([
+    ".WWW........",
+    "WeWeW....W..",
+    "WWWWW...WWW.",
+    ".WwW...WW...",
+    "......WW....",
+    "...WWWW.....",
+    "..W....W....",
+  ], { W: [236, 230, 210], w: [190, 180, 160], e: OUTLINE }).outlined();
+}
+
+// ------------------------------------------------------------------ mountains
+/** Procedural mountain: 1-3 summits with a jagged ridge, lit from the left, optional snow caps. */
+function mountain(r: Rnd, w: number, h: number, pal: MountainPal, snowAmt: number): Pix {
+  const p = new Pix(w, h);
+  const peaks: { c: number; H: number; s: number }[] = [];
+  const mainC = w * (0.4 + r() * 0.2);
+  peaks.push({ c: mainC, H: h, s: h / (w * (0.42 + r() * 0.12)) });
+  const extra = ri(r, 0, w > 34 ? 2 : 1);
+  for (let i = 0; i < extra; i++) {
+    const side = r() < 0.5 ? -1 : 1;
+    const c = mainC + side * w * (0.22 + r() * 0.12);
+    const H = h * (0.5 + r() * 0.28);
+    peaks.push({ c, H, s: H / (w * (0.25 + r() * 0.1)) });
+  }
+  // keep every slope inside the sprite so mountains never get a sliced edge
+  for (const pk of peaks) {
+    pk.c = Math.min(w - 3, Math.max(3, pk.c));
+    pk.s = Math.max(pk.s, pk.H / (Math.min(pk.c, w - pk.c) - 0.5));
+  }
+  const jag = Array.from({ length: w }, () => (r() < 0.25 ? 1 : 0));
+  const top = new Array<number>(w);
+  const dom = new Array<number>(w);
+  for (let x = 0; x < w; x++) {
+    let best = Infinity, bi = 0;
+    peaks.forEach((pk, i) => {
+      const y = h - pk.H + Math.abs(x + 0.5 - pk.c) * pk.s;
+      if (y < best) { best = y; bi = i; }
+    });
+    top[x] = Math.round(best) + jag[x];
+    dom[x] = bi;
+  }
+  const drip = Array.from({ length: w }, () => (r() < 0.18 ? ri(r, 1, 3) : 0));
+  for (let x = 0; x < w; x++) {
+    const pk = peaks[dom[x]];
+    const lit = x + 0.5 < pk.c;
+    const fromRidge = Math.abs(x + 0.5 - pk.c);
+    const snowLine = h - pk.H + pk.H * snowAmt + Math.sin(x * 0.9 + pk.c) * 1.2 + drip[x];
+    for (let y = Math.max(0, top[x]); y < h; y++) {
+      let c: RGB;
+      if (y < snowLine) c = lit ? pal.snowL : pal.snowD;
+      else if (lit) {
+        c = fromRidge < 1.5 ? pal.mid : pal.light;
+        if (r() < 0.05) c = r() < 0.5 ? pal.hi : pal.mid;
+      } else {
+        // dark face, slightly lighter right under the ridge (bounce light)
+        c = fromRidge < 2 && (x + y) % 2 ? pal.mid : pal.dark;
+        if (r() < 0.05) c = pal.crack;
+      }
+      if (y > h - 3 && (x + y) % 2) c = lit ? pal.mid : pal.crack;
+      if (y === top[x] && y >= snowLine) c = lit ? pal.hi : pal.mid; // rim light on the ridge
+      p.set(x, y, c);
+    }
+  }
+  return p.outlined();
+}
+
+// ------------------------------------------------------------------ registry
+export interface Pick { img: HTMLCanvasElement; shadow: boolean; dy: number; tall: boolean }
+
+const variants = (n: number, seed: number, f: (r: Rnd, i: number) => Pix) =>
+  Array.from({ length: n }, (_, i) => f(mulberry32(seed * 977 + i * 131), i).toCanvas());
+
+export class NatureSprites {
+  private trees: HTMLCanvasElement[];
+  private bigOaks: HTMLCanvasElement[];
+  private autumn: HTMLCanvasElement[];
+  private birches: HTMLCanvasElement[];
+  private willows: HTMLCanvasElement[];
+  private palms: HTMLCanvasElement[];
+  private pines: HTMLCanvasElement[];
+  private snowPines: HTMLCanvasElement[];
+  private deadTrees: HTMLCanvasElement[];
+  private bushes: HTMLCanvasElement[];
+  private cacti: HTMLCanvasElement[];
+  private rocks = new Map<string, { small: HTMLCanvasElement[]; mid: HTMLCanvasElement[]; big: HTMLCanvasElement[]; pebbles: HTMLCanvasElement[] }>();
+  private mush: HTMLCanvasElement[];
+  private ferns: HTMLCanvasElement[];
+  private grass: HTMLCanvasElement[];
+  private dryGrass: HTMLCanvasElement[];
+  private misc: { stump: HTMLCanvasElement; log: HTMLCanvasElement; bones: HTMLCanvasElement };
+  /** mountains[sizeClass][palette][variant] */
+  private mountains: HTMLCanvasElement[][][];
+  readonly shadow: HTMLCanvasElement;
+
+  constructor() {
+    this.trees = variants(10, 1, (r, i) => broadleaf(r, LEAVES[i % LEAVES.length], i === 7 ? { fruit: [230, 60, 60] } : i === 8 ? { w: 12, h: 16 } : {}));
+    this.bigOaks = variants(4, 2, (r, i) => broadleaf(r, LEAVES[i % 2], { w: ri(r, 22, 26), h: ri(r, 26, 30), trunk: [100, 66, 40] }));
+    this.autumn = variants(6, 3, (r, i) => broadleaf(r, AUTUMN[i % AUTUMN.length]));
+    this.birches = variants(5, 4, (r) => birch(r));
+    this.willows = variants(3, 5, (r) => willow(r));
+    this.palms = variants(4, 6, (r) => palm(r));
+    this.pines = variants(8, 7, (r) => pine(r, false));
+    this.snowPines = variants(6, 8, (r) => pine(r, true));
+    this.deadTrees = variants(4, 9, (r) => deadTree(r));
+    const berries: (RGB | undefined)[] = [undefined, [230, 60, 70], [90, 110, 230], undefined, [250, 180, 220]];
+    this.bushes = variants(8, 10, (r, i) => bush(r, LEAVES[i % LEAVES.length], berries[i % berries.length]));
+    this.cacti = variants(5, 11, (r) => cactus(r));
+    Object.entries(ROCKS).forEach(([name, tone], k) => {
+      this.rocks.set(name, {
+        small: variants(3, 20 + k, (r) => rock(r, tone, ri(r, 7, 9), ri(r, 5, 7))),
+        mid: variants(4, 30 + k, (r) => rock(r, tone, ri(r, 11, 14), ri(r, 8, 10))),
+        big: variants(3, 40 + k, (r) => rock(r, tone, ri(r, 18, 24), ri(r, 13, 17))),
+        pebbles: variants(3, 50 + k, (r) => pebbles(r, tone)),
+      });
+    });
+    this.mush = variants(4, 12, (r) => mushrooms(r));
+    this.ferns = variants(3, 13, (r) => fern(r));
+    this.grass = variants(4, 14, (r) => tallGrass(r, false));
+    this.dryGrass = variants(4, 15, (r) => tallGrass(r, true));
+    this.misc = { stump: stump().toCanvas(), log: log().toCanvas(), bones: bones().toCanvas() };
+    const sizes: [number, number, number, number, number][] = [
+      // [wMin, wMax, hRatioMin, hRatioMax, snow]
+      [22, 32, 0.5, 0.7, 0],
+      [30, 42, 0.55, 0.75, 0.32],
+      [40, 58, 0.6, 0.8, 0.42],
+    ];
+    this.mountains = sizes.map(([a, b, hr0, hr1, snow], cls) =>
+      MOUNTAIN_PALS.map((pal, pi) =>
+        variants(8, 100 + cls * 10 + pi, (r) => {
+          const w = ri(r, a, b);
+          const sn = cls === 0 ? (r() < 0.3 ? 0.18 : 0) : snow * (0.7 + r() * 0.6);
+          return mountain(r, w, Math.round(w * (hr0 + r() * (hr1 - hr0))), pal, sn);
+        }),
+      ),
+    );
+    const sh = new Pix(14, 5);
+    for (let y = 0; y < 5; y++)
+      for (let x = 0; x < 14; x++) {
+        const nx = (x + 0.5 - 7) / 7, ny = (y + 0.5 - 2.5) / 2.5;
+        if (nx * nx + ny * ny <= 1) sh.set(x, y, [10, 20, 10], 70);
+      }
+    this.shadow = sh.toCanvas();
+  }
+
+  private rockTone(biome: number): string {
+    switch (biome) {
+      case Biome.Forest: case Biome.Swamp: return 'moss';
+      case Biome.Desert: case Biome.Sand: return 'sand';
+      case Biome.Snow: return 'snow';
+      case Biome.Mountain: return 'dark';
+      default: return 'grey';
+    }
+  }
+
+  /** Choose the sprite for a decoration on a tile. */
+  pick(deco: number, biome: number, elevation: number, tx: number, ty: number, seed: number): Pick | null {
+    const h = hash2(tx, ty, seed, 200);
+    const one = (list: HTMLCanvasElement[]) => list[Math.floor(h * list.length)];
+    const tall = (img: HTMLCanvasElement, dy = 0): Pick => ({ img, shadow: true, dy, tall: true });
+    const flat = (img: HTMLCanvasElement, dy = -1, shadow = false): Pick => ({ img, shadow, dy, tall: false });
+    const rocks = this.rocks.get(this.rockTone(biome))!;
+    switch (deco) {
+      case Deco.Tree: return tall(one(this.trees));
+      case Deco.BigOak: return tall(one(this.bigOaks));
+      case Deco.AutumnTree: return tall(one(this.autumn));
+      case Deco.Birch: return tall(one(this.birches));
+      case Deco.Willow: return tall(one(this.willows));
+      case Deco.Palm: return tall(one(this.palms));
+      case Deco.Pine: return tall(one(this.pines));
+      case Deco.SnowPine: return tall(one(this.snowPines));
+      case Deco.DeadTree: return tall(one(this.deadTrees));
+      case Deco.Cactus: return tall(one(this.cacti), -1);
+      case Deco.Bush: return flat(one(this.bushes), -1, true);
+      case Deco.Rock: return flat(one(rocks.mid), -1, true);
+      case Deco.Boulder: return tall(one(rocks.big), -1);
+      case Deco.SmallRock: return flat(h < 0.5 ? one(rocks.small) : one(rocks.pebbles), -2);
+      case Deco.Mushrooms: return flat(one(this.mush), -2);
+      case Deco.Fern: return flat(one(this.ferns), -2);
+      case Deco.TallGrass: return flat(one(biome === Biome.Hills || biome === Biome.Desert ? this.dryGrass : this.grass), -2);
+      case Deco.Stump: return flat(this.misc.stump, -2, true);
+      case Deco.Log: return flat(this.misc.log, -2, true);
+      case Deco.Bones: return flat(this.misc.bones, -3);
+      case Deco.Peak: {
+        const cls = elevation > 0.9 ? 2 : elevation > 0.8 ? (h < 0.5 ? 2 : 1) : elevation > 0.76 ? 1 : 0;
+        // one palette per region so a whole range shares its rock colour
+        const pal = Math.floor(hash2(tx >> 5, ty >> 5, seed, 300) * MOUNTAIN_PALS.length);
+        const list = this.mountains[cls][pal];
+        return { img: list[Math.floor(hash2(tx, ty, seed, 201) * list.length)], shadow: false, dy: 2 + Math.floor(h * 4) - 2, tall: true };
+      }
+    }
+    return null;
+  }
+}

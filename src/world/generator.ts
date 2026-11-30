@@ -127,46 +127,87 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
   }
 
   // ---- decorations
+  const species = new Noise2D(seed + 6);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const i = y * size + x;
       const r = hash2(x, y, seed, 1);
+      const r2 = hash2(x, y, seed, 2);
       const t = temperature[i];
+      // low-frequency "species zones": birch groves, autumn woods, oak stands...
+      const zone = species.noise(x * 0.03, y * 0.03);
+      const broadleaf = (): Deco => {
+        if (zone < -0.35) return r2 < 0.65 ? Deco.Birch : Deco.Tree;
+        if (zone > 0.38) return r2 < 0.55 ? Deco.AutumnTree : Deco.Tree;
+        if (r2 < 0.07) return Deco.BigOak;
+        if (r2 < 0.16) return Deco.Birch;
+        return Deco.Tree;
+      };
+      const coastal = elevation[i] < SEA + 0.04;
       let dc: Deco = Deco.None;
       switch (biome[i]) {
         case Biome.Forest: {
           // clumpy forest with clearings
           const dense = wet.noise(x * 0.09, y * 0.09) > -0.25;
-          if (r < (dense ? 0.62 : 0.2)) dc = t < 0.42 ? Deco.Pine : Deco.Tree;
+          if (r < (dense ? 0.6 : 0.18)) dc = t < 0.42 ? (r2 < 0.15 ? Deco.Birch : Deco.Pine) : broadleaf();
           else if (r < 0.66) dc = Deco.Bush;
+          else if (r < 0.7) dc = Deco.Fern;
+          else if (r < 0.72) dc = Deco.Mushrooms;
+          else if (r < 0.73) dc = Deco.Stump;
+          else if (r < 0.738) dc = Deco.Log;
+          else if (r < 0.75) dc = Deco.Rock;
+          else if (r < 0.77) dc = Deco.SmallRock;
           break;
         }
         case Biome.Grass:
-          if (r < 0.035) dc = Deco.Tree;
-          else if (r < 0.06) dc = Deco.Bush;
-          else if (r < 0.068) dc = Deco.Rock;
+          if (r < 0.03) dc = broadleaf();
+          else if (r < 0.034) dc = Deco.BigOak;
+          else if (r < 0.055) dc = Deco.Bush;
+          else if (r < 0.068) dc = Deco.SmallRock;
+          else if (r < 0.074) dc = Deco.Rock;
+          else if (r < 0.076) dc = Deco.Boulder;
+          else if (r < 0.1) dc = Deco.TallGrass;
+          else if (r < 0.103) dc = Deco.Stump;
           break;
         case Biome.Snow:
           if (r < 0.12) dc = Deco.SnowPine;
           else if (r < 0.14) dc = Deco.Rock;
+          else if (r < 0.147) dc = Deco.Boulder;
+          else if (r < 0.18) dc = Deco.SmallRock;
           break;
         case Biome.Desert:
-          if (r < 0.025) dc = Deco.Cactus;
-          else if (r < 0.04) dc = Deco.Rock;
+          if (coastal && r < 0.05) dc = Deco.Palm;
+          else if (r < 0.022) dc = Deco.Cactus;
+          else if (r < 0.032) dc = Deco.Rock;
+          else if (r < 0.036) dc = Deco.Boulder;
+          else if (r < 0.042) dc = Deco.Bones;
+          else if (r < 0.07) dc = Deco.SmallRock;
+          else if (r < 0.085) dc = Deco.TallGrass;
           break;
         case Biome.Swamp:
-          if (r < 0.07) dc = Deco.DeadTree;
-          else if (r < 0.25) dc = Deco.Reeds;
+          if (r < 0.04) dc = Deco.DeadTree;
+          else if (r < 0.08) dc = Deco.Willow;
+          else if (r < 0.28) dc = Deco.Reeds;
+          else if (r < 0.31) dc = Deco.Mushrooms;
+          else if (r < 0.315) dc = Deco.Log;
           break;
         case Biome.Hills:
-          if (r < 0.07) dc = Deco.Rock;
-          else if (r < 0.1) dc = t < 0.45 ? Deco.Pine : Deco.Tree;
+          if (r < 0.04) dc = Deco.Rock;
+          else if (r < 0.055) dc = Deco.Boulder;
+          else if (r < 0.12) dc = Deco.SmallRock;
+          else if (r < 0.2) dc = Deco.TallGrass;
+          else if (r < 0.23) dc = Deco.Bush;
+          else if (r < 0.26) dc = t < 0.45 ? Deco.Pine : broadleaf();
           break;
         case Biome.Mountain:
-          if (r < 0.62) dc = Deco.Peak;
+          if (r < 0.3) dc = Deco.Peak;
+          else if (r < 0.46) dc = Deco.Boulder;
+          else if (r < 0.56) dc = Deco.SmallRock;
           break;
         case Biome.Sand:
-          if (r < 0.01) dc = Deco.Rock;
+          if (t > 0.5 && r < 0.035) dc = Deco.Palm;
+          else if (r < 0.05) dc = Deco.SmallRock;
+          else if (r < 0.056) dc = Deco.Rock;
           break;
       }
       deco[i] = dc;
