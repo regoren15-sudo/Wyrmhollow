@@ -75,3 +75,19 @@ Název: **Wyrmhollow** (česky Dračí sluj).
 - Biomy tvořily rovnoběžné pásy, vegetace rovnoměrná → vyřešeno: klima z nepravidelných skvrn, vrchoviny jen
   na skalnatém podkladu, údolí a průsmyky v horách, střídání houštin a holin, skalní pole se skalisky.
 - **Vzhled hrdiny podle vybavení:** postava se bude skládat z vrstev (tělo, zbroj, helma, zbraň, štít), aby se měnila podle toho, co má na sobě (etapa 4).
+- Cesta vypadala vyvýšená, stromy zakrývaly postavu → vyřešeno: cesta zapuštěná do terénu, průhledný kruh kolem schované postavy.
+- Okolí hradu prázdné, oblasti nerozpoznatelné → vyřešeno:
+  - **Hrady:** hradby s nárožními věžemi a bránou, dlážděné nádvoří, strážnice, stáje, prapory,
+    vojenský tábor (stany, oheň, stojany se zbraněmi, terče) a zásobovací vozy; uvnitř vojáci a lučištníci.
+  - **Kraje:** kontinent je rozdělený na ~25 krajů s vlastním jménem a povahou. Povaha určuje převládající
+    stromy, odstín trávy, stavební styl (materiál zdí a barva střech) a typická místa:
+    | Kraj | Stromy | Domy | Památka / drobnosti |
+    |---|---|---|---|
+    | Dubové údolí | mohutné duby | hrázděné, červené tašky | prastarý dub, boží muka u cest |
+    | Březový kraj | břízy | bílé zdi, modré břidlice | kamenný kruh, menhiry |
+    | Zlatolesí | podzimní listnáče | roubenky, oranžové šindele | lesní svatyně s lucernami |
+    | Temné bory | smrky, kapradí | roubenky, mechové střechy | kruh totemů |
+    | Vřesoviště | řídké břízy, vřes, balvany | kámen a doškové střechy | kamenný kruh, menhiry a mohyly |
+    | Blata | vrby, suché stromy | prkna, došky | totemy |
+    | Duny | palmy, kaktusy | nepálené cihly | obelisky |
+    | Mrazivý kraj / Vysočina | smrky, skaliska | kámen, břidlice | mohyly |

@@ -112,6 +112,64 @@ function leafTexture(p: Pix, leaf: Tone, r: Rnd, canopyH: number): void {
     }
 }
 
+/** A huge, gnarled old oak: a landmark several times the size of an ordinary tree. */
+export function ancientOak(r: Rnd): Pix {
+  const W = 66, H = 72;
+  const p = new Pix(W, H);
+  const leaf = LEAVES[0];
+  const canopyH = 50, cx = W / 2;
+  // thick trunk with spreading roots and two big limbs
+  const bark: RGB = [96, 64, 42], barkL: RGB = [128, 90, 58], barkD: RGB = [64, 42, 30];
+  for (let y = 30; y < H; y++) {
+    const t = (y - 30) / (H - 30), hw = 5 + Math.pow(t, 3) * 9;
+    for (let x = Math.floor(cx - hw); x <= Math.ceil(cx + hw); x++) {
+      const f = (x - (cx - hw)) / (hw * 2);
+      let c = f < 0.3 ? barkL : f > 0.7 ? barkD : bark;
+      if ((x * 3 + y) % 7 === 0) c = barkD;
+      p.set(x, y, c);
+    }
+  }
+  for (const s of [-1, 1]) for (let k = 0; k < 16; k++) p.rect(Math.round(cx + s * (3 + k)), 40 - k, Math.round(cx + s * (3 + k)) + 2, 42 - k, s < 0 ? barkL : bark);
+  const blobs: [number, number, number, number][] = [[cx, 24, 30, 20]];
+  for (let i = 0; i < 9; i++) {
+    const rx = 9 + r() * 7, ry = rx * (0.8 + r() * 0.3);
+    blobs.push([rx + r() * (W - rx * 2), ry + r() * (canopyH - ry * 2 - 6), rx, ry]);
+  }
+  blobs.sort((a, b) => a[1] - b[1]);
+  for (const [bx, by, rx, ry] of blobs) {
+    const q = new Pix(W, H);
+    q.ball(bx, by, rx, ry, ...leaf);
+    for (let i = 0; i < q.data.length; i += 4) if (q.data[i + 3]) p.data.set(q.data.subarray(i, i + 4), i);
+  }
+  leafTexture(p, leaf, r, canopyH);
+  for (let i = 0; i < 18; i++) {
+    const x = ri(r, 4, W - 6), y = ri(r, 3, 26);
+    if (p.alpha(x, y)) { p.set(x, y, lighten(leaf[2], 45)); p.set(x + 1, y, lighten(leaf[2], 25)); }
+  }
+  // dark hollow in the trunk
+  p.rect(Math.round(cx) - 2, 56, Math.round(cx) + 1, 62, [40, 26, 20]);
+  return p.outlined();
+}
+
+/** Low clump of flowering heather: short wiry stems with purple tips. */
+function heather(r: Rnd): Pix {
+  const W = ri(r, 11, 15), H = ri(r, 6, 8);
+  const p = new Pix(W, H);
+  const stem: RGB[] = [[58, 74, 50], [76, 92, 60]];
+  const bloom: RGB[] = r() < 0.7 ? [[140, 84, 140], [176, 112, 168], [208, 150, 196]] : [[168, 100, 130], [200, 132, 160], [230, 174, 196]];
+  const n = Math.round(W * 1.3);
+  for (let i = 0; i < n; i++) {
+    const x0 = ri(r, 1, W - 2), mid = Math.abs(x0 - W / 2) / (W / 2);
+    const hh = Math.max(2, Math.round((H - 1) * (1 - mid * 0.6) - r() * 2));
+    const lean = r() < 0.3 ? (x0 < W / 2 ? -1 : 1) : 0;
+    for (let k = 0; k < hh; k++) {
+      const x = x0 + (k > hh - 2 ? lean : 0), y = H - 1 - k;
+      p.set(x, y, k >= hh - 2 ? bloom[Math.min(2, (k === hh - 1 ? 1 : 0) + (x < W / 2 ? 1 : 0))] : stem[(x + k) % 2]);
+    }
+  }
+  return p.outlined([44, 40, 46]);
+}
+
 function birch(r: Rnd): Pix {
   const w = ri(r, 15, 19), h = ri(r, 30, 38);
   const p = new Pix(w, h);
@@ -493,6 +551,7 @@ export class NatureSprites {
   private ferns: HTMLCanvasElement[];
   private grass: HTMLCanvasElement[];
   private dryGrass: HTMLCanvasElement[];
+  private heather: HTMLCanvasElement[];
   private misc: { stump: HTMLCanvasElement; log: HTMLCanvasElement; bones: HTMLCanvasElement };
   /** mountains[sizeClass][palette][variant] */
   private mountains: HTMLCanvasElement[][][];
@@ -531,6 +590,7 @@ export class NatureSprites {
     this.ferns = variants(3, 13, (r) => fern(r));
     this.grass = variants(8, 14, (r) => tallGrass(r, false));
     this.dryGrass = variants(6, 15, (r) => tallGrass(r, true));
+    this.heather = variants(6, 16, (r) => heather(r));
     this.misc = { stump: stump().toCanvas(), log: log().toCanvas(), bones: bones().toCanvas() };
     const sizes: [number, number, number, number, number][] = [
       // [wMin, wMax, hRatioMin, hRatioMax, snow]
@@ -599,6 +659,7 @@ export class NatureSprites {
       case Deco.Stump: return flat(this.misc.stump, -2, true);
       case Deco.Log: return flat(this.misc.log, -2, true);
       case Deco.Bones: return flat(this.misc.bones, -3);
+      case Deco.Heather: return flat(one(this.heather), -2);
       case Deco.Crag: {
         const pi = biome === Biome.Mountain ? MOUNTAIN_PALS.indexOf(mountainPal(tx, ty, seed)) : biome === Biome.Desert || biome === Biome.Sand ? 1 : 0;
         const all = this.crags[pi][elevation > 0.88 || biome === Biome.Snow ? 1 : 0];

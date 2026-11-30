@@ -81,6 +81,23 @@ function landColor(b: number, gx: number, gy: number, seed: number): RGB {
   return [c[0] + d * 16, c[1] + d * (d > 0 ? 6 : 10), c[2] - d * 7];
 }
 
+/** Each region kind tints its grass a little: golden woods warm, pine woods dark, heaths brownish purple... */
+export const REGION_TINT: Record<string, RGB> = {
+  oakvale: [-8, 4, -8], birchwood: [10, 12, -2], goldwood: [24, 10, -16], pinewood: [-14, -8, 2], heath: [14, -10, 6],
+  fen: [-4, -6, -8], dunes: [20, 10, -10], frost: [-6, 2, 14], highland: [4, -4, 4],
+};
+
+/** Region tint at a pixel, with a ragged, dithered border between regions. */
+function regionTint(w: World, gx: number, gy: number): RGB | null {
+  if (!w.regions?.length) return null;
+  const nz = texNoise(w.seed);
+  const jx = nz.noise(gx * 0.02 + 900, gy * 0.02) * 22 + (bayer(gx, gy) - 0.5) * 10;
+  const jy = nz.noise(gx * 0.02, gy * 0.02 - 900) * 22 + (bayer(gy, gx) - 0.5) * 10;
+  const tx = Math.min(w.size - 1, Math.max(0, Math.floor((gx + jx) / TILE))), ty = Math.min(w.size - 1, Math.max(0, Math.floor((gy + jy) / TILE)));
+  const r = w.region[ty * w.size + tx];
+  return r === 255 ? null : REGION_TINT[w.regions[r].kind] ?? null;
+}
+
 /** Rocky mountain ground: strata cracks, scree, lichen low down and snowfields up high. */
 function mountainGround(gx: number, gy: number, level: number, seed: number): RGB {
   const nz = texNoise(seed);
@@ -664,6 +681,7 @@ export function chunkLights(w: World, buildings: BuildingSprites, cx: number, cy
     if (st.kind === 'smithy') out.glows.push([left + m.w - 18, top + m.h - 8, 16]);
     if (st.kind === 'lighthouse') out.glows.push([left + Math.round(m.w / 2), top + 10, 40]);
     if (st.kind === 'mine') out.glows.push([left + 32, top + 13, 12]);
+    if (st.kind === 'shrine') out.glows.push([left + 11, top + 13, 10]);
   }
   return out;
 }
@@ -712,7 +730,9 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
         // higher steps are a touch lighter, so height reads even away from the cliffs
         const L0 = lv(x, y);
         const c = bb === Biome.Mountain ? mountainGround(gx, gy, L0, seed) : landColor(bb, gx, gy, seed), f = 0.93 + Math.min(3, L0) * 0.035;
-        d[i] = c[0] * f; d[i + 1] = c[1] * f; d[i + 2] = c[2] * f;
+        const tint = bb === Biome.Grass || bb === Biome.Forest || bb === Biome.Hills || bb === Biome.Swamp ? regionTint(w, gx, gy) : null;
+        if (tint) { d[i] = (c[0] + tint[0]) * f; d[i + 1] = (c[1] + tint[1]) * f; d[i + 2] = (c[2] + tint[2]) * f; }
+        else { d[i] = c[0] * f; d[i + 1] = c[1] * f; d[i + 2] = c[2] * f; }
       }
       d[i + 3] = 255;
     }
@@ -848,7 +868,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
       const jx = Math.floor(hash2(tx, ty, seed, 201) * 7) - 3;
       const jy = d === Deco.Peak ? 0 : pk.tall ? Math.floor(hash2(tx, ty, seed, 202) * 4) - 2 : Math.floor(hash2(tx, ty, seed, 202) * 3) - 1;
       const bottom = ty * TILE + TILE + pk.dy;
-      const shadow: Shadow = d === Deco.Peak || d === Deco.TallGrass || d === Deco.Fern ? 'none' : SMALL.has(d) ? 'small' : 'tree';
+      const shadow: Shadow = d === Deco.Peak || d === Deco.TallGrass || d === Deco.Fern || d === Deco.Heather ? 'none' : SMALL.has(d) ? 'small' : 'tree';
       objs.push({ img, x: tx * TILE + 8 - (img.width >> 1) + jx - ox, y: bottom + jy - img.height - oy, top: ty * TILE - oy, shadow });
       // dense woods: a second, smaller tree peeks out behind many forest trees
       if (bio === Biome.Forest && shadow === 'tree' && hash2(tx, ty, seed, 205) < 0.55) {
@@ -861,7 +881,8 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
         }
       }
     }
-  const BUILDING = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'ruins', 'well', 'statue', 'stall', 'tent', 'stable', 'sawmill', 'mine', 'fishrack', 'nets', 'logpile', 'scarecrow']);
+  const BUILDING = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'ruins', 'well', 'statue', 'stall', 'tent', 'stable', 'sawmill', 'mine', 'fishrack', 'nets', 'logpile', 'scarecrow',
+    'wall', 'wallv', 'watchtower', 'guardhouse', 'wagon', 'banner', 'menhir', 'shrine', 'obelisk', 'totem', 'oldoak', 'cairn', 'target', 'weaponrack']);
   for (const st of structuresNear(w, cx, cy)) {
     const img = buildings.get(st);
     const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
@@ -947,6 +968,11 @@ export function renderOverview(w: World): HTMLCanvasElement {
     for (let x = 0; x < w.size; x++) {
       const i = y * w.size + x;
       let c = C[w.biome[i]];
+      const b0 = w.biome[i];
+      if ((b0 === Biome.Grass || b0 === Biome.Forest || b0 === Biome.Hills) && w.region && w.region[i] !== 255) {
+        const t = REGION_TINT[w.regions[w.region[i]].kind];
+        if (t) c = [c[0] + t[0] * 1.3, c[1] + t[1] * 1.3, c[2] + t[2] * 1.3];
+      }
       if (w.deco[i] === Deco.Peak) c = [80, 72, 86];
       const f = 0.86 + w.level[i] * 0.07;
       // cliff edges show as a darker line

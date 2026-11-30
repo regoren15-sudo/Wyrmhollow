@@ -1,7 +1,8 @@
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
 import { buildFeatures } from './poi';
-import { Biome, Deco, World, canStep, isWalkable, isWaterBiome } from './types';
+import { makeRegions } from './regions';
+import { Biome, Deco, RegionKind, World, canStep, isWalkable, isWaterBiome } from './types';
 
 export const DEFAULT_WORLD_SIZE = 768;
 
@@ -141,6 +142,17 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
   // ---- height steps (plateaus separated by cliffs)
   const level = computeLevels(biome, elevation, size);
 
+  // ---- regions: each part of the continent gets its own character
+  const { region, regions } = makeRegions(seed, size, biome);
+  const kinds = regions.map((r) => r.kind);
+  /** region kind with a ragged, mixed border (sampled a few tiles off) */
+  const kindAt = (x: number, y: number): RegionKind | null => {
+    const jx = Math.min(size - 1, Math.max(0, x + Math.floor(hash2(x, y, seed, 31) * 9) - 4));
+    const jy = Math.min(size - 1, Math.max(0, y + Math.floor(hash2(x, y, seed, 32) * 9) - 4));
+    const r = region[jy * size + jx];
+    return r === 255 ? null : kinds[r];
+  };
+
   // ---- decorations: placed in natural clumps (groves, rock fields, grass patches), not evenly
   const species = new Noise2D(seed + 6);
   const clump = new Noise2D(seed + 7);
@@ -155,7 +167,19 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
       const grove = clump.noise(x * 0.07, y * 0.07) + clump.noise(x * 0.19 + 9, y * 0.19) * 0.3;
       const grassy = clump.noise(x * 0.09 + 40, y * 0.09 - 17);
       const rocky = clump.noise(x * 0.05 - 31, y * 0.05 + 77) + Math.max(0, elevation[i] - 0.5) * 2;
+      const rk = kindAt(x, y);
+      // the region decides which trees dominate; a few others stay mixed in
       const broadleaf = (): Deco => {
+        switch (rk) {
+          case 'oakvale': return r2 < 0.3 ? Deco.BigOak : r2 < 0.36 ? Deco.Birch : Deco.Tree;
+          case 'birchwood': return r2 < 0.74 ? Deco.Birch : r2 < 0.8 ? Deco.AutumnTree : Deco.Tree;
+          case 'goldwood': return r2 < 0.72 ? Deco.AutumnTree : r2 < 0.82 ? Deco.Birch : Deco.Tree;
+          case 'pinewood': case 'frost': return r2 < 0.72 ? Deco.Pine : r2 < 0.82 ? Deco.Birch : Deco.Tree;
+          case 'highland': return r2 < 0.55 ? Deco.Pine : Deco.Tree;
+          case 'heath': return r2 < 0.45 ? Deco.Birch : r2 < 0.55 ? Deco.DeadTree : Deco.Tree;
+          case 'fen': return r2 < 0.45 ? Deco.Willow : r2 < 0.6 ? Deco.DeadTree : Deco.Tree;
+          case 'dunes': return r2 < 0.5 ? Deco.Palm : Deco.Tree;
+        }
         if (zone < -0.35) return r2 < 0.65 ? Deco.Birch : Deco.Tree;
         if (zone > 0.38) return r2 < 0.55 ? Deco.AutumnTree : Deco.Tree;
         if (r2 < 0.08) return Deco.BigOak;
@@ -164,7 +188,8 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
       };
       // big patches of thick growth next to nearly empty ground
       const wild = clump.noise(x * 0.017 + 400, y * 0.017 - 90) + clump.noise(x * 0.05, y * 0.05 + 300) * 0.35;
-      const dens = wild > 0.3 ? 1.9 : wild > 0.05 ? 1.1 : wild < -0.3 ? 0.12 : 0.55;
+      const dens = (wild > 0.3 ? 1.9 : wild > 0.05 ? 1.1 : wild < -0.3 ? 0.12 : 0.55)
+        * (rk === 'heath' ? 0.35 : rk === 'pinewood' ? 1.3 : rk === 'oakvale' ? 0.8 : 1);
       // rocks gather in rock fields with outcrops of every size; elsewhere they are rare
       const rocks = (k: number): Deco => {
         const f = rocky > 0.55 ? 1.4 : rocky > 0.35 ? 0.45 : 0.03;
@@ -181,8 +206,9 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
         case Biome.Forest: {
           const dense = wet.noise(x * 0.09, y * 0.09) > -0.3 && wild > -0.35;
           if (r < Math.min(0.85, ((dense ? 0.7 : 0.16) + grove * 0.08) * (wild > 0.3 ? 1.15 : 1))) dc = t < 0.42 ? (r2 < 0.15 ? Deco.Birch : Deco.Pine) : broadleaf();
-          else if (u < 0.22 * dens) dc = Deco.Bush;
-          else if (u < 0.36 * dens) dc = Deco.Fern;
+          else if (u < (rk === 'pinewood' ? 0.06 : 0.22) * dens) dc = Deco.Bush;
+          else if (u < (rk === 'pinewood' ? 0.4 : 0.36) * dens) dc = Deco.Fern;
+          else if (rk === 'heath' && u < 0.5) dc = Deco.Heather;
           else if (u < 0.44 && grassy > 0) dc = Deco.TallGrass;
           else if (u < 0.48) dc = Deco.Mushrooms;
           else if (u < 0.5) dc = Deco.Stump;
@@ -191,7 +217,9 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
           break;
         }
         case Biome.Grass:
-          if (r < (grove > 0.35 ? 0.34 : grove > 0.15 ? 0.07 : 0.006) * dens) dc = r2 < 0.06 ? Deco.BigOak : broadleaf();
+          if (rk === 'heath' && u < (grassy > -0.1 ? 0.24 : 0.05)) dc = r < 0.03 ? Deco.Boulder : r < 0.08 ? Deco.Rock : Deco.Heather;
+          else if (rk === 'fen' && r < 0.05 && grove > 0) dc = Deco.Willow;
+          else if (r < (grove > 0.35 ? 0.34 : grove > 0.15 ? 0.07 : 0.006) * dens) dc = r2 < 0.06 ? Deco.BigOak : broadleaf();
           else if (u < (grove > 0.05 ? 0.09 : 0.006) * dens) dc = Deco.Bush;
           else if (u < (grassy > 0.25 ? 0.5 : 0.03) * Math.min(1.3, dens)) dc = Deco.TallGrass;
           else if (u > 0.997) dc = Deco.Stump;
@@ -215,7 +243,8 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
           else if (u < 0.605) dc = Deco.Log;
           break;
         case Biome.Hills:
-          if (r < (grove > 0.3 ? 0.22 : 0.008) * dens) dc = t < 0.45 ? Deco.Pine : broadleaf();
+          if (rk === 'heath' && u < 0.25) dc = Deco.Heather;
+          else if (r < (grove > 0.3 ? 0.22 : 0.008) * dens) dc = t < 0.45 ? Deco.Pine : broadleaf();
           else if (u < (grassy > 0.15 ? 0.42 : 0.02) * Math.min(1.3, dens)) dc = Deco.TallGrass;
           else if (u > 1 - (grove > 0.1 ? 0.12 : 0.008) * dens) dc = Deco.Bush;
           else dc = rocks(1.6);
@@ -239,7 +268,7 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
   const ramp = new Uint8Array(n);
   const world: World = {
     seed, size, biome, deco, elevation, level, ramp,
-    paving: new Uint8Array(n), solid: new Uint8Array(n), pois: [], structures: [], roads: [],
+    paving: new Uint8Array(n), solid: new Uint8Array(n), pois: [], structures: [], roads: [], region, regions,
     start: { x: size >> 1, y: size >> 1 },
   };
   // villages, castles, ruins... and the roads between them (also sets the start)

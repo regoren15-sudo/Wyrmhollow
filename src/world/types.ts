@@ -38,6 +38,8 @@ export const enum Deco {
   TallGrass = 21,
   Bones = 22,
   Crag = 23,
+  /** Low purple heather, typical for heaths. */
+  Heather = 24,
 }
 
 export const BIOME_COUNT = 12;
@@ -74,6 +76,9 @@ export interface World {
   structures: Structure[];
   /** Road and footpath centre lines (tile coordinates), used to draw them as smooth curves. */
   roads: RoadLine[];
+  /** Region index per tile (255 = open sea). Each region has its own trees, houses and landmarks. */
+  region: Uint8Array;
+  regions: Region[];
   start: { x: number; y: number };
 }
 
@@ -99,9 +104,31 @@ export interface RoadLine {
   pts: [number, number][];
 }
 
+/** The character of a region: decides its dominant trees, ground colour, architecture and landmarks. */
+export type RegionKind = 'oakvale' | 'birchwood' | 'goldwood' | 'pinewood' | 'heath' | 'fen' | 'dunes' | 'frost' | 'highland';
+
+export interface Region {
+  id: number;
+  kind: RegionKind;
+  /** Proper name, e.g. "Lipovsko". */
+  name: string;
+  /** Where its name goes on the world map. */
+  x: number;
+  y: number;
+  /** Land tiles. */
+  area: number;
+}
+
+export function regionAt(w: World, x: number, y: number): Region | null {
+  if (!inBounds(w, x, y)) return null;
+  const r = w.region[y * w.size + x];
+  return r === 255 ? null : w.regions[r] ?? null;
+}
+
 export type VillageTrait = 'fishing' | 'mining' | 'farming' | 'lumber' | 'market';
 
-export type PoiKind = 'capital' | 'village' | 'port' | 'castle' | 'tower' | 'darktower' | 'ruins' | 'cave' | 'camp' | 'lighthouse';
+export type PoiKind = 'capital' | 'village' | 'port' | 'castle' | 'tower' | 'darktower' | 'ruins' | 'cave' | 'camp' | 'lighthouse'
+  | 'oldoak' | 'stones' | 'shrine' | 'totems' | 'obelisk' | 'cairn';
 
 export interface Poi {
   id: number;
@@ -121,7 +148,11 @@ export type StructureKind =
   | 'lighthouse' | 'tent' | 'campfire' | 'stall' | 'sign' | 'fence' | 'boat'
   | 'smithy' | 'shop' | 'chapel' | 'barn' | 'statue'
   | 'barrel' | 'crate' | 'hay' | 'woodpile' | 'bench' | 'lamp' | 'cart' | 'flowers'
-  | 'fishrack' | 'nets' | 'mine' | 'minecart' | 'ore' | 'stable' | 'sawmill' | 'logpile' | 'scarecrow' | 'fencev';
+  | 'fishrack' | 'nets' | 'mine' | 'minecart' | 'ore' | 'stable' | 'sawmill' | 'logpile' | 'scarecrow' | 'fencev'
+  // castle garrison
+  | 'wall' | 'wallv' | 'watchtower' | 'guardhouse' | 'wagon' | 'weaponrack' | 'target' | 'banner'
+  // regional landmarks
+  | 'menhir' | 'shrine' | 'cairn' | 'obelisk' | 'totem' | 'oldoak';
 
 export interface Structure {
   kind: StructureKind;

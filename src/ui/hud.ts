@@ -1,7 +1,7 @@
 import { getLang, poiTitle, setLang, t } from '../i18n';
 import { POI_ORDER, poiIcon } from '../gfx/icons';
 import { input, Dir } from '../game/input';
-import { Poi, World } from '../world/types';
+import { Poi, regionAt, World } from '../world/types';
 import { HeroState } from '../game/WorldScene';
 
 const MINI = 132; // minimap size in CSS px
@@ -144,7 +144,8 @@ export class Hud {
       this.coords.textContent = `${what} · ${biome}`;
     } else {
       this.region.textContent = biome;
-      this.coords.textContent = `${st.x}, ${st.y}`;
+      const reg = regionAt(this.world, st.x, st.y);
+      this.coords.textContent = reg ? `${reg.name} · ${t().regionKind[reg.kind]}` : `${st.x}, ${st.y}`;
     }
     this.region.classList.toggle('place', !!poi);
     this.drawMini();
@@ -185,6 +186,27 @@ export class Hud {
 
     const iconScale = Math.max(2, Math.round(dpr * 1.5));
     const big = (k: Poi['kind']) => k === 'capital' || k === 'village' || k === 'port' || k === 'castle' || k === 'darktower';
+    // region names: big, faint, under everything else
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const regBoxes: [number, number, number, number][] = [];
+    for (const reg of [...(this.world.regions ?? [])].sort((a, b) => b.area - a.area)) {
+      if (reg.area < 2500) continue;
+      const x = reg.x * scale, y = reg.y * scale;
+      ctx.font = `italic ${Math.round(13 * dpr)}px Pixelify, serif`;
+      const hw = ctx.measureText(reg.name.toUpperCase()).width / 2 + 4 * dpr;
+      const box: [number, number, number, number] = [x - hw, y - 9 * dpr, x + hw, y + 20 * dpr];
+      if (regBoxes.some(([a, b, c, d]) => box[0] < c && box[2] > a && box[1] < d && box[3] > b)) continue;
+      regBoxes.push(box);
+      ctx.lineWidth = 3 * dpr;
+      ctx.strokeStyle = 'rgba(20,16,28,0.55)';
+      ctx.fillStyle = 'rgba(255,240,200,0.75)';
+      ctx.strokeText(reg.name.toUpperCase(), x, y);
+      ctx.fillText(reg.name.toUpperCase(), x, y);
+      ctx.font = `${Math.round(10 * dpr)}px Pixelify, serif`;
+      ctx.strokeText(t().regionKind[reg.kind], x, y + 13 * dpr);
+      ctx.fillText(t().regionKind[reg.kind], x, y + 13 * dpr);
+    }
     // icons first, labels on top
     for (const p of this.world.pois) {
       const icon = poiIcon(p.kind);

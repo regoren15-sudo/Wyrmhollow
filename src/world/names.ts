@@ -10,6 +10,7 @@ const ROOTS = [
 ];
 const VILLAGE_END = ['ová', 'ice', 'any', 'ov', 'ín', 'ná', 'ec', 'ník', 'ky', 'nice', 'ovec', 'ovice', 'iny', 'ná Lhota', 'ov Dvůr'];
 const CASTLE_END = ['štejn', 'berk', 'hrad', 'ov', 'ec', 'perk', 'ín', 'burk', 'stein'];
+const REGION_END = ['sko', 'ovsko', 'icko', 'ansko', 'ensko', 'ovina', 'ánie'];
 const WILD_END = ['ová', 'ec', 'ín', 'ky', 'ná', 'ov'];
 
 export class NameGen {
@@ -33,6 +34,10 @@ export class NameGen {
     const n = make() + ' ' + (this.used.size + 1);
     this.used.add(n);
     return n;
+  }
+
+  region(): string {
+    return this.fresh(() => this.join(this.pick(ROOTS), this.pick(REGION_END)));
   }
 
   name(kind: PoiKind): string {

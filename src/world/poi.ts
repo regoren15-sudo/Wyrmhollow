@@ -1,7 +1,7 @@
 import { NameGen } from './names';
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
-import { Biome, Deco, Paving, Poi, PoiKind, Structure, StructureKind, VillageTrait, World, isWaterBiome } from './types';
+import { Biome, Deco, Paving, Poi, PoiKind, Region, Structure, StructureKind, VillageTrait, World, isBlockingDeco, isWaterBiome } from './types';
 
 const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
 
@@ -140,7 +140,9 @@ class Features {
       if (this.lv(p.x, p.y) >= 1 && this.flat(p.x, p.y, 3, [Biome.Grass, Biome.Hills, Biome.Forest, Biome.Snow])) this.castle(p.x, p.y);
     }
     this.wild();
+    this.landmarks();
     this.roads();
+    this.wayside();
   }
 
   private findNear(cx: number, cy: number, r: number, allowed: Biome[]): Pt | null {
@@ -335,11 +337,20 @@ class Features {
     return best;
   }
 
+  private regionOf(x: number, y: number): Region | null {
+    const r = this.w.region[this.i(x, y)];
+    return r === 255 ? null : this.w.regions[r];
+  }
+
+  /** Building style: what the village lives from, in the materials of its region ("farm|birchwood"). */
   private styleFor(trait: VillageTrait, x: number, y: number): string {
     const bb = this.b(x, y);
-    if (bb === Biome.Snow) return 'snow';
-    if (bb === Biome.Desert || bb === Biome.Sand) return trait === 'fishing' ? 'coast' : 'desert';
-    return { fishing: 'coast', mining: 'mining', farming: 'farm', lumber: 'forest', market: 'town' }[trait];
+    const reg = this.regionOf(x, y)?.kind ?? '';
+    let base: string;
+    if (bb === Biome.Snow) base = 'snow';
+    else if (bb === Biome.Desert || bb === Biome.Sand) base = trait === 'fishing' ? 'coast' : 'desert';
+    else base = { fishing: 'coast', mining: 'mining', farming: 'farm', lumber: 'forest', market: 'town' }[trait];
+    return `${base}|${reg}`;
   }
 
   /** Walk from (cx, cy) towards angle `a` until water: returns the last land tile. */
@@ -524,14 +535,14 @@ class Features {
   private capital(cx: number, cy: number): boolean {
     const L = this.lv(cx, cy);
     // the castle sits north of the town square
-    const kx = cx - 6, ky = cy - 15;
-    if (!this.room(kx, ky, 12, 8, L, 1)) return false;
-    this.theme = 'town';
+    const kx = cx - 6, ky = cy - 21;
+    if (!this.room(kx - 4, ky - 2, 20, 15, L, 0)) return false;
+    this.theme = `town|${this.regionOf(cx, cy)?.kind ?? ''}`;
     this.clear(cx, cy, 4);
     const poi = this.addPoi('capital', cx, cy, 18);
-    this.put('castle', kx, ky, 12, 8);
+    this.fortress(kx, ky, L);
     // a paved avenue from the castle gate to the square
-    for (let y = ky + 8; y <= cy; y++) for (let x = cx - 1; x <= cx; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
+    for (let y = ky + 13; y <= cy; y++) for (let x = cx - 1; x <= cx; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
     this.plaza(cx, cy, 3);
     this.put('statue', cx, cy, 1, 1);
     for (const [dx, dy] of [[-3, -1], [3, -1], [-2, 2], [2, 2], [-3, 1], [3, 1]]) if (this.fits(cx + dx, cy + dy, 1, 1, L) || this.w.paving[this.i(cx + dx, cy + dy)] === Paving.Plaza) { if (!this.w.solid[this.i(cx + dx, cy + dy)]) this.put('stall', cx + dx, cy + dy, 1, 1); }
@@ -547,13 +558,81 @@ class Features {
   private castle(cx: number, cy: number): void {
     const L = this.lv(cx, cy);
     const kx = cx - 6, ky = cy - 6;
-    if (!this.room(kx, ky, 12, 8, L, 1) || !this.fits(cx - 1, cy + 2, 3, 2, L)) return;
-    this.theme = 'town';
-    this.clear(cx, cy, 8);
-    const poi = this.addPoi('castle', cx, cy, 9);
+    // the whole walled bailey must fit on one flat step
+    if (!this.room(kx - 4, ky - 2, 20, 15, L, 0)) return;
+    this.theme = `town|${this.regionOf(cx, cy)?.kind ?? ''}`;
+    const poi = this.addPoi('castle', cx, cy, 14);
+    this.fortress(kx, ky, L);
+    this.endpoints.set(poi.id, { x: cx, y: cy + 4 });
+  }
+
+  /**
+   * Castle (12x8 at kx, ky) inside a curtain wall with corner towers and a gatehouse, a paved
+   * courtyard with a guardhouse, stables and supplies, and an army camp outside the walls.
+   */
+  private fortress(kx: number, ky: number, L: number): void {
+    const X0 = kx - 4, X1 = kx + 15, Y0 = ky - 2, Y1 = ky + 12;
+    const gate0 = kx + 4, gate1 = kx + 7;
+    for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) if (this.inb(x, y) && this.w.deco[this.i(x, y)] !== Deco.Peak) this.w.deco[this.i(x, y)] = Deco.None;
     this.put('castle', kx, ky, 12, 8);
-    for (let y = cy + 2; y <= cy + 3; y++) for (let x = cx - 2; x <= cx + 1; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
-    this.endpoints.set(poi.id, { x: cx, y: cy + 3 });
+    const at = (kind: StructureKind, x: number, y: number, w = 1, h = 1, theme?: string) => {
+      if (!this.fits(x, y, w, h, L)) return false;
+      const st = this.put(kind, x, y, w, h);
+      if (theme) st.theme = theme;
+      return true;
+    };
+    // inside the walls: guardhouse, stables, banners by the keep's gate, supplies
+    at('guardhouse', kx - 3, ky + 9, 3, 2);
+    at('stable', kx + 11, ky + 8, 4, 3);
+    at('banner', kx + 3, ky + 8); at('banner', kx + 8, ky + 8);
+    at('weaponrack', kx + 1, ky + 8);
+    at('wagon', kx + 9, ky + 10, 2, 1);
+    at('barrel', kx + 1, ky + 10); at('crate', kx + 2, ky + 10); at('hay', kx + 10, ky + 8);
+    at('well', kx - 2, ky + 6);
+    // courtyard
+    for (let y = ky + 8; y < Y1; y++) for (let x = kx - 3; x <= kx + 14; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
+    // curtain wall in segments (a gap wherever the ground is not buildable)
+    const run = (cells: Pt[], horiz: boolean) => {
+      let seg: Pt[] = [];
+      const flush = () => {
+        if (seg.length) this.put(horiz ? 'wall' : 'wallv', seg[0].x, seg[0].y, horiz ? seg.length : 1, horiz ? 1 : seg.length, true, 0);
+        seg = [];
+      };
+      for (const c of cells) {
+        if (!this.fits(c.x, c.y, 1, 1, L) && this.w.paving[this.i(c.x, c.y)] !== Paving.Plaza) { flush(); continue; }
+        if (seg.length >= 5) flush();
+        this.w.paving[this.i(c.x, c.y)] = Paving.None;
+        seg.push(c);
+      }
+      flush();
+    };
+    const row = (y: number, a: number, b: number) => { const o: Pt[] = []; for (let x = a; x <= b; x++) o.push({ x, y }); return o; };
+    const col = (x: number, a: number, b: number) => { const o: Pt[] = []; for (let y = a; y <= b; y++) o.push({ x, y }); return o; };
+    run(row(Y0, X0 + 1, X1 - 1), true);
+    run(row(Y1, X0 + 1, gate0 - 2), true);
+    run(row(Y1, gate1 + 2, X1 - 1), true);
+    run(col(X0, Y0 + 1, Y1 - 1), false);
+    run(col(X1, Y0 + 1, Y1 - 1), false);
+    for (const [x, y] of [[X0, Y0], [X1, Y0], [X0, Y1], [X1, Y1], [gate0 - 1, Y1], [gate1 + 1, Y1]]) {
+      this.w.paving[this.i(x, y)] = Paving.None;
+      at('watchtower', x, y);
+    }
+    // the gate passage stays paved
+    for (let x = gate0; x <= gate1; x++) if (this.fits(x, Y1, 1, 1, L)) this.w.paving[this.i(x, Y1)] = Paving.Plaza;
+    // supply wagons waiting outside the gate
+    at('wagon', gate0 - 4, Y1 + 2, 2, 1); at('crate', gate0 - 2, Y1 + 2); at('barrel', gate0 - 2, Y1 + 3);
+    at('wagon', gate1 + 3, Y1 + 2, 2, 1); at('hay', gate1 + 2, Y1 + 3);
+    // army camp on whichever side has room: rows of tents, a fire, weapons and archery targets
+    const free = (x0: number) => { let n = 0; for (let y = ky; y < ky + 11; y++) for (let x = x0; x < x0 + 8; x++) if (this.inb(x, y, 3) && this.fits(x, y, 1, 1, L)) n++; return n; };
+    const left = X0 - 10, right = X1 + 2;
+    const fl = free(left), fr = free(right);
+    if (Math.max(fl, fr) < 55) return;
+    const ox = fl >= fr ? left : right, oy = ky;
+    for (let y = oy; y < oy + 11; y++) for (let x = ox; x < ox + 8; x++) if (this.inb(x, y) && this.w.deco[this.i(x, y)] !== Deco.Peak) this.w.deco[this.i(x, y)] = Deco.None;
+    for (const [dx, dy] of [[1, 0], [4, 0], [1, 3], [4, 3]]) at('tent', ox + dx, oy + dy, 2, 1, 'military');
+    at('campfire', ox + 3, oy + 6);
+    at('weaponrack', ox + 6, oy + 1); at('banner', ox + 7, oy + 4); at('woodpile', ox + 6, oy + 6); at('barrel', ox + 1, oy + 6);
+    for (const dx of [1, 3, 5]) at('target', ox + dx, oy + 9);
   }
 
   private ports(n: number): void {
@@ -656,6 +735,108 @@ class Features {
           this.addPoi('lighthouse', x, y + 1, 3);
         }
       }
+    }
+  }
+
+
+  // ------------------------------------------------------------------ regional landmarks
+  /** One famous place per region, typical for its kind (stone circle, ancient oak, cairn...). */
+  private landmarks(): void {
+    const spots = new Map<number, Pt[]>();
+    for (const p of this.candidates(3, 60)) {
+      if (!this.inb(p.x, p.y, 8) || !this.mainland[this.i(p.x, p.y)]) continue;
+      const r = this.w.region[this.i(p.x, p.y)];
+      if (r === 255) continue;
+      if (!spots.has(r)) spots.set(r, []);
+      spots.get(r)!.push(p);
+    }
+    const ground: Record<string, Biome[]> = {
+      oakvale: [Biome.Grass, Biome.Forest], birchwood: [Biome.Grass, Biome.Forest], goldwood: [Biome.Grass, Biome.Forest],
+      pinewood: [Biome.Forest, Biome.Grass], heath: [Biome.Grass, Biome.Hills], fen: [Biome.Swamp, Biome.Grass, Biome.Forest],
+      dunes: [Biome.Desert, Biome.Sand], frost: [Biome.Snow, Biome.Hills], highland: [Biome.Hills, Biome.Grass, Biome.Snow],
+    };
+    for (const reg of this.w.regions) {
+      if (reg.area < 1500) continue;
+      for (const p of spots.get(reg.id) ?? []) {
+        if (!this.farFromPois(p.x, p.y, 26) || !this.flat(p.x, p.y, 3, ground[reg.kind])) continue;
+        const kind = this.landmark(reg, p.x, p.y);
+        if (kind) { this.addPoi(kind, p.x, p.y + 2, 4); break; }
+      }
+    }
+  }
+
+  private landmark(reg: Region, x: number, y: number): PoiKind | null {
+    const L = this.lv(x, y);
+    const ring = (kind: StructureKind, r: number, n: number, theme?: string) => {
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const tx = Math.round(x + Math.cos(a) * r), ty = Math.round(y + Math.sin(a) * r * 0.8);
+        if (this.fits(tx, ty, 1, 1, L)) { const st = this.put(kind, tx, ty, 1, 1); if (theme) st.theme = theme; }
+      }
+    };
+    this.clear(x, y, 4);
+    switch (reg.kind) {
+      case 'oakvale':
+        this.put('oldoak', x, y, 2, 1);
+        return 'oldoak';
+      case 'birchwood': case 'heath':
+        ring('menhir', 3, reg.kind === 'heath' ? 9 : 7);
+        this.put('menhir', x, y, 1, 1, true, 3);
+        return 'stones';
+      case 'goldwood':
+        this.put('shrine', x, y, 1, 1);
+        ring('lamp', 2, 4);
+        return 'shrine';
+      case 'pinewood': case 'fen':
+        ring('totem', 3, 6);
+        this.put('campfire', x, y, 1, 1);
+        return 'totems';
+      case 'dunes':
+        this.put('obelisk', x, y, 1, 1, true, 0);
+        for (const [dx, dy] of [[-3, 1], [3, 1], [-2, -2], [2, -2]]) if (this.fits(x + dx, y + dy, 1, 1, L)) this.put('obelisk', x + dx, y + dy, 1, 1, true, 1);
+        return 'obelisk';
+      case 'frost': case 'highland':
+        this.put('cairn', x, y, 2, 1);
+        ring('cairn', 3, 4);
+        return 'cairn';
+    }
+    return null;
+  }
+
+  /** Small things that make each region recognisable on the way: shrines by roads, menhirs, cairns, totems. */
+  private wayside(): void {
+    const per: Record<string, StructureKind[]> = {
+      oakvale: ['shrine'], goldwood: ['shrine'], birchwood: ['menhir'], heath: ['menhir', 'cairn'],
+      pinewood: ['totem'], fen: ['totem'], dunes: ['obelisk'], frost: ['cairn'], highland: ['cairn'],
+    };
+    const placed = new Uint16Array(this.w.regions.length);
+    for (const p of this.candidates(5, 70)) {
+      const { x, y } = p;
+      if (!this.inb(x, y, 4) || !this.mainland[this.i(x, y)]) continue;
+      const r = this.w.region[this.i(x, y)];
+      if (r === 255) continue;
+      const reg = this.w.regions[r];
+      if (placed[r] >= Math.min(16, 3 + reg.area / 2200)) continue;
+      const kinds = per[reg.kind];
+      const kind = kinds[Math.floor(hash2(x, y, this.w.seed, 71) * kinds.length)];
+      // shrines stand beside roads; the rest out in the open
+      let sx = x, sy = y;
+      if (kind === 'shrine') {
+        let found = false;
+        for (let d = 0; d < 6 && !found; d++)
+          for (const [dx, dy] of [[d, 0], [-d, 0], [0, d], [0, -d]]) {
+            const tx = x + dx, ty = y + dy;
+            if (this.fits(tx, ty, 1, 1, this.lv(tx, ty)) && [[1, 0], [-1, 0], [0, 1]].some(([ax, ay]) => this.w.paving[this.i(tx + ax, ty + ay)] === Paving.Road)) { sx = tx; sy = ty; found = true; break; }
+          }
+        if (!found) continue;
+      }
+      const L = this.lv(sx, sy);
+      if (!this.fits(sx, sy, 1, 1, L) || !this.farFromPois(sx, sy, 10) || isBlockingDeco(this.w.deco[this.i(sx, sy)])) continue;
+      // keep a walkable ring so nothing gets boxed in
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => this.w.solid[this.i(sx + dx, sy + dy)])) continue;
+      const st = this.put(kind, sx, sy, 1, 1, true, kind === 'obelisk' ? 1 : Math.floor(this.rnd() * 8));
+      if (kind === 'menhir' && reg.kind === 'dunes') st.theme = 'sand';
+      placed[r]++;
     }
   }
 

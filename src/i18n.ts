@@ -16,6 +16,11 @@ const STRINGS = {
     poi: {
       capital: 'Hlavní město', village: 'Vesnice', port: 'Přístav', castle: 'Hrad', tower: 'Strážní věž',
       darktower: 'Věž temného mága', ruins: 'Ruiny', cave: 'Jeskyně', camp: 'Tábor banditů', lighthouse: 'Maják',
+      oldoak: 'Prastarý dub', stones: 'Kamenný kruh', shrine: 'Lesní svatyně', totems: 'Kruh totemů', obelisk: 'Obelisk', cairn: 'Mohyla',
+    },
+    regionKind: {
+      oakvale: 'Dubové údolí', birchwood: 'Březový kraj', goldwood: 'Zlatolesí', pinewood: 'Temné bory', heath: 'Vřesoviště',
+      fen: 'Blata', dunes: 'Duny', frost: 'Mrazivý kraj', highland: 'Vysočina',
     },
     legend: 'Legenda',
     trait: { fishing: 'Rybářská vesnice', mining: 'Hornická osada', farming: 'Zemědělská vesnice', lumber: 'Dřevařská osada', market: 'Trhová ves' },
@@ -34,6 +39,11 @@ const STRINGS = {
     poi: {
       capital: 'Capital', village: 'Village', port: 'Harbour', castle: 'Castle', tower: 'Watchtower',
       darktower: 'Dark mage tower', ruins: 'Ruins', cave: 'Cave', camp: 'Bandit camp', lighthouse: 'Lighthouse',
+      oldoak: 'Ancient oak', stones: 'Stone circle', shrine: 'Forest shrine', totems: 'Totem circle', obelisk: 'Obelisk', cairn: 'Cairn',
+    },
+    regionKind: {
+      oakvale: 'Oak vale', birchwood: 'Birchlands', goldwood: 'Goldenwood', pinewood: 'Dark pinewood', heath: 'Heathland',
+      fen: 'Fens', dunes: 'Dunes', frost: 'Frostlands', highland: 'Highlands',
     },
     legend: 'Legend',
     trait: { fishing: 'Fishing village', mining: 'Mining hamlet', farming: 'Farming village', lumber: 'Lumber camp', market: 'Market town' },
@@ -71,7 +81,8 @@ export function t(): Strings {
 export function poiTitle(p: Poi): string {
   const n = p.name;
   if (lang === 'cs') {
-    const pre: Partial<Record<Poi['kind'], string>> = { castle: 'Hrad', tower: 'Věž', darktower: 'Věž', ruins: 'Ruiny', cave: 'Jeskyně', camp: 'Tábor', lighthouse: 'Maják' };
+    const pre: Partial<Record<Poi['kind'], string>> = { castle: 'Hrad', tower: 'Věž', darktower: 'Věž', ruins: 'Ruiny', cave: 'Jeskyně', camp: 'Tábor', lighthouse: 'Maják',
+      oldoak: 'Prastarý dub', stones: 'Kamenný kruh', shrine: 'Svatyně', totems: 'Totemy', obelisk: 'Obelisk', cairn: 'Mohyla' };
     return pre[p.kind] ? `${pre[p.kind]} ${n}` : n;
   }
   switch (p.kind) {
@@ -81,6 +92,12 @@ export function poiTitle(p: Poi): string {
     case 'cave': return `${n} Cave`;
     case 'camp': return `${n} Camp`;
     case 'lighthouse': return `${n} Lighthouse`;
+    case 'oldoak': return `The ${n} Oak`;
+    case 'stones': return `${n} Stones`;
+    case 'shrine': return `${n} Shrine`;
+    case 'totems': return `${n} Totems`;
+    case 'obelisk': return `${n} Obelisk`;
+    case 'cairn': return `${n} Cairn`;
     default: return n;
   }
 }

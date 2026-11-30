@@ -53,7 +53,7 @@ const SKIN: RGB[] = [[244, 196, 150], [226, 172, 130], [196, 140, 100], [150, 10
 const HAIR: RGB[] = [[124, 74, 38], [60, 40, 30], [200, 160, 90], [230, 200, 130], [150, 60, 40], [40, 34, 34], [180, 176, 170]];
 const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
 
-function lookFor(trait: VillageTrait | 'town', r: () => number): Look {
+function lookFor(trait: VillageTrait | 'town' | 'garrison', r: () => number): Look {
   const base = { skin: pick(r, SKIN), hair: pick(r, HAIR), boots: pick(r, [[60, 44, 40], [80, 56, 40], [40, 36, 40]] as RGB[]), longHair: r() < 0.45 };
   switch (trait) {
     case 'fishing':
@@ -71,6 +71,14 @@ function lookFor(trait: VillageTrait | 'town', r: () => number): Look {
     case 'market':
       return { ...base, top: pick(r, [[130, 70, 160], [220, 140, 50], [50, 130, 140], [190, 60, 90]] as RGB[]), pants: pick(r, [[70, 60, 90], [110, 80, 60]] as RGB[]),
         belt: [240, 200, 80], hat: r() < 0.4 ? 'cap' : 'none', hatColor: pick(r, [[160, 50, 60], [60, 80, 140]] as RGB[]) };
+    case 'garrison': {
+      // soldiers in the castle colours; a few squires and stable hands
+      if (r() < 0.2) return { ...base, top: pick(r, [[150, 110, 70], [110, 90, 70]] as RGB[]), pants: [80, 70, 60], hat: 'none' };
+      const archer = r() < 0.3;
+      return archer
+        ? { ...base, top: [80, 110, 70], pants: [70, 60, 50], belt: [120, 80, 48], hat: 'beanie', hatColor: [60, 90, 56], longHair: false }
+        : { ...base, top: [170, 176, 190], pants: [70, 70, 90], belt: [190, 40, 50], hat: 'guard', hatColor: [150, 154, 170], longHair: false, cape: r() < 0.5 ? [190, 40, 50] : undefined };
+    }
     default: {
       const guard = r() < 0.25;
       return guard
@@ -115,14 +123,14 @@ export class Villagers {
     const R = poi.radius + 4;
     const near = (x: number, y: number) => Math.abs(x - poi.x) <= R && Math.abs(y - poi.y) <= R;
     const doors: Pt[] = [], square: Pt[] = [], work: Pt[] = [];
-    const homes = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'stable', 'sawmill']);
+    const homes = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'stable', 'sawmill', 'guardhouse']);
     for (const st of w.structures) {
       if (!near(st.x, st.y)) continue;
       if (homes.has(st.kind)) {
         const d = { x: st.x + Math.floor(st.w / 2), y: st.y + st.h };
         if (isWalkable(w, d.x, d.y)) doors.push(d);
       }
-      if (['fishrack', 'nets', 'logpile', 'ore', 'minecart', 'stall', 'sawmill', 'scarecrow', 'mine'].includes(st.kind)) {
+      if (['fishrack', 'nets', 'logpile', 'ore', 'minecart', 'stall', 'sawmill', 'scarecrow', 'mine', 'target', 'weaponrack', 'tent', 'wagon', 'campfire', 'banner'].includes(st.kind)) {
         for (const [dx, dy] of [[0, st.h], [-1, 0], [st.w, 0], [0, -1]]) {
           const p = { x: st.x + dx, y: st.y + dy };
           if (isWalkable(w, p.x, p.y)) { work.push(p); break; }
@@ -142,8 +150,8 @@ export class Villagers {
     const t = this.survey(poi);
     this.towns.set(poi.id, t);
     const r = mulberry32(this.world.seed * 31 + poi.id * 977);
-    const trait: VillageTrait | 'town' = poi.kind === 'capital' || poi.kind === 'castle' ? 'town' : poi.trait ?? 'farming';
-    const n = Math.min(poi.kind === 'capital' ? 14 : 9, 3 + Math.ceil(t.doors.length / 2));
+    const trait: VillageTrait | 'town' | 'garrison' = poi.kind === 'castle' ? 'garrison' : poi.kind === 'capital' ? 'town' : poi.trait ?? 'farming';
+    const n = poi.kind === 'castle' ? 9 : Math.min(poi.kind === 'capital' ? 14 : 9, 3 + Math.ceil(t.doors.length / 2));
     const spots = [...t.square, ...t.work, ...t.doors];
     for (let i = 0; i < n && spots.length; i++) {
       const key = `npc-${poi.id}-${i}`;
@@ -213,7 +221,7 @@ export class Villagers {
     const h = this.hero();
     const hx = h.x / TILE, hy = h.y / TILE;
     for (const poi of this.world.pois) {
-      if (poi.kind !== 'village' && poi.kind !== 'port' && poi.kind !== 'capital') continue;
+      if (poi.kind !== 'village' && poi.kind !== 'port' && poi.kind !== 'capital' && poi.kind !== 'castle') continue;
       const d = Math.hypot(poi.x - hx, poi.y - hy);
       if (d < 42 && !this.towns.has(poi.id)) this.spawnTown(poi);
       else if (d > 60 && this.towns.has(poi.id)) this.despawnTown(poi.id);

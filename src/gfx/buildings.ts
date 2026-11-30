@@ -2,6 +2,7 @@ import { Structure } from '../world/types';
 import { mulberry32 } from '../world/rng';
 import { PAL } from './palette';
 import { OUTLINE, Pix, RGB } from './pixel';
+import { ancientOak } from './nature';
 
 /**
  * Pixel-art buildings, all drawn in code. Houses are assembled from a random spec
@@ -64,13 +65,29 @@ const THEMES: Record<Theme, { walls: WallMat[]; roofs: RoofMat[] }> = {
   farm: { walls: ['timber', 'plank', 'timber', 'stone'], roofs: ['thatch', 'thatch', 'tile', 'shingle'] },
 };
 
-function randomSpec(r: Rnd, theme: Theme, w: number, h: number): Spec {
+/** Regional architecture: each region has its own building materials and roof colours. */
+const REGION_STYLE: Record<string, { walls: WallMat[]; roofs: RoofMat[]; roofTint?: RGB[]; wallTint?: RGB[] }> = {
+  oakvale: { walls: ['timber', 'timber', 'brick'], roofs: ['tile'], roofTint: [[196, 70, 52], [178, 62, 50], [204, 88, 58]] },
+  birchwood: { walls: ['painted', 'painted', 'timber'], roofs: ['slate'], roofTint: [[70, 96, 150], [84, 110, 160], [60, 82, 128]], wallTint: [[236, 232, 220], [222, 218, 204], [206, 216, 226]] },
+  goldwood: { walls: ['log', 'plank', 'log'], roofs: ['shingle'], roofTint: [[176, 92, 44], [156, 80, 42], [196, 112, 52]] },
+  pinewood: { walls: ['log', 'log', 'plank'], roofs: ['moss', 'shingle'], roofTint: [[66, 90, 60], [58, 76, 54], [82, 70, 54]] },
+  heath: { walls: ['stone', 'stone', 'timber'], roofs: ['thatch'], roofTint: [[172, 142, 82], [152, 126, 74], [186, 156, 92]] },
+  fen: { walls: ['plank', 'log'], roofs: ['thatch', 'moss'], roofTint: [[128, 118, 72], [108, 106, 66]] },
+  highland: { walls: ['stone', 'stone', 'plank'], roofs: ['slate', 'shingle'], roofTint: [[96, 90, 104], [80, 84, 98], [110, 96, 90]] },
+  frost: { walls: ['log', 'stone'], roofs: ['slate'], roofTint: [[72, 82, 110], [90, 96, 118]] },
+};
+
+function randomSpec(r: Rnd, theme: Theme, w: number, h: number, region = ''): Spec {
   const th = THEMES[theme];
-  const wall = pick(r, th.walls), roof = pick(r, th.roofs);
+  const reg = theme !== 'desert' ? REGION_STYLE[region] : undefined;
+  const local = reg && r() < 0.8;
+  const wall = pick(r, local ? reg.walls : th.walls), roof = pick(r, local ? reg.roofs : th.roofs);
+  const wallTint = local && reg.wallTint && wall === 'painted' ? pick(r, reg.wallTint) : pick(r, WALL_TINTS[wall]);
+  const roofTint = reg?.roofTint && roof !== 'flat' ? pick(r, reg.roofTint) : pick(r, ROOF_TINTS[roof]);
   return {
     w, h, storeys: h >= 3 && r() < 0.6 ? 2 : 1,
     wall, roof, form: roof === 'flat' ? 'side' : w <= 3 ? pick(r, ['gable', 'gable', 'side', 'hip', 'cross']) : pick(r, ['side', 'hip', 'hip', 'cross', 'cross', 'gable']),
-    wallTint: pick(r, WALL_TINTS[wall]), roofTint: pick(r, ROOF_TINTS[roof]),
+    wallTint, roofTint,
     shutter: r() < 0.55 ? pick(r, SHUTTERS) : null,
     arched: r() < 0.35, porch: r() < 0.35, flowers: r() < 0.6, ivy: r() < 0.25, lantern: r() < 0.4,
     chimneys: roof === 'flat' ? 0 : r() < 0.2 ? 2 : 1, snow: theme === 'snow',
@@ -740,6 +757,26 @@ function lighthouse(): Pix {
   return p.outlined();
 }
 
+function militaryTent(r: Rnd): Pix {
+  const flag: RGB = pick(r, [[190, 40, 50], [60, 90, 170]] as RGB[]);
+  const W = 30, H = 24;
+  const p = new Pix(W, H);
+  const cloth: RGB = [236, 230, 214], clothD: RGB = [196, 186, 168];
+  for (let y = 5; y < H; y++) {
+    const hw = 2 + (y - 5) * 0.72;
+    for (let x = Math.floor(15 - hw); x <= Math.ceil(14 + hw); x++) {
+      const stripe = Math.floor((x - 15 + 40) / 4) % 2 === 0;
+      const base = stripe ? flag : x < 15 ? cloth : clothD;
+      p.set(x, y, x >= 15 ? dk(base, stripe ? 0.8 : 1) : base);
+    }
+  }
+  // dark opening
+  for (let y = 13; y < H; y++) { const hw = (y - 13) * 0.45; for (let x = Math.floor(15 - hw); x <= Math.ceil(14 + hw); x++) p.set(x, y, [40, 30, 34]); }
+  p.rect(14, 0, 15, 5, [110, 72, 44]);
+  p.rect(16, 0, 20, 2, flag); p.set(20, 3, flag);
+  return p.outlined();
+}
+
 function tent(r: Rnd): Pix {
   const tones: [RGB, RGB][] = [[[196, 170, 120], [150, 124, 84]], [[127, 137, 98], [92, 101, 69]], [[170, 90, 70], [120, 60, 50]]];
   const [l, d] = tones[ri(r, 0, 2)];
@@ -990,6 +1027,238 @@ function fenceV(tiles: number): Pix {
   return p.outlined();
 }
 
+
+// ------------------------------------------------------------------ castle garrison
+const STONE = { l: [200, 196, 190] as RGB, m: [166, 162, 158] as RGB, d: [126, 122, 124] as RGB, k: [92, 88, 96] as RGB, top: [214, 208, 196] as RGB };
+
+/** Stone curtain wall running east-west: a walkway on top, battlements on the outer edge. */
+function curtainWall(tiles: number): Pix {
+  const W = tiles * 16, H = 30;
+  const p = new Pix(W, H);
+  for (let x = 0; x < W; x++) {
+    // walkway seen from above
+    for (let y = 6; y < 11; y++) p.set(x, y, y === 6 ? STONE.l : STONE.top);
+    // front face, staggered blocks
+    for (let y = 11; y < H; y++) {
+      const row = Math.floor((y - 11) / 5), bx = (x + (row % 2) * 4) % 8;
+      let c = (y - 11) % 5 === 4 || bx === 0 ? STONE.d : STONE.m;
+      if (y === 11) c = STONE.l;
+      if (y >= H - 3) c = (x + y) % 2 ? STONE.d : STONE.k;
+      p.set(x, y, c);
+    }
+    // battlements along the front
+    if (x % 6 < 4) for (let y = 1; y < 7; y++) p.set(x, y, y === 1 ? STONE.l : x % 6 === 3 ? STONE.d : STONE.m);
+  }
+  for (let x = 3; x < W; x += 11) { p.set(x, 18, STONE.k); p.set(x, 19, STONE.k); } // arrow slits
+  // moss at the foot
+  for (let x = 0; x < W; x += 3) if ((x * 7) % 5 < 2) p.set(x, H - 4, [107, 134, 81]);
+  return p.outlined();
+}
+
+/** The same wall running north-south: we see its long top and its southern end. */
+function curtainWallV(tiles: number): Pix {
+  const W = 14, H = tiles * 16 + 14;
+  const p = new Pix(W, H);
+  for (let y = 0; y < H - 14; y++)
+    for (let x = 0; x < W; x++) {
+      let c = x < 3 || x > 10 ? ((y % 6) < 4 ? (x < 3 ? STONE.l : STONE.d) : STONE.k) : STONE.top;
+      if (x === 3 || x === 10) c = STONE.m;
+      p.set(x, y, c);
+    }
+  for (let y = H - 14; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const bx = (x + (Math.floor((y - H + 14) / 5) % 2) * 4) % 8;
+      p.set(x, y, y === H - 14 ? STONE.l : (y - H + 14) % 5 === 4 || bx === 0 ? STONE.d : x > 10 ? STONE.d : STONE.m);
+    }
+  return p.outlined();
+}
+
+/** Square stone tower that caps wall corners and flanks the gate. */
+function watchtower(r: Rnd): Pix {
+  const W = 22, H = 50;
+  const p = new Pix(W, H);
+  const flag: RGB = pick(r, [[190, 40, 50], [60, 90, 170]] as RGB[]);
+  for (let y = 12; y < H; y++)
+    for (let x = 1; x < W - 1; x++) {
+      const row = Math.floor((y - 12) / 5), bx = (x + (row % 2) * 4) % 8;
+      let c = x < 5 ? STONE.l : x > W - 6 ? STONE.d : STONE.m;
+      if ((y - 12) % 5 === 4 || bx === 0) c = dk(c, 0.82);
+      p.set(x, y, c);
+    }
+  // overhanging top with battlements
+  p.rect(0, 9, W - 1, 13, STONE.top); p.rect(0, 13, W - 1, 13, STONE.d);
+  for (let x = 0; x < W; x += 4) p.rect(x, 5, x + 1, 9, x < 6 ? STONE.l : STONE.m);
+  p.rect(9, 22, 11, 28, OUTLINE); p.rect(10, 23, 10, 27, [250, 210, 90]); collect.windows.push([10, 23, 1, 5]);
+  p.rect(10, 0, 10, 8, [90, 60, 40]); p.rect(11, 0, 16, 3, flag); p.rect(11, 4, 14, 4, flag);
+  return p.outlined();
+}
+
+function guardhouse(r: Rnd, theme: Theme, region: string): Pix {
+  const s = randomSpec(r, theme, 3, 2, region);
+  Object.assign(s, { wall: 'stone', wallTint: [168, 162, 156], roof: 'slate', roofTint: pick(r, [[96, 66, 64], [80, 88, 112]] as RGB[]), form: 'hip', storeys: 1, chimneys: 1, porch: false, flowers: false, ivy: false, lantern: true, shutter: [150, 40, 46], arched: true });
+  const p = house(r, s);
+  // a shield with the castle colours beside the door
+  const H = p.h;
+  p.rect(6, H - 15, 10, H - 11, [190, 40, 50]); p.rect(7, H - 11, 9, H - 10, [190, 40, 50]); p.set(8, H - 13, [250, 210, 80]);
+  return p;
+}
+
+/** Covered supply wagon. */
+function wagon(r: Rnd): Pix {
+  const W = 34, H = 24;
+  const p = new Pix(W, H);
+  const cover: RGB = pick(r, [[236, 226, 200], [214, 204, 176], [226, 214, 186]] as RGB[]);
+  // canvas hoops
+  for (let y = 0; y < 12; y++)
+    for (let x = 4; x < 30; x++) {
+      const nx = (x - 17) / 13, top = 12 - Math.sqrt(Math.max(0, 1 - nx * nx * 0.35)) * 11;
+      if (y < top) continue;
+      let c = x < 12 ? lt(cover, 12) : x > 24 ? dk(cover, 0.85) : cover;
+      if ((x - 4) % 7 === 0) c = dk(cover, 0.72);
+      p.set(x, y + 1, c);
+    }
+  p.rect(10, 6, 23, 11, dk(cover, 0.55)); // open back
+  if (r() < 0.6) { p.rect(12, 8, 15, 11, WOOD.W); p.rect(17, 7, 21, 11, [196, 160, 86]); }
+  p.rect(2, 13, 31, 17, WOOD.W); p.rect(2, 13, 31, 13, WOOD.w); p.rect(2, 17, 31, 17, WOOD.d);
+  p.rect(0, 15, 2, 15, WOOD.d); // shaft
+  for (const cx of [8, 25]) {
+    for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) {
+      const d = x * x + y * y;
+      if (d > 18) continue;
+      if (d > 10) p.set(cx + x, 19 + y, [70, 46, 30]);
+      else if (d < 2) p.set(cx + x, 19 + y, [60, 40, 26]);
+      else if (x === 0 || y === 0) p.set(cx + x, 19 + y, [140, 96, 58]);
+    }
+  }
+  return p.outlined();
+}
+
+function weaponRack(): Pix {
+  return strings([
+    ".s....s....s.",
+    ".s....s....s.",
+    "sSs..sSs..sSs",
+    ".k....k....k.",
+    "WWWWWWWWWWWWW",
+    ".k..rr.k..k..",
+    ".k.rRRrk..k..",
+    ".k.rRyRk..k..",
+    "WWWrRRrWWWWWW",
+    ".d..rr.....d.",
+    ".d.........d.",
+    ".d.........d.",
+  ], { ...WOOD, s: [214, 218, 228], S: [150, 154, 166], r: [170, 40, 46], R: [200, 60, 60], y: [250, 210, 80] });
+}
+
+function target(): Pix {
+  const p = new Pix(16, 22);
+  p.rect(3, 12, 4, 21, WOOD.d); p.rect(11, 12, 12, 21, WOOD.d);
+  for (let y = 0; y < 15; y++) for (let x = 0; x < 16; x++) {
+    const d = Math.hypot(x - 7.5, (y - 7) * 1.05);
+    if (d > 7.5) continue;
+    p.set(x, y, d > 6.4 ? [196, 160, 86] : d > 4.6 ? [236, 230, 214] : d > 2.8 ? [200, 50, 50] : d > 1.4 ? [236, 230, 214] : [200, 50, 50]);
+  }
+  p.set(9, 5, WOOD.k); p.set(10, 4, WOOD.k); p.set(11, 3, [236, 230, 214]); // an arrow
+  return p.outlined();
+}
+
+function banner(r: Rnd): Pix {
+  const flag: RGB = pick(r, [[190, 40, 50], [60, 90, 170], [190, 40, 50]] as RGB[]);
+  const p = new Pix(12, 40);
+  p.rect(2, 2, 3, 39, [90, 60, 40]); p.rect(1, 0, 4, 1, [250, 210, 80]);
+  for (let y = 4; y < 22; y++) for (let x = 4; x < 11; x++) {
+    if (y > 18 && Math.abs(x - 7) < y - 18) continue; // swallowtail
+    p.set(x, y, x < 6 ? lt(flag, 20) : flag);
+  }
+  p.rect(6, 9, 8, 13, [250, 210, 80]); p.set(7, 14, [250, 210, 80]);
+  return p.outlined();
+}
+
+// ------------------------------------------------------------------ regional landmarks
+function menhir(r: Rnd, theme: string): Pix {
+  const sand = theme === 'sand';
+  const tone: [RGB, RGB, RGB] = sand ? [[150, 116, 80], [200, 166, 116], [230, 204, 156]] : [[100, 100, 110], [146, 146, 152], [186, 186, 190]];
+  const W = ri(r, 9, 12), H = ri(r, 20, 28);
+  const p = new Pix(W, H);
+  const lean = r() < 0.5 ? -1 : 1;
+  for (let y = 0; y < H; y++) {
+    const t = y / H, hw = (W / 2) * (0.55 + Math.min(1, t * 2.2) * 0.45);
+    const cx = W / 2 + lean * (1 - t) * 1.5;
+    for (let x = Math.floor(cx - hw); x < Math.ceil(cx + hw); x++) {
+      const f = (x - (cx - hw)) / (hw * 2);
+      p.set(x, y, f < 0.3 ? tone[2] : f > 0.72 ? tone[0] : tone[1]);
+    }
+  }
+  if (!sand) for (let i = 0; i < 6; i++) { const x = ri(r, 1, W - 2), y = ri(r, H - 9, H - 1); if (p.alpha(x, y)) p.set(x, y, [107, 134, 81]); }
+  // carved spiral
+  if (r() < 0.6) { const y = Math.floor(H * 0.4); p.set(W / 2 - 1, y, tone[0]); p.set(W / 2, y - 1, tone[0]); p.set(W / 2 + 1, y, tone[0]); p.set(W / 2, y + 1, tone[0]); }
+  return p.outlined();
+}
+
+function shrine(r: Rnd): Pix {
+  const roofT: RGB = pick(r, [[168, 60, 56], [96, 84, 80], [176, 92, 44]] as RGB[]);
+  const p = new Pix(16, 30);
+  p.rect(7, 13, 8, 29, WOOD.d); p.rect(7, 13, 7, 29, WOOD.W);
+  p.rect(3, 6, 12, 14, WOOD.W); p.rect(4, 7, 11, 13, [70, 46, 30]);
+  // little figure and a candle in the niche
+  p.rect(6, 8, 9, 12, [214, 206, 188]); p.rect(7, 7, 8, 7, [236, 220, 190]); p.set(10, 12, [255, 220, 110]);
+  for (let y = 0; y < 6; y++) { const hw = 1 + y * 1.4; for (let x = Math.floor(7.5 - hw); x <= Math.ceil(7.5 + hw); x++) p.set(x, y, x < 8 ? lt(roofT, 20) : roofT); }
+  // flowers left as offerings
+  p.set(4, 28, [240, 90, 110]); p.set(11, 29, [250, 210, 80]); p.set(5, 29, [77, 122, 69]); p.set(10, 28, [77, 122, 69]);
+  return p.outlined();
+}
+
+function cairn(r: Rnd, big: boolean): Pix {
+  const W = big ? 34 : 18, H = big ? 30 : 18;
+  const p = new Pix(W, H);
+  const rows = big ? 6 : 4;
+  for (let row = 0; row < rows; row++) {
+    const n = rows - row, sw = Math.floor((W - 2) / rows);
+    for (let k = 0; k < n; k++) {
+      const cx = (W - n * sw) / 2 + k * sw + sw / 2 + (r() - 0.5) * 2, cy = H - 4 - row * (big ? 4.4 : 3.6);
+      const tone: [RGB, RGB, RGB] = pick(r, [[[100, 98, 108], [146, 144, 150], [186, 184, 186]], [[92, 96, 100], [130, 136, 138], [176, 180, 178]]] as [RGB, RGB, RGB][]);
+      for (let y = -3; y <= 3; y++) for (let x = -sw / 2; x <= sw / 2; x++) {
+        const d = (x / (sw / 2)) ** 2 + (y / 3) ** 2;
+        if (d > 1) continue;
+        p.set(Math.round(cx + x), Math.round(cy + y), d > 0.7 ? tone[0] : x + y < -1 ? tone[2] : tone[1]);
+      }
+    }
+  }
+  if (big) { p.rect(16, 0, 17, 6, WOOD.d); p.rect(18, 1, 22, 2, [190, 40, 50]); p.rect(18, 3, 20, 3, [190, 40, 50]); }
+  return p.outlined();
+}
+
+function obelisk(r: Rnd, small: boolean): Pix {
+  const W = 12, H = small ? 20 : 44;
+  const p = new Pix(W, H);
+  const l: RGB = [236, 212, 160], m: RGB = [210, 180, 126], d: RGB = [160, 126, 86];
+  for (let y = 0; y < H; y++) {
+    const hw = y < 4 ? y * 0.9 : 3.6 + (y / H) * 1.6;
+    for (let x = Math.floor(6 - hw); x < Math.ceil(6 + hw); x++) p.set(x, y, x < 5 ? l : x > 6 ? d : m);
+  }
+  if (small) for (let x = 0; x < W; x++) for (let y = 0; y < 5; y++) if (y < (x * 3) % 5) p.clear(x, y); // broken top
+  for (let y = 8; y < H - 4; y += 4) { p.set(5, y, d); p.set(6, y, d); if (r() < 0.5) p.set(5, y + 1, d); } // glyphs
+  p.rect(1, H - 3, W - 2, H - 1, d); p.rect(1, H - 3, W - 2, H - 3, m);
+  return p.outlined();
+}
+
+function totem(r: Rnd): Pix {
+  const paint: RGB = pick(r, [[190, 60, 50], [60, 110, 170], [230, 180, 60]] as RGB[]);
+  const W = 14, H = 34;
+  const p = new Pix(W, H);
+  p.rect(3, 4, 10, H - 1, WOOD.W); p.rect(3, 4, 4, H - 1, WOOD.w); p.rect(9, 4, 10, H - 1, WOOD.d);
+  // stacked carved faces
+  for (let k = 0; k < 3; k++) {
+    const y = 6 + k * 9;
+    p.rect(5, y, 6, y + 1, OUTLINE); p.rect(8, y, 9, y + 1, OUTLINE);
+    p.rect(5, y + 4, 8, y + 5, k === 1 ? paint : OUTLINE);
+    p.rect(3, y + 7, 10, y + 7, paint);
+  }
+  // wings / horns on top
+  p.rect(0, 2, 3, 4, paint); p.rect(10, 2, 13, 4, paint); p.rect(5, 0, 8, 3, WOOD.w);
+  return p.outlined();
+}
+
 // ------------------------------------------------------------------ registry
 export class BuildingSprites {
   private cache = new Map<string, HTMLCanvasElement>();
@@ -1011,12 +1280,13 @@ export class BuildingSprites {
     if (c) return c;
     const r = mulberry32(s.variant * 7919 + s.kind.length * 131 + s.w * 17 + s.h);
     collect = { windows: [], chimneys: [] };
-    const theme = (s.theme ?? 'meadow') as Theme;
+    const [themeName, region = ''] = (s.theme ?? 'meadow').split('|');
+    const theme = (THEMES[themeName as Theme] ? themeName : 'meadow') as Theme;
     let p: Pix;
     switch (s.kind) {
-      case 'house': p = house(r, randomSpec(r, theme, s.w, s.h)); break;
+      case 'house': p = house(r, randomSpec(r, theme, s.w, s.h, region)); break;
       case 'inn': {
-        const sp = randomSpec(r, theme, s.w, s.h);
+        const sp = randomSpec(r, theme, s.w, s.h, region);
         Object.assign(sp, { storeys: 2, form: sp.roof === 'flat' ? 'side' : 'cross', sign: 'mug', porch: true, lantern: true });
         p = house(r, sp);
         break;
@@ -1034,7 +1304,21 @@ export class BuildingSprites {
       case 'statue': p = statue(); break;
       case 'windmill': p = windmill(); break;
       case 'lighthouse': p = lighthouse(); break;
-      case 'tent': p = tent(r); break;
+      case 'tent': p = themeName === 'military' ? militaryTent(r) : tent(r); break;
+      case 'wall': p = curtainWall(s.w); break;
+      case 'wallv': p = curtainWallV(s.h); break;
+      case 'watchtower': p = watchtower(r); break;
+      case 'guardhouse': p = guardhouse(r, theme, region); break;
+      case 'wagon': p = wagon(r); break;
+      case 'weaponrack': p = weaponRack(); break;
+      case 'target': p = target(); break;
+      case 'banner': p = banner(r); break;
+      case 'menhir': p = menhir(r, themeName); break;
+      case 'shrine': p = shrine(r); break;
+      case 'cairn': p = cairn(r, s.w > 1); break;
+      case 'obelisk': p = obelisk(r, s.variant % 2 === 1); break;
+      case 'totem': p = totem(r); break;
+      case 'oldoak': p = ancientOak(r); break;
       case 'campfire': p = campfire(); break;
       case 'stall': p = stall(r); break;
       case 'sign': p = sign(); break;

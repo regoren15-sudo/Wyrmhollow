@@ -155,3 +155,44 @@ describe('places and roads', () => {
     }
   });
 });
+
+describe('regions and their landmarks', () => {
+  const w = generateWorld(42);
+
+  it('gives every piece of land a region, with several different characters', () => {
+    for (let i = 0; i < w.size * w.size; i += 97) {
+      const sea = w.biome[i] === Biome.Deep || w.biome[i] === Biome.Water;
+      expect(w.region[i] === 255).toBe(sea);
+    }
+    expect(new Set(w.regions.map((r) => r.kind)).size).toBeGreaterThanOrEqual(5);
+    expect(new Set(w.regions.map((r) => r.name)).size).toBe(w.regions.length);
+    const again = generateWorld(42);
+    expect(again.regions).toEqual(w.regions);
+  });
+
+  it('marks regions with their own landmarks', () => {
+    const marks = w.pois.filter((p) => ['oldoak', 'stones', 'shrine', 'totems', 'obelisk', 'cairn'].includes(p.kind));
+    expect(marks.length).toBeGreaterThanOrEqual(8);
+    expect(w.structures.filter((s) => ['menhir', 'shrine', 'cairn', 'totem'].includes(s.kind)).length).toBeGreaterThan(50);
+  });
+
+  it('walls castles in, with a guardhouse and a courtyard you can walk into', () => {
+    const seen = new Uint8Array(w.size * w.size);
+    const st = [w.start.y * w.size + w.start.x];
+    seen[st[0]] = 1;
+    while (st.length) {
+      const i = st.pop()!, x = i % w.size, y = (i / w.size) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const j = (y + dy) * w.size + x + dx;
+        if (!seen[j] && canStep(w, x, y, x + dx, y + dy)) { seen[j] = 1; st.push(j); }
+      }
+    }
+    for (const c of w.pois.filter((p) => p.kind === 'castle')) {
+      const near = w.structures.filter((s) => Math.abs(s.x - c.x) <= 12 && Math.abs(s.y - c.y) <= 9);
+      expect(near.some((s) => s.kind === 'guardhouse')).toBe(true);
+      expect(near.filter((s) => s.kind === 'watchtower').length).toBeGreaterThanOrEqual(4);
+      expect(near.some((s) => s.kind === 'wall')).toBe(true);
+      expect(seen[(c.y + 4) * w.size + c.x]).toBe(1);
+    }
+  });
+});
