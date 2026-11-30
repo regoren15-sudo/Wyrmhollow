@@ -8,6 +8,7 @@ import { Biome, World, biomeAt, canStep } from '../world/types';
 import { input, Dir } from './input';
 import { Ambient } from './Ambient';
 import { DayNight } from './DayNight';
+import { Villagers } from './Villagers';
 import type { FromWorker, ToWorker } from '../workers/world.worker';
 
 export interface HeroState { x: number; y: number; biome: number }
@@ -41,6 +42,7 @@ export class WorldScene extends Phaser.Scene {
   private onReady: () => void = () => {};
   private ready = false;
   dayNight!: DayNight;
+  private villagers!: Villagers;
   private onClock: (c: ReturnType<DayNight['clock']>) => void = () => {};
   private clockTimer = 0;
 
@@ -96,6 +98,8 @@ export class WorldScene extends Phaser.Scene {
     this.updateChunks(true);
     this.ambient = new Ambient(this, this.world, () => ({ x: this.hero.x, y: this.hero.y }));
     this.ambient.dayNight = this.dayNight;
+    this.villagers = new Villagers(this, this.world, () => ({ x: this.hero.x, y: this.hero.y }));
+    this.villagers.dayNight = this.dayNight;
     this.emitMove();
   }
 
@@ -139,6 +143,8 @@ export class WorldScene extends Phaser.Scene {
     this.updateChunks(false);
     this.ambient.update(time, delta);
     this.dayNight.update(delta);
+    this.villagers.update(delta);
+    this.hero.setDepth(10 + this.hero.y / 100000);
     this.clockTimer -= delta;
     if (this.clockTimer <= 0) { this.clockTimer = 1000; this.onClock(this.dayNight.clock()); }
   }

@@ -51,7 +51,8 @@ Název: **Wyrmhollow** (česky Dračí sluj).
    - ✅ Větší měřítko budov (domy 3–5 dlaždic, hrad 12×8), každý dům jiný (materiály, střechy, štíty, komíny, okenice…)
    - ✅ Kovárna, obchod, kaple, stodola, hostinec; styly podle krajiny (louky, les, sníh, poušť, pobřeží, město)
    - ✅ Vesnice s dvorky, zahrádkami, pěšinkami a náměstím; svět 768×768, ostřejší obraz, širší záběr, běh
-   - ⏳ Postavy ve vesnicích, dialogy, obchod
+   - ✅ Obyvatelé podle typu vesnice, zvířata v ohradách, den a noc
+   - ⏳ Mluvení s postavami, dialogy, obchod
 3. Tahový boj, monstra, úrovně
 4. Předměty, batoh, výbava, smrt a ukládání
 5. Generované úkoly
@@ -64,4 +65,8 @@ Název: **Wyrmhollow** (česky Dračí sluj).
 - Svět působí prázdně → vyřeší cesty a zajímavá místa (POI) v etapě 2.
 - „Něčemu to chybí“ → plán: 1) ✅ pohyb a život (voda, zvířata, ptáci, listí, sníh, mraky), 2) ✅ výška terénu se srázy a plošinami, 3) světlo a denní doba, 4) lidská stopa (etapa 2).
 - Budovy byly všechny stejné, cesty nenavazovaly, svět působil malý → vyřešeno (viz etapa 2).
+- Prostředí působilo pravidelně a jednotvárně, hrad plochý, vesnice stejné → vyřešeno:
+  plynulé cesty a přechody, stromy v různých velikostech, shluky vegetace, stíny, nový hrad,
+  typy vesnic (rybářská, hornická, zemědělská, dřevařská, trhová), obyvatelé a zvířata,
+  den a noc s rozsvícenými okny, kouř z komínů.
 - **Vzhled hrdiny podle vybavení:** postava se bude skládat z vrstev (tělo, zbroj, helma, zbraň, štít), aby se měnila podle toho, co má na sobě (etapa 4).
