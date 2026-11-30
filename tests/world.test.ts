@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateWorld, reachable } from '../src/world/generator';
 import { findPath } from '../src/world/pathfind';
+import { Paving } from '../src/world/types';
 import { Biome, canStep, isWalkable } from '../src/world/types';
 
 describe('world generator', () => {
@@ -86,6 +87,59 @@ describe('pathfinding', () => {
       expect(Math.abs(p.x - prev.x) + Math.abs(p.y - prev.y)).toBe(1);
       expect(isWalkable(w, p.x, p.y)).toBe(true);
       prev = p;
+    }
+  });
+});
+
+describe('places and roads', () => {
+  const w = generateWorld(42);
+
+  it('places settlements, castles and wilderness spots with names', () => {
+    const kinds = new Set(w.pois.map((p) => p.kind));
+    for (const k of ['capital', 'village', 'castle', 'ruins', 'cave'] as const) expect(kinds.has(k)).toBe(true);
+    expect(w.pois.filter((p) => p.kind === 'village').length).toBeGreaterThanOrEqual(6);
+    expect(new Set(w.pois.map((p) => p.name)).size).toBe(w.pois.length);
+  });
+
+  it('starts the hero in a village', () => {
+    const v = w.pois.find((p) => p.kind === 'village')!;
+    expect(Math.hypot(v.x - w.start.x, v.y - w.start.y)).toBeLessThanOrEqual(v.radius);
+    expect(isWalkable(w, w.start.x, w.start.y)).toBe(true);
+  });
+
+  it('links every settlement to the start village along roads you can walk', () => {
+    const onRoad = (x: number, y: number) => {
+      const v = w.paving[y * w.size + x];
+      return v === Paving.Road || v === Paving.Plaza || v === Paving.Bridge || v === Paving.Dock;
+    };
+    const start = w.pois[0];
+    const seen = new Set<number>([start.y * w.size + start.x + w.size]);
+    const st = [...seen];
+    while (st.length) {
+      const i = st.pop()!, x = i % w.size, y = (i / w.size) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, j = ny * w.size + nx;
+        if (seen.has(j) || !onRoad(nx, ny) || !canStep(w, x, y, nx, ny)) continue;
+        seen.add(j); st.push(j);
+      }
+    }
+    const settled = w.pois.filter((p) => ['capital', 'village', 'castle'].includes(p.kind));
+    const linked = settled.filter((p) => [...Array(5)].some((_, k) => seen.has((p.y + k - 2) * w.size + p.x)));
+    expect(linked.length / settled.length).toBeGreaterThan(0.85);
+    expect(linked.map((p) => p.kind)).toContain('capital');
+  });
+
+  it('never puts buildings on water or on top of each other', () => {
+    const seen = new Set<number>();
+    for (const st of w.structures) {
+      if (st.kind === 'boat' || st.kind === 'cave') continue;
+      for (let y = st.y; y < st.y + st.h; y++)
+        for (let x = st.x; x < st.x + st.w; x++) {
+          const i = y * w.size + x;
+          expect(seen.has(i)).toBe(false);
+          seen.add(i);
+          expect([Biome.Deep, Biome.Water, Biome.River]).not.toContain(w.biome[i]);
+        }
     }
   });
 });

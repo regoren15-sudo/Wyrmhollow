@@ -1,3 +1,5 @@
+import type { Poi } from './world/types';
+
 export type Lang = 'cs' | 'en';
 
 const STRINGS = {
@@ -9,6 +11,12 @@ const STRINGS = {
     close: 'Zavřít',
     worldMap: 'Mapa světa',
     hint: 'Šipky / WASD nebo klepni na mapu',
+    poi: {
+      capital: 'Hlavní město', village: 'Vesnice', port: 'Přístav', castle: 'Hrad', tower: 'Strážní věž',
+      darktower: 'Věž temného mága', ruins: 'Ruiny', cave: 'Jeskyně', camp: 'Tábor banditů', lighthouse: 'Maják',
+    },
+    legend: 'Legenda',
+    youAreHere: 'Tady jsi',
   },
   en: {
     loading: 'Forging the world…',
@@ -18,6 +26,12 @@ const STRINGS = {
     close: 'Close',
     worldMap: 'World map',
     hint: 'Arrows / WASD or tap the map',
+    poi: {
+      capital: 'Capital', village: 'Village', port: 'Harbour', castle: 'Castle', tower: 'Watchtower',
+      darktower: 'Dark mage tower', ruins: 'Ruins', cave: 'Cave', camp: 'Bandit camp', lighthouse: 'Lighthouse',
+    },
+    legend: 'Legend',
+    youAreHere: 'You are here',
   },
 };
 
@@ -44,4 +58,23 @@ export function getLang(): Lang {
 
 export function t(): Strings {
   return STRINGS[lang];
+}
+
+
+/** Display name of a place, e.g. "Hrad Kamenštejn" / "Kamenštejn Castle". */
+export function poiTitle(p: Poi): string {
+  const n = p.name;
+  if (lang === 'cs') {
+    const pre: Partial<Record<Poi['kind'], string>> = { castle: 'Hrad', tower: 'Věž', darktower: 'Věž', ruins: 'Ruiny', cave: 'Jeskyně', camp: 'Tábor', lighthouse: 'Maják' };
+    return pre[p.kind] ? `${pre[p.kind]} ${n}` : n;
+  }
+  switch (p.kind) {
+    case 'castle': return `${n} Castle`;
+    case 'tower': case 'darktower': return `${n} Tower`;
+    case 'ruins': return `Ruins of ${n}`;
+    case 'cave': return `${n} Cave`;
+    case 'camp': return `${n} Camp`;
+    case 'lighthouse': return `${n} Lighthouse`;
+    default: return n;
+  }
 }

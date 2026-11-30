@@ -1,6 +1,7 @@
-import { getLang, setLang, t } from '../i18n';
+import { getLang, poiTitle, setLang, t } from '../i18n';
+import { POI_ORDER, poiIcon } from '../gfx/icons';
 import { input, Dir } from '../game/input';
-import { World } from '../world/types';
+import { Poi, World } from '../world/types';
 import { HeroState } from '../game/WorldScene';
 
 const MINI = 132; // minimap size in CSS px
@@ -38,6 +39,7 @@ export class Hud {
         <div class="panel dialog">
           <div class="row"><span class="title map-title"></span><button class="btn" data-act="close"></button></div>
           <canvas class="bigmap"></canvas>
+          <div class="legend"></div>
           <div class="row"><span class="seed"></span><button class="btn" data-act="new"></button></div>
         </div>
       </div>`;
@@ -90,14 +92,47 @@ export class Hud {
     this.root.querySelector<HTMLElement>('.map-title')!.textContent = s.worldMap;
     this.root.querySelector<HTMLElement>('.seed')!.textContent = `${s.seed}: ${this.world.seed}`;
     this.root.querySelector<HTMLElement>('.hint')!.textContent = s.hint;
+    const legend = this.root.querySelector<HTMLElement>('.legend')!;
+    legend.innerHTML = '';
+    const present = new Set(this.world.pois.map((p) => p.kind));
+    for (const k of POI_ORDER) {
+      if (!present.has(k)) continue;
+      const item = document.createElement('span');
+      const icon = poiIcon(k);
+      const c = document.createElement('canvas');
+      c.width = icon.width; c.height = icon.height;
+      c.getContext('2d')!.drawImage(icon, 0, 0);
+      c.style.width = `${icon.width * 2}px`; c.style.height = `${icon.height * 2}px`;
+      item.append(c, document.createTextNode(s.poi[k]));
+      legend.append(item);
+    }
+    if (!this.mapDlg.classList.contains('hidden')) this.openMap();
     this.update(this.state);
+  }
+
+  /** The place the hero is currently in, if any. */
+  private currentPoi(): Poi | null {
+    let best: Poi | null = null, bd = Infinity;
+    for (const p of this.world.pois) {
+      const d = Math.hypot(p.x - this.state.x, p.y - this.state.y);
+      if (d <= p.radius && d < bd) { bd = d; best = p; }
+    }
+    return best;
   }
 
   update(st: HeroState): void {
     this.state = st;
     this.title.textContent = 'Wyrmhollow';
-    this.region.textContent = t().biome[st.biome] ?? '';
-    this.coords.textContent = `${st.x}, ${st.y}`;
+    const poi = this.currentPoi();
+    const biome = t().biome[st.biome] ?? '';
+    if (poi) {
+      this.region.textContent = poiTitle(poi);
+      this.coords.textContent = `${t().poi[poi.kind]} · ${biome}`;
+    } else {
+      this.region.textContent = biome;
+      this.coords.textContent = `${st.x}, ${st.y}`;
+    }
+    this.region.classList.toggle('place', !!poi);
     this.drawMini();
   }
 
@@ -109,6 +144,12 @@ export class Hud {
     const sx = Math.max(0, Math.min(this.world.size - span, this.state.x - span / 2));
     const sy = Math.max(0, Math.min(this.world.size - span, this.state.y - span / 2));
     ctx.drawImage(this.overview, sx, sy, span, span, 0, 0, MINI, MINI);
+    for (const p of this.world.pois) {
+      const x = (p.x - sx) * 2, y = (p.y - sy) * 2;
+      if (x < -8 || y < -8 || x > MINI + 8 || y > MINI + 8) continue;
+      const icon = poiIcon(p.kind);
+      ctx.drawImage(icon, Math.round(x - icon.width / 2), Math.round(y - icon.height / 2));
+    }
     const hx = (this.state.x - sx) * 2, hy = (this.state.y - sy) * 2;
     ctx.fillStyle = '#14101c';
     ctx.fillRect(hx - 3, hy - 3, 7, 7);
@@ -118,18 +159,58 @@ export class Hud {
 
   private openMap(): void {
     this.mapDlg.classList.remove('hidden');
-    const avail = Math.min(window.innerWidth - 40, window.innerHeight - 140);
-    const scale = Math.max(1, Math.floor((avail * devicePixelRatio) / this.world.size));
-    const px = this.world.size * scale;
+    const dpr = devicePixelRatio || 1;
+    const avail = Math.max(200, Math.min(window.innerWidth - 48, window.innerHeight - 230));
+    const px = Math.floor(avail * dpr);
+    const scale = px / this.world.size;
     this.big.width = this.big.height = px;
-    this.big.style.width = this.big.style.height = `${px / devicePixelRatio}px`;
+    this.big.style.width = this.big.style.height = `${px / dpr}px`;
     const ctx = this.big.getContext('2d')!;
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(this.overview, 0, 0, px, px);
-    const hx = this.state.x * scale, hy = this.state.y * scale, r = Math.max(4, scale * 3);
+
+    const iconScale = Math.max(2, Math.round(dpr * 1.5));
+    const big = (k: Poi['kind']) => k === 'capital' || k === 'village' || k === 'port' || k === 'castle' || k === 'darktower';
+    // icons first, labels on top
+    for (const p of this.world.pois) {
+      const icon = poiIcon(p.kind);
+      const sc = big(p.kind) ? iconScale : Math.max(1, iconScale - 1);
+      ctx.drawImage(icon, Math.round(p.x * scale - (icon.width * sc) / 2), Math.round(p.y * scale - (icon.height * sc) / 2), icon.width * sc, icon.height * sc);
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.lineJoin = 'round';
+    const placed: [number, number, number, number][] = [];
+    const hit = (x0: number, y0: number, x1: number, y1: number) => placed.some(([a, b, c, d]) => x0 < c && x1 > a && y0 < d && y1 > b);
+    /** Draw a label below (or above) a point, skipping it if it would collide with another label. */
+    const label = (text: string, x: number, yBelow: number, yAbove: number, size: number, color: string, force = false) => {
+      ctx.font = `${Math.round(size * dpr)}px Pixelify, sans-serif`;
+      const tw = ctx.measureText(text).width, th = size * dpr * 1.1;
+      const cx = Math.min(px - tw / 2 - 2, Math.max(tw / 2 + 2, x));
+      for (const y of [yBelow, yAbove - th]) {
+        const r: [number, number, number, number] = [cx - tw / 2 - 2, y, cx + tw / 2 + 2, y + th];
+        if (!force && hit(...r)) continue;
+        placed.push(r);
+        ctx.strokeStyle = '#14101c';
+        ctx.lineWidth = 3 * dpr;
+        ctx.strokeText(text, cx, y);
+        ctx.fillStyle = color;
+        ctx.fillText(text, cx, y);
+        return;
+      }
+    };
+    // the hero first, so its label always wins
+    const hx = this.state.x * scale, hy = this.state.y * scale, r = Math.round(4 * dpr);
     ctx.fillStyle = '#14101c';
     ctx.fillRect(hx - r - 1, hy - r - 1, r * 2 + 3, r * 2 + 3);
     ctx.fillStyle = '#ff4a3c';
     ctx.fillRect(hx - r, hy - r, r * 2 + 1, r * 2 + 1);
+    label(t().youAreHere, hx, hy + r + 3 * dpr, hy - r - 2 * dpr, 11, '#ff8a7c', true);
+    const order = [...this.world.pois].filter((p) => big(p.kind)).sort((a, b) => (a.kind === 'capital' ? -1 : 0) - (b.kind === 'capital' ? -1 : 0));
+    for (const p of order) {
+      const half = (poiIcon(p.kind).height * iconScale) / 2;
+      const capital = p.kind === 'capital';
+      label(poiTitle(p), p.x * scale, p.y * scale + half + 2 * dpr, p.y * scale - half - 2 * dpr, capital ? 14 : 11, capital ? '#ffd65a' : '#ffffff', capital);
+    }
   }
 }

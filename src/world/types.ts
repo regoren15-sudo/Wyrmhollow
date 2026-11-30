@@ -65,7 +65,49 @@ export interface World {
   level: Uint8Array;
   /** 1 = stairs: lets you climb one step between this tile and a neighbour. */
   ramp: Uint8Array;
+  /** Man-made ground: roads, bridges, fields, plazas, docks (see Paving). */
+  paving: Uint8Array;
+  /** 1 = blocked by a building footprint. */
+  solid: Uint8Array;
+  pois: Poi[];
+  structures: Structure[];
   start: { x: number; y: number };
+}
+
+export const enum Paving {
+  None = 0,
+  Road = 1,
+  Bridge = 2,
+  Field = 3,
+  Plaza = 4,
+  Dock = 5,
+}
+
+export type PoiKind = 'capital' | 'village' | 'port' | 'castle' | 'tower' | 'darktower' | 'ruins' | 'cave' | 'camp' | 'lighthouse';
+
+export interface Poi {
+  id: number;
+  kind: PoiKind;
+  /** Proper name (same in every language). */
+  name: string;
+  x: number;
+  y: number;
+  /** Tiles from the centre that still count as "being there". */
+  radius: number;
+}
+
+export type StructureKind =
+  | 'house' | 'inn' | 'castle' | 'tower' | 'darktower' | 'ruins' | 'cave' | 'well' | 'windmill'
+  | 'lighthouse' | 'tent' | 'campfire' | 'stall' | 'sign' | 'fence' | 'boat';
+
+export interface Structure {
+  kind: StructureKind;
+  /** Top-left tile of the footprint. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  variant: number;
 }
 
 export function idx(w: World, x: number, y: number): number {
@@ -84,11 +126,17 @@ export function decoAt(w: World, x: number, y: number): number {
   return inBounds(w, x, y) ? w.deco[y * w.size + x] : Deco.None;
 }
 
+export function pavingAt(w: World, x: number, y: number): number {
+  return inBounds(w, x, y) ? w.paving[y * w.size + x] : Paving.None;
+}
+
 export function isWalkable(w: World, x: number, y: number): boolean {
   if (!inBounds(w, x, y)) return false;
   const i = y * w.size + x;
+  if (w.solid[i]) return false;
   const b = w.biome[i];
-  if (isWaterBiome(b) || b === Biome.Mountain) return false;
+  if (isWaterBiome(b)) return w.paving[i] === Paving.Bridge || w.paving[i] === Paving.Dock;
+  if (b === Biome.Mountain) return false;
   return !isBlockingDeco(w.deco[i]);
 }
 

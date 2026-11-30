@@ -46,6 +46,9 @@ Název: **Wyrmhollow** (česky Dračí sluj).
 ## Etapy
 1. ✅ Generátor kontinentu + chůze hrdiny (klávesnice, dotyk) + kamera
 2. Vesnice, postavy, dialogy, obchod
+   - ✅ Zajímavá místa (vesnice, hlavní město, přístavy, hrady, věže, ruiny, jeskyně, tábory, majáky) se jmény
+   - ✅ Cesty mezi sídly s mosty a schody, mapa světa s ikonami a legendou
+   - ⏳ Postavy ve vesnicích, dialogy, obchod
 3. Tahový boj, monstra, úrovně
 4. Předměty, batoh, výbava, smrt a ukládání
 5. Generované úkoly

@@ -1,6 +1,7 @@
 import { Noise2D } from '../world/noise';
 import { hash2 } from '../world/rng';
-import { Biome, Deco, World, biomeAt, decoAt, isWaterBiome, levelAt, rampAt } from '../world/types';
+import { Biome, Deco, Paving, Structure, World, biomeAt, decoAt, isWaterBiome, levelAt, pavingAt, rampAt } from '../world/types';
+import { BuildingSprites } from './buildings';
 import { OUTLINE, Pix, RGB } from './pixel';
 import { NatureSprites } from './nature';
 import { PAL } from './palette';
@@ -244,13 +245,138 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
     }
 }
 
+// ------------------------------------------------------------------ man-made ground
+
+const structIndex = new WeakMap<World, Map<string, Structure[]>>();
+/** Structures whose sprite may reach into chunk (cx, cy). */
+function structuresNear(w: World, cx: number, cy: number): Structure[] {
+  let idx = structIndex.get(w);
+  if (!idx) {
+    idx = new Map();
+    for (const st of w.structures) {
+      const x0 = Math.floor((st.x - 3) / CHUNK), x1 = Math.floor((st.x + st.w + 3) / CHUNK);
+      const y0 = Math.floor((st.y - 5) / CHUNK), y1 = Math.floor((st.y + st.h + 1) / CHUNK);
+      for (let y = y0; y <= y1; y++)
+        for (let x = x0; x <= x1; x++) {
+          const k = `${x},${y}`;
+          if (!idx.has(k)) idx.set(k, []);
+          idx.get(k)!.push(st);
+        }
+    }
+    structIndex.set(w, idx);
+  }
+  return idx.get(`${cx},${cy}`) ?? [];
+}
+
+const COBBLE: RGB[] = [[176, 168, 156], [160, 152, 142], [190, 182, 168], [168, 156, 140]];
+const MORTAR: RGB = [116, 108, 100];
+const PLANK: RGB = [152, 102, 58], PLANK_D: RGB = [100, 62, 38], PLANK_L: RGB = [206, 152, 92], POST: RGB = [110, 70, 40];
+
+function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number, y: number) => boolean): void {
+  const seed = w.seed;
+  const tx0 = cx * CHUNK, ty0 = cy * CHUNK;
+  const roadLike = (tx: number, ty: number) => {
+    const v = pavingAt(w, tx, ty);
+    return v === Paving.Road || v === Paving.Plaza || v === Paving.Bridge || v === Paving.Dock;
+  };
+  for (let ty = ty0; ty < ty0 + CHUNK; ty++)
+    for (let tx = tx0; tx < tx0 + CHUNK; tx++) {
+      const pv = pavingAt(w, tx, ty);
+      if (!pv) continue;
+      const X = (tx - tx0) * TILE, Y = (ty - ty0) * TILE;
+      const R = roadLike(tx + 1, ty), L = roadLike(tx - 1, ty), D = roadLike(tx, ty + 1), U = roadLike(tx, ty - 1);
+
+      if (pv === Paving.Field) {
+        const wheat = hash2(tx >> 2, ty >> 2, seed, 600) < 0.5;
+        const crop: RGB = wheat ? [226, 190, 90] : [96, 170, 70], cropD: RGB = wheat ? [180, 140, 60] : [60, 126, 56];
+        for (let yy = 0; yy < 16; yy++)
+          for (let xx = 0; xx < 16; xx++) {
+            const gy = ty * TILE + yy;
+            let c: RGB = [124, 86, 54];
+            if (gy % 4 === 0) c = [96, 64, 42];
+            else if (gy % 4 === 2) c = (xx + (gy >> 2)) % 3 === 0 ? cropD : crop;
+            else if (gy % 4 === 1 && (xx + (gy >> 2)) % 3 === 1) c = crop;
+            if ((xx === 0 && pavingAt(w, tx - 1, ty) !== Paving.Field) || (xx === 15 && pavingAt(w, tx + 1, ty) !== Paving.Field) ||
+                (yy === 15 && pavingAt(w, tx, ty + 1) !== Paving.Field)) c = [86, 60, 40];
+            p.set(X + xx, Y + yy, c);
+          }
+        continue;
+      }
+
+      if (pv === Paving.Plaza) {
+        for (let yy = 0; yy < 16; yy++)
+          for (let xx = 0; xx < 16; xx++) {
+            const gx = tx * TILE + xx, gy = ty * TILE + yy;
+            // round off outside corners
+            const cxn = xx < 3 ? -1 : xx > 12 ? 1 : 0, cyn = yy < 3 ? -1 : yy > 12 ? 1 : 0;
+            if (cxn && cyn && !roadLike(tx + cxn, ty) && !roadLike(tx, ty + cyn)) {
+              const ex = cxn < 0 ? 3 - xx : xx - 12, ey = cyn < 0 ? 3 - yy : yy - 12;
+              if (ex + ey > 3) continue;
+            }
+            const row = gy >> 2, off = (row & 1) * 3;
+            const col = Math.floor((gx + off) / 6);
+            let c = COBBLE[Math.floor(hash2(col, row, seed, 601) * COBBLE.length)];
+            if ((gy & 3) === 3 || (gx + off) % 6 === 5) c = MORTAR;
+            else if ((gy & 3) === 0 && (gx + off) % 6 === 0) c = [210, 204, 192];
+            p.set(X + xx, Y + yy, c);
+          }
+        continue;
+      }
+
+      if (pv === Paving.Bridge || pv === Paving.Dock) {
+        const horiz = (L || R) && !(U || D) ? true : (U || D) && !(L || R) ? false : !wetAt(X - 1, Y + 8) || !wetAt(X + 16, Y + 8);
+        for (let a = 0; a < 16; a++)
+          for (let b = 2; b <= 13; b++) {
+            // a runs along the bridge, b across it
+            const x = horiz ? X + a : X + b, y = horiz ? Y + b : Y + a;
+            const g = horiz ? tx * TILE + a : ty * TILE + a;
+            let c: RGB = PLANK;
+            if (b === 2 || b === 13) c = OUTLINE;
+            else if (b === 3 || b === 12) c = pv === Paving.Bridge ? PLANK_L : PLANK;
+            else if (g % 4 === 0) c = PLANK_D;
+            p.set(x, y, c);
+          }
+        if (pv === Paving.Bridge)
+          for (let a = 1; a < 16; a += 7)
+            for (const b of [1, 2, 13, 14]) {
+              const x = horiz ? X + a : X + b, y = horiz ? Y + b : Y + a;
+              p.set(x, y, POST);
+            }
+        continue;
+      }
+
+      // dirt road: a disc in the tile centre plus strips towards connected neighbours
+      for (let yy = 0; yy < 16; yy++)
+        for (let xx = 0; xx < 16; xx++) {
+          if (wetAt(X + xx, Y + yy)) continue;
+          const gx = tx * TILE + xx, gy = ty * TILE + yy;
+          const lx = xx + 0.5 - 8, ly = yy + 0.5 - 8;
+          let d = Math.hypot(lx, ly);
+          if (R && lx > 0) d = Math.min(d, Math.abs(ly));
+          if (L && lx < 0) d = Math.min(d, Math.abs(ly));
+          if (D && ly > 0) d = Math.min(d, Math.abs(lx));
+          if (U && ly < 0) d = Math.min(d, Math.abs(lx));
+          const edge = 5 + (hash2(gx >> 1, gy >> 1, seed, 610) - 0.5) * 1.6;
+          if (d > edge) continue;
+          let c: RGB = PAL.d1;
+          if (d > edge - 1.1) c = PAL.d0;
+          else {
+            const h = hash2(gx, gy, seed, 611);
+            if (h < 0.05) c = PAL.d2;
+            else if (h < 0.08) c = PAL.d0;
+          }
+          p.set(X + xx, Y + yy, c);
+        }
+    }
+}
+
 export interface ChunkImages {
   ground: HTMLCanvasElement;
   over: HTMLCanvasElement;
 }
 
 /** Render one chunk into a ground layer (below actors) and an overlay layer (tree tops etc., above actors). */
-export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: number): ChunkImages {
+export function renderChunk(w: World, sprites: NatureSprites, buildings: BuildingSprites, cx: number, cy: number): ChunkImages {
   const seed = w.seed;
   const ox = cx * CHUNK_PX, oy = cy * CHUNK_PX;
   const p = new Pix(CHUNK_PX, CHUNK_PX);
@@ -304,6 +430,8 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
       if (near3 && (ox + x + oy + y) % 2) p.set(x, y, PAL.w2);
     }
 
+  drawPaving(p, w, cx, cy, wetAt);
+
   // ---- per-tile details
   for (let ty = ty0; ty < ty0 + CHUNK; ty++) {
     for (let tx = tx0; tx < tx0 + CHUNK; tx++) {
@@ -335,7 +463,7 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
       }
 
       // (mountain cliffs come later with the terrain-height work; peaks are sprites)
-      if (b === Biome.Mountain) continue;
+      if (b === Biome.Mountain || pavingAt(w, tx, ty)) continue;
 
       // grass tufts & flowers
       if (b === Biome.Grass || b === Biome.Forest || b === Biome.Hills) {
@@ -393,6 +521,17 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
         shadow: pk.shadow,
       });
     }
+  for (const st of structuresNear(w, cx, cy)) {
+    const img = buildings.get(st);
+    const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
+    objs.push({
+      img,
+      x: Math.round((st.x + st.w / 2) * TILE - img.width / 2) - ox,
+      y: (st.y + st.h) * TILE + dy - img.height - oy,
+      top: st.y * TILE - oy,
+      shadow: false,
+    });
+  }
   objs.sort((a, b) => a.y + a.img.height - (b.y + b.img.height) || a.x - b.x);
   for (const ob of objs)
     if (ob.shadow) g.drawImage(sprites.shadow, ob.x + (ob.img.width >> 1) - 7, ob.y + ob.img.height - 4);
@@ -427,7 +566,12 @@ export function renderOverview(w: World): HTMLCanvasElement {
       const f = 0.86 + w.level[i] * 0.07;
       // cliff edges show as a darker line
       const cliff = y > 0 && w.level[i - w.size] > w.level[i] && !w.ramp[i];
-      p.set(x, y, cliff ? [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6] : [c[0] * f, c[1] * f, c[2] * f]);
+      const pv = w.paving[i];
+      if (w.solid[i]) c = [92, 64, 52];
+      else if (pv === Paving.Road || pv === Paving.Bridge || pv === Paving.Dock) c = [176, 120, 64];
+      else if (pv === Paving.Plaza) c = [190, 182, 168];
+      else if (pv === Paving.Field) c = [214, 180, 90];
+      p.set(x, y, cliff && !pv ? [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6] : pv || w.solid[i] ? c : [c[0] * f, c[1] * f, c[2] * f]);
     }
   return p.toCanvas();
 }

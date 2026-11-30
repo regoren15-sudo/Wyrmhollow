@@ -1,5 +1,6 @@
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
+import { buildFeatures } from './poi';
 import { Biome, Deco, World, canStep, isWalkable, isWaterBiome } from './types';
 
 export const DEFAULT_WORLD_SIZE = 512;
@@ -218,14 +219,20 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
   }
 
   const ramp = new Uint8Array(n);
-  const world: World = { seed, size, biome, deco, elevation, level, ramp, start: { x: size >> 1, y: size >> 1 } };
+  const world: World = {
+    seed, size, biome, deco, elevation, level, ramp,
+    paving: new Uint8Array(n), solid: new Uint8Array(n), pois: [], structures: [],
+    start: { x: size >> 1, y: size >> 1 },
+  };
+  // villages, castles, ruins... and the roads between them (also sets the start)
+  buildFeatures(world, (a, b) => addRamp(world, a, b));
   // a sprinkling of stairs on south-facing cliffs, then make sure everything is reachable
   for (let y = 1; y < size; y++)
     for (let x = 0; x < size; x++) {
       const i = y * size + x;
       if (level[i - size] === level[i] + 1 && hash2(x, y, seed, 77) < 0.06 && isWalkable(world, x, y) && isWalkable(world, x, y - 1)) addRamp(world, i, i - size);
     }
-  world.start = findStart(world);
+  if (!world.pois.length) world.start = findStart(world);
   connectByStairs(world);
   return world;
 }

@@ -128,3 +128,9 @@ html, body {
 .dialog { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
 .bigmap { image-rendering: pixelated; border: 3px solid var(--ol); align-self: center; }
 .seed { color: var(--muted); font-size: 14px; }
+
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; max-width: 100%; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend canvas { image-rendering: pixelated; }
+.region.place { color: var(--gold); }
+.dialog { max-width: calc(100vw - 16px); }
