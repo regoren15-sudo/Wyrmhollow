@@ -205,17 +205,8 @@ function roofColor(s: Spec, x: number, y: number, y0: number, y1: number, plane:
 
 /** Side-gable or hip roof: a slope facing the viewer, ridge on top. */
 function drawRoof(p: Pix, x0: number, x1: number, y0: number, y1: number, s: Spec): void {
-  const inset = s.form === 'hip' ? Math.round((y1 - y0) * 0.55) : s.form === 'side' && s.roof !== 'flat' ? Math.round((y1 - y0) * 0.5) : 0;
-  if (s.form === 'side' && s.roof !== 'flat') {
-    // gable ends seen at both sides of the roof: lit wall on the left, shaded on the right
-    for (let y = y0; y <= y1; y++) {
-      const cut = Math.round(inset * (1 - (y - y0) / Math.max(1, y1 - y0)));
-      for (let k = 0; k < cut; k++) {
-        p.set(x0 + 1 + k, y, s.wallTint);
-        p.set(x1 - 1 - k, y, dk(s.wallTint, 0.68));
-      }
-    }
-  }
+  // side gables are not visible from the front: that roof is one plain plane; a hip roof slopes in at the ends
+  const inset = s.form === 'hip' ? Math.round((y1 - y0) * 0.55) : 0;
   for (let y = y0; y <= y1; y++) {
     const t = (y - y0) / Math.max(1, y1 - y0);
     const a = x0 + Math.round(inset * (1 - t)), b = x1 - Math.round(inset * (1 - t));
@@ -242,17 +233,28 @@ function drawRoof(p: Pix, x0: number, x1: number, y0: number, y1: number, s: Spe
 function drawCrossGable(p: Pix, cx: number, gw: number, yEave: number, yTop: number, s: Spec, r: Rnd): void {
   const gh = Math.round(gw / 2);
   const apex = yEave - gh;
-  // its own roof running back to the main ridge: light left plane, dark right plane
-  const hw0 = Math.round(gw / 2);
-  for (let y = yTop + 2; y <= apex; y++)
-    for (let x = cx - hw0; x <= cx + hw0; x++) {
+  // its own roof running back to the main ridge: between two valleys that meet at the ridge
+  const hw0 = Math.round(gw / 2) + 1;
+  for (let y = yTop + 1; y <= apex + 1; y++) {
+    const hw = Math.round(hw0 * (y - yTop) / Math.max(1, yEave - yTop));
+    for (let x = cx - hw; x <= cx + hw; x++) {
       const plane = x < cx ? -1 : x > cx ? 1 : 0;
       let c = roofColor(s, x, y, yTop, yEave, plane);
       if (x === cx) c = lt(s.roofTint, 40);
-      if (x === cx - hw0) c = lt(s.roofTint, 30);
-      if (x === cx + hw0) c = dk(s.roofTint, 0.55);
+      if (x === cx - hw || x === cx + hw) c = dk(s.roofTint, 0.6); // valleys
       p.set(x, y, c);
     }
+  }
+  // below the apex the gable's own roof edges run down to the eave
+  for (let y = apex + 2; y <= yEave; y++) {
+    const hw = Math.round(hw0 * (y - yTop) / Math.max(1, yEave - yTop));
+    const g = y - apex;
+    for (let x = cx - hw; x <= cx + hw; x++) {
+      if (Math.abs(x - cx) <= g) continue;
+      p.set(x, y, roofColor(s, x, y, yTop, yEave, x < cx ? -1 : 1));
+      if (x === cx - hw || x === cx + hw) p.set(x, y, dk(s.roofTint, 0.6));
+    }
+  }
   // gable wall (triangle) with a little window
   for (let y = apex; y <= yEave; y++) {
     const hw = (y - apex);
@@ -559,11 +561,21 @@ function shop(r: Rnd, theme: Theme): Pix {
   const s = randomSpec(r, theme, 4, 3);
   Object.assign(s, { storeys: 1, porch: false, sign: 'bag', form: s.roof === 'flat' ? 'side' : 'cross' });
   const p = house(r, s);
-  // striped awning across the front
+  // a striped canvas awning sticking out over the shop front, with a scalloped edge and a shadow below
   const stripe = pick(r, [[204, 56, 52], [66, 112, 210], [82, 132, 86], [220, 150, 40]] as RGB[]);
-  const y = p.h - 19;
-  for (let x = 3; x < p.w - 3; x++) for (let k = 0; k < 4; k++) p.set(x, y + k, Math.floor(x / 4) % 2 ? stripe : [244, 240, 230]);
-  for (let x = 3; x < p.w - 3; x += 4) p.set(x + 1, y + 4, Math.floor(x / 4) % 2 ? stripe : [244, 240, 230]);
+  const y = p.h - 27, H2 = 6;
+  for (let x = 2; x < p.w - 2; x++) {
+    const on = Math.floor((x - 2) / 4) % 2 === 0;
+    const base: RGB = on ? stripe : [240, 234, 220];
+    for (let k = 0; k < H2; k++) p.set(x, y + k, k === 0 ? lt(base, 24) : k < 3 ? base : dk(base, 0.86));
+    // scallops: every stripe ends in a little rounded tongue
+    const sx = (x - 2) % 4;
+    if (sx === 1 || sx === 2) p.set(x, y + H2, dk(base, 0.86));
+    // shadow on the wall under the awning
+    for (let k = 1; k <= 3; k++) { const yy = y + H2 + k; const i = (yy * p.w + x) * 4; if (p.data[i + 3] && !(sx === 1 || sx === 2) || k > 1) p.set(x, yy, dk(pixel(p, x, yy), k === 1 ? 0.6 : 0.8)); }
+  }
+  // supporting rods at both ends
+  for (const x of [2, p.w - 3]) p.rect(x, y + 1, x, y + H2 + 3, [70, 60, 60]);
   // crates of goods under the awning
   for (const cx of [5, p.w - 12]) { p.rect(cx, p.h - 7, cx + 6, p.h - 2, [176, 128, 78]); p.rect(cx, p.h - 7, cx + 6, p.h - 7, [210, 168, 110]); p.set(cx + 2, p.h - 8, [230, 70, 60]); p.set(cx + 4, p.h - 8, [250, 200, 60]); }
   return p;
