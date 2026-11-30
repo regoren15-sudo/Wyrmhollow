@@ -600,8 +600,10 @@ export class NatureSprites {
       case Deco.Log: return flat(this.misc.log, -2, true);
       case Deco.Bones: return flat(this.misc.bones, -3);
       case Deco.Crag: {
-        const pi = MOUNTAIN_PALS.indexOf(mountainPal(tx, ty, seed));
-        const list = this.crags[pi][elevation > 0.88 ? 1 : 0];
+        const pi = biome === Biome.Mountain ? MOUNTAIN_PALS.indexOf(mountainPal(tx, ty, seed)) : biome === Biome.Desert || biome === Biome.Sand ? 1 : 0;
+        const all = this.crags[pi][elevation > 0.88 || biome === Biome.Snow ? 1 : 0];
+        // outcrops on open ground stay smaller than mountain spires
+        const list = biome === Biome.Mountain ? all : all.filter((_, i) => i % 5 < 3);
         return { img: list[Math.floor(hash2(tx, ty, seed, 201) * list.length)], shadow: true, dy: 1, tall: true };
       }
       case Deco.Peak: {

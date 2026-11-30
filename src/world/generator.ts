@@ -28,6 +28,7 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
   const elevation = new Float32Array(n);
   const temperature = new Float32Array(n);
   const moisture = new Float32Array(n);
+  const rockyAt = new Float32Array(n);
 
   const shape = new Noise2D(seed);
   const warp = new Noise2D(seed + 1);
@@ -51,28 +52,38 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
       // mountain ranges: ridged noise gated by a low-frequency mask
       const mask = smoothstep(-0.12, 0.22, range.fbm(nx * 1.3 + 10, ny * 1.3 - 4, 3));
       if (e > SEA) e += mask * Math.pow(ridge.ridged(nx * 3 + 20, ny * 3 + 20, 4), 2.2) * 0.7 * smoothstep(SEA, 0.45, e);
+      // valleys and passes: narrow winding cuts that only bite into high ground
+      const vx = nx * 2.1 + 0.35 * warp.fbm(nx * 3 + 40, ny * 3, 2), vy = ny * 2.1 + 0.35 * warp.fbm(nx * 3, ny * 3 - 40, 2);
+      const valley = Math.pow(1 - Math.min(1, Math.abs(range.fbm(vx + 50, vy - 30, 3)) * 5), 3);
+      e -= valley * 0.2 * smoothstep(0.58, 0.8, e);
       // always keep open sea along the map border
       e *= smoothstep(0, 14, Math.min(x, y, size - 1 - x, size - 1 - y));
       const i = y * size + x;
       elevation[i] = e;
 
-      // north is cold, south is hot; high ground is colder
-      temperature[i] = (y / size) * 0.95 + 0.03 + temp.fbm(nx * 2, ny * 2, 3) * 0.22 - Math.max(0, e - 0.5) * 0.7;
+      // climate: a gentle north-south trend, big irregular warm and cold patches, and much colder heights
+      const tx = nx + 0.3 * warp.fbm(nx * 2 + 9, ny * 2 + 9, 2), ty = ny + 0.3 * warp.fbm(nx * 2 - 9, ny * 2 + 4, 2);
+      temperature[i] = 0.3 + (y / size) * 0.38 + temp.fbm(tx * 2.2, ty * 2.2, 4) * 0.5 - Math.max(0, e - 0.52) * 1.5;
       moisture[i] = 0.5 + wet.fbm(nx * 2.6 + 40, ny * 2.6, 4) * 0.8;
+      rockyAt[i] = ridge.fbm(nx * 4 - 13, ny * 4 + 7, 3) * 1.6;
     }
   }
 
   // ---- biomes
   for (let i = 0; i < n; i++) {
-    const e = elevation[i], t = temperature[i], m = moisture[i];
+    const e = elevation[i], m = moisture[i];
+    // below the mountains, climate comes from the big warm/cold patches, not from height
+    // (otherwise every range gets a ring of snow and a ring of highland around it)
+    const t = temperature[i] + Math.max(0, Math.min(e, MOUNTAIN) - 0.52) * 1.35;
     let b: Biome;
     if (e < DEEP) b = Biome.Deep;
     else if (e < SEA) b = Biome.Water;
     else if (e < BEACH) b = t < 0.2 ? Biome.Snow : Biome.Sand;
     else if (e > MOUNTAIN) b = Biome.Mountain;
-    else if (e > HILLS) b = t < 0.3 ? Biome.Snow : Biome.Hills;
-    else if (t < 0.2) b = Biome.Snow;
-    else if (t > 0.74 && m < 0.45) b = Biome.Desert;
+    // highland only where the ground is rocky: patches instead of a ring around the mountains
+    else if (e > HILLS + rockyAt[i] * 0.07 && rockyAt[i] > -0.25) b = t < 0.27 ? Biome.Snow : Biome.Hills;
+    else if (t < 0.25) b = Biome.Snow;
+    else if (t > 0.66 && m < 0.48) b = Biome.Desert;
     else if (m > 0.72 && e < 0.5) b = Biome.Swamp;
     else if (m > 0.52) b = Biome.Forest;
     else b = Biome.Grass;
@@ -151,8 +162,13 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
         if (r2 < 0.16) return Deco.Birch;
         return Deco.Tree;
       };
+      // big patches of thick growth next to nearly empty ground
+      const wild = clump.noise(x * 0.017 + 400, y * 0.017 - 90) + clump.noise(x * 0.05, y * 0.05 + 300) * 0.35;
+      const dens = wild > 0.3 ? 1.9 : wild > 0.05 ? 1.1 : wild < -0.3 ? 0.12 : 0.55;
+      // rocks gather in rock fields with outcrops of every size; elsewhere they are rare
       const rocks = (k: number): Deco => {
-        const f = rocky > 0.42 ? 1 : 0.12;
+        const f = rocky > 0.55 ? 1.4 : rocky > 0.35 ? 0.45 : 0.03;
+        if (rocky > 0.62 && r < 0.035 * k) return Deco.Crag;
         if (r < 0.03 * f * k) return Deco.Boulder;
         if (r < 0.09 * f * k) return Deco.Rock;
         if (r < 0.22 * f * k) return Deco.SmallRock;
@@ -163,10 +179,10 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
       const u = hash2(x, y, seed, 3); // second roll for undergrowth
       switch (biome[i]) {
         case Biome.Forest: {
-          const dense = wet.noise(x * 0.09, y * 0.09) > -0.3;
-          if (r < (dense ? 0.7 : 0.2) + grove * 0.08) dc = t < 0.42 ? (r2 < 0.15 ? Deco.Birch : Deco.Pine) : broadleaf();
-          else if (u < 0.22) dc = Deco.Bush;
-          else if (u < 0.36) dc = Deco.Fern;
+          const dense = wet.noise(x * 0.09, y * 0.09) > -0.3 && wild > -0.35;
+          if (r < Math.min(0.85, ((dense ? 0.7 : 0.16) + grove * 0.08) * (wild > 0.3 ? 1.15 : 1))) dc = t < 0.42 ? (r2 < 0.15 ? Deco.Birch : Deco.Pine) : broadleaf();
+          else if (u < 0.22 * dens) dc = Deco.Bush;
+          else if (u < 0.36 * dens) dc = Deco.Fern;
           else if (u < 0.44 && grassy > 0) dc = Deco.TallGrass;
           else if (u < 0.48) dc = Deco.Mushrooms;
           else if (u < 0.5) dc = Deco.Stump;
@@ -175,14 +191,14 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
           break;
         }
         case Biome.Grass:
-          if (r < (grove > 0.35 ? 0.34 : grove > 0.15 ? 0.07 : 0.01)) dc = r2 < 0.06 ? Deco.BigOak : broadleaf();
-          else if (u < (grove > 0.05 ? 0.09 : 0.015)) dc = Deco.Bush;
-          else if (u < (grassy > 0.25 ? 0.5 : 0.05)) dc = Deco.TallGrass;
-          else if (u > 0.996) dc = Deco.Stump;
+          if (r < (grove > 0.35 ? 0.34 : grove > 0.15 ? 0.07 : 0.006) * dens) dc = r2 < 0.06 ? Deco.BigOak : broadleaf();
+          else if (u < (grove > 0.05 ? 0.09 : 0.006) * dens) dc = Deco.Bush;
+          else if (u < (grassy > 0.25 ? 0.5 : 0.03) * Math.min(1.3, dens)) dc = Deco.TallGrass;
+          else if (u > 0.997) dc = Deco.Stump;
           else dc = rocks(1);
           break;
         case Biome.Snow:
-          if (r < (grove > 0.2 ? 0.38 : 0.04)) dc = Deco.SnowPine;
+          if (r < (grove > 0.2 ? 0.38 : 0.02) * dens) dc = Deco.SnowPine;
           else dc = rocks(1.2);
           break;
         case Biome.Desert:
@@ -199,16 +215,17 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
           else if (u < 0.605) dc = Deco.Log;
           break;
         case Biome.Hills:
-          if (r < (grove > 0.3 ? 0.22 : 0.02)) dc = t < 0.45 ? Deco.Pine : broadleaf();
-          else if (u < (grassy > 0.1 ? 0.4 : 0.06)) dc = Deco.TallGrass;
-          else if (u < 0.48) dc = Deco.Bush;
-          else dc = rocks(1.8);
+          if (r < (grove > 0.3 ? 0.22 : 0.008) * dens) dc = t < 0.45 ? Deco.Pine : broadleaf();
+          else if (u < (grassy > 0.15 ? 0.42 : 0.02) * Math.min(1.3, dens)) dc = Deco.TallGrass;
+          else if (u > 1 - (grove > 0.1 ? 0.12 : 0.008) * dens) dc = Deco.Bush;
+          else dc = rocks(1.6);
           break;
         case Biome.Mountain:
           // rugged high ground: crags in clusters, boulders and scree
-          if (r < (rocky > 0.2 ? 0.11 : 0.035)) dc = Deco.Crag;
-          else if (r < 0.15) dc = Deco.Boulder;
-          else if (r < 0.32) dc = Deco.SmallRock;
+          // crags stand in groups with open snow or scree between them
+          if (r < (rocky > 0.45 ? 0.16 : rocky > 0.25 ? 0.05 : 0.004)) dc = Deco.Crag;
+          else if (u < (rocky > 0.3 ? 0.1 : 0.008)) dc = Deco.Boulder;
+          else if (u > 1 - (rocky > 0.1 ? 0.2 : 0.03)) dc = Deco.SmallRock;
           break;
         case Biome.Sand:
           if (t > 0.5 && grove > 0.15 && r < 0.1) dc = Deco.Palm;

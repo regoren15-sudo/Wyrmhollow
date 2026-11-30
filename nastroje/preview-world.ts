@@ -15,7 +15,8 @@ const buf = Buffer.alloc(w.size * w.size * 3);
 for (let i = 0; i < w.size * w.size; i++) {
   counts[w.biome[i]]++;
   let c = COLORS[w.biome[i]];
-  if (w.deco[i] === 1 || w.deco[i] === 2) c = [c[0] * 0.75, c[1] * 0.75, c[2] * 0.75];
+  if ([1, 2, 3, 10, 11, 12].includes(w.deco[i])) c = [c[0] * 0.6, c[1] * 0.6, c[2] * 0.6];
+  if ([4, 15, 16, 23].includes(w.deco[i])) c = [120, 110, 120];
   if (w.deco[i] === 9) c = [70, 62, 72];
   const f = 0.7 + w.level[i] * 0.12;
   c = [c[0] * f, c[1] * f, c[2] * f].map((v) => Math.min(255, v)) as [number, number, number];

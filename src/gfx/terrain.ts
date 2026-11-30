@@ -101,11 +101,14 @@ function mountainGround(gx: number, gy: number, level: number, seed: number): RG
   return t > 0.75 ? m.light : t < -0.45 ? m.dark : m.mid;
 }
 
-function waterColor(b: number, gx: number, gy: number): RGB {
-  const n = Math.sin(gx * 0.09 + gy * 0.05) + Math.cos(gy * 0.11 - gx * 0.03);
-  const odd = (gx + gy) & 1;
-  if (b === Biome.Deep) return n < -0.6 || (n < -0.2 && odd) ? [24, 44, 100] : PAL.w0;
-  if (n < -1.1 || (n < -0.8 && odd)) return PAL.w0;
+function waterColor(b: number, gx: number, gy: number, seed = 0): RGB {
+  // irregular deeper patches and current streaks (no repeating pattern)
+  const nz = texNoise(seed);
+  const n = nz.noise(gx * 0.022 + 200, gy * 0.03 - 50) * 1.4 + nz.noise(gx * 0.07, gy * 0.05 + 77) * 0.5;
+  const t = n + bayer(gx, gy) * 0.35;
+  if (b === Biome.Deep) return t < -0.45 ? [24, 44, 100] : t > 0.75 ? [36, 66, 132] : PAL.w0;
+  if (t < -0.75) return PAL.w0;
+  if (t > 0.9) return [56, 108, 188];
   return PAL.w1;
 }
 
@@ -690,7 +693,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
       const b = fb(x, y);
       const i = (y * CHUNK_PX + x) * 4, d = p.data;
       if (isWet(b)) {
-        const c = waterColor(b, gx, gy);
+        const c = waterColor(b, gx, gy, seed);
         d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
       } else {
         // soft, dithered blend into a neighbouring biome a few pixels away
