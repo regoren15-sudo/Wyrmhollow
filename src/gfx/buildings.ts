@@ -436,72 +436,153 @@ function barn(r: Rnd, theme: Theme): Pix {
   return p;
 }
 
-/** Big walled castle seen from the front: corner towers, curtain walls, gatehouse and a keep. */
+/**
+ * Big walled castle in 3/4 view: round corner towers with cylindrical shading, curtain walls
+ * with a visible wall-walk, a courtyard with shadows, a keep with a hipped roof and a gatehouse.
+ */
 function bigCastle(r: Rnd): Pix {
-  const W = 192, H = 176;
+  const W = 192, H = 200;
   const p = new Pix(W, H);
-  const ST = { l: [196, 194, 206] as RGB, m: [160, 158, 176] as RGB, d: [118, 116, 138] as RGB, k: [88, 86, 106] as RGB };
-  const roofT = pick(r, [[66, 90, 190], [176, 56, 56], [80, 70, 110]] as RGB[]);
-  const stone = (x0: number, y0: number, x1: number, y1: number, shade = 0) => {
+  const roofT = pick(r, [[70, 92, 176], [168, 58, 56], [84, 74, 110], [64, 110, 96]] as RGB[]);
+  const STONE: RGB = pick(r, [[168, 164, 176], [176, 166, 150], [156, 160, 170]] as RGB[]);
+  const shadeC = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f * (f < 1 ? 1.04 : 1)];
+
+  /** Stone blocks with per-stone tone, mortar lines and a lit top edge. f = face brightness. */
+  const masonry = (x0: number, y0: number, x1: number, y1: number, f: number | ((x: number) => number)) => {
     for (let y = y0; y <= y1; y++)
       for (let x = x0; x <= x1; x++) {
-        const row = Math.floor((y - y0) / 5);
-        let c = shade < 0 ? ST.l : shade > 0 ? ST.d : ST.m;
-        if ((y - y0) % 5 === 4) c = ST.k;
-        else if ((x + (row % 2 ? 5 : 0)) % 10 === 0) c = ST.k;
-        else if ((y - y0) % 5 === 0 && shade <= 0) c = lt(c, 16);
-        p.set(x, y, c);
+        const k = typeof f === 'number' ? f : f(x);
+        const row = Math.floor((y - y0) / 5), off = row % 2 ? 4 : 0;
+        const col = Math.floor((x + off) / 8);
+        let t = k * (0.9 + (((col * 37 + row * 23) % 7) / 7) * 0.16);
+        if ((y - y0) % 5 === 4 || (x + off) % 8 === 0) t = k * 0.7;
+        else if ((y - y0) % 5 === 0) t = k * 1.08;
+        p.set(x, y, shadeC(STONE, t));
       }
   };
-  const crenel = (x0: number, x1: number, y: number) => { for (let x = x0; x <= x1; x += 5) { p.rect(x, y, Math.min(x + 2, x1), y + 3, ST.m); p.rect(x, y, Math.min(x + 2, x1), y, ST.l); } };
-  const walkway = (x0: number, x1: number, y0: number, y1: number) => { for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) p.set(x, y, (x + y) % 6 === 0 ? ST.d : [178, 172, 160]); };
-  const cone = (cx: number, top: number, bot: number, half: number) => {
-    for (let y = top; y <= bot; y++) {
-      const hw = ((y - top) / (bot - top)) * half;
+  const walk = (x0: number, x1: number, y0: number, y1: number) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) p.set(x, y, (x * 3 + y * 5) % 11 === 0 ? shadeC(STONE, 0.86) : shadeC([196, 186, 168], 1));
+  };
+  const crenels = (x0: number, x1: number, y: number, f: number) => {
+    for (let x = x0; x <= x1; x += 6) {
+      for (let yy = y; yy < y + 4; yy++) for (let xx = x; xx < Math.min(x + 4, x1 + 1); xx++) p.set(xx, yy, shadeC(STONE, yy === y ? f * 1.15 : xx === x + 3 ? f * 0.75 : f));
+    }
+  };
+  /** Round tower: cylinder shading, crenellated ring, conical roof with a flag. */
+  const roundTower = (cx: number, top: number, bottom: number, rad: number, roofK = 2.1) => {
+    for (let y = top; y <= bottom; y++)
+      for (let x = cx - rad; x <= cx + rad; x++) {
+        const t = (x - cx) / rad; // -1 .. 1
+        const light = 1.12 - (t + 0.35) * (t + 0.35) * 0.5 - Math.max(0, t) * 0.25;
+        const row = Math.floor((y - top) / 5), off = row % 2 ? 3 : 0;
+        let k = light;
+        if ((y - top) % 5 === 4 || ((x + off) % 7 === 0 && Math.abs(t) < 0.85)) k *= 0.72;
+        p.set(x, y, shadeC(STONE, k));
+      }
+    // crenellated ring on top
+    for (let x = cx - rad - 1; x <= cx + rad + 1; x++) for (let y = top - 3; y < top; y++) p.set(x, y, shadeC(STONE, 0.95 - ((x - cx) / rad) * 0.2));
+    for (let x = cx - rad - 1; x <= cx + rad + 1; x += 4) p.rect(x, top - 6, x + 1, top - 4, shadeC(STONE, 1 - ((x - cx) / rad) * 0.25));
+    // conical roof
+    const rh = Math.round(rad * roofK), rt = top - 3 - rh;
+    for (let y = rt; y < top - 2; y++) {
+      const hw = ((y - rt) / rh) * (rad + 3);
       for (let x = Math.floor(cx - hw); x <= Math.ceil(cx + hw); x++) {
-        const dx = x - cx;
-        let c = dx < -2 ? lt(roofT, 40) : dx < 3 ? roofT : dk(roofT, 0.66);
-        if ((y - top) % 4 === 3) c = dk(c, 0.82);
+        const t = (x - cx) / Math.max(1, hw);
+        let c = t < -0.35 ? lt(roofT, 40) : t < 0.25 ? roofT : dk(roofT, 0.68);
+        if ((y - rt) % 4 === 3) c = dk(c, 0.84);
         p.set(x, y, c);
       }
     }
-    p.rect(Math.round(cx), top - 6, Math.round(cx), top, [40, 36, 40]);
-    p.rect(Math.round(cx) + 1, top - 6, Math.round(cx) + 5, top - 4, [220, 50, 50]);
+    p.rect(cx, rt - 9, cx, rt, [50, 44, 50]);
+    p.rect(cx + 1, rt - 9, cx + 7, rt - 6, [214, 52, 52]); p.rect(cx + 1, rt - 6, cx + 5, rt - 6, [170, 34, 40]);
+    // arrow slits
+    for (const yy of [top + 10, top + 28]) if (yy + 6 < bottom) { p.rect(cx - 1, yy, cx, yy + 6, [30, 26, 34]); p.set(cx - 1, yy, [70, 64, 70]); }
   };
-  const tower = (cx: number, top: number, bottom: number, half: number) => {
-    stone(cx - half, top, cx - Math.round(half / 3), bottom, -1);
-    stone(cx - Math.round(half / 3), top, cx + Math.round(half / 3), bottom, 0);
-    stone(cx + Math.round(half / 3), top, cx + half, bottom, 1);
-    crenel(cx - half - 1, cx + half + 1, top - 4);
-    cone(cx, top - 26, top - 3, half + 3);
-    p.rect(cx - 1, top + 12, cx + 1, top + 18, [30, 26, 34]);
-    p.rect(cx - 1, top + 30, cx + 1, top + 36, [30, 26, 34]);
-  };
-  // courtyard floor (seen over the front wall)
-  for (let y = 40; y < 140; y++) for (let x = 16; x < W - 16; x++) p.set(x, y, (Math.floor(x / 6) + Math.floor(y / 4)) % 2 ? [150, 146, 136] : [138, 132, 124]);
-  // back wall + keep
-  stone(16, 30, W - 17, 58, 0); crenel(16, W - 17, 26); walkway(16, W - 17, 30, 34);
-  stone(66, 6, 126, 96, 0);
-  stone(66, 6, 80, 96, -1); stone(112, 6, 126, 96, 1);
-  crenel(64, 128, 2);
-  for (const wx of [76, 92, 108]) { p.rect(wx, 30, wx + 5, 40, [30, 26, 34]); p.rect(wx + 1, 31, wx + 4, 39, [250, 210, 90]); }
-  p.rect(88, 70, 104, 96, [40, 34, 40]);
-  for (const bx of [70, 116]) { p.rect(bx, 46, bx + 6, 66, [196, 40, 50]); p.rect(bx + 6, 46, bx + 6, 66, [140, 24, 36]); p.rect(bx + 2, 54, bx + 4, 56, [250, 210, 80]); }
-  // side walls running back
-  for (const [x0, x1] of [[16, 28], [W - 29, W - 17]]) { stone(x0, 30, x1, 150, x0 < 50 ? -1 : 1); walkway(x0 + 2, x1 - 2, 30, 150); }
-  // front wall with gatehouse
-  stone(16, 132, W - 17, H - 1, 0); crenel(16, W - 17, 128); walkway(16, W - 17, 132, 136);
-  const gx = Math.round(W / 2);
-  stone(gx - 26, 110, gx + 25, H - 1, 0); crenel(gx - 27, gx + 26, 106);
-  p.rect(gx - 12, H - 30, gx + 11, H - 1, [24, 20, 28]);
-  for (let y = H - 40; y < H - 29; y++) { const hw = Math.sqrt(Math.max(0, 144 - (y - (H - 29)) ** 2)); for (let x = Math.round(gx - hw); x <= Math.round(gx + hw - 1); x++) p.set(x, y, [24, 20, 28]); }
-  for (let x = gx - 11; x < gx + 11; x += 3) p.rect(x, H - 38, x, H - 1, [80, 72, 80]);
-  for (let y = H - 34; y < H; y += 4) p.rect(gx - 11, y, gx + 10, y, [80, 72, 80]);
-  p.rect(gx - 4, 116, gx + 3, 124, [196, 40, 50]); p.rect(gx - 2, 118, gx + 1, 121, [250, 210, 80]);
-  // four towers
-  tower(22, 40, 150, 14); tower(W - 23, 40, 150, 14);
-  tower(22, 120, H - 1, 16); tower(W - 23, 120, H - 1, 16);
+
+  // 1. courtyard
+  const CY0 = 52, CY1 = 150;
+  for (let y = CY0; y <= CY1; y++)
+    for (let x = 24; x < W - 24; x++) {
+      const row = y >> 2, off = (row & 1) * 3;
+      let c: RGB = ((x + off) % 6 === 5 || (y & 3) === 3) ? [122, 116, 108] : (((Math.floor((x + off) / 6) * 13 + row * 7) % 5) < 2 ? [158, 150, 138] : [146, 140, 130]);
+      p.set(x, y, c);
+    }
+  // 2. back wall: wall-walk on top, face below
+  walk(24, W - 25, 44, 50); crenels(24, W - 25, 40, 0.95);
+  masonry(24, 51, W - 25, 76, 0.86);
+  // 3. keep
+  const kx0 = 62, kx1 = 129;
+  masonry(kx0, 30, kx1, 120, (x) => (x < kx0 + 6 ? 1.05 : x > kx1 - 8 ? 0.72 : 0.92));
+  // hipped roof over the keep
+  for (let y = 4; y <= 32; y++) {
+    const inset = Math.round((32 - y) * 0.75);
+    for (let x = kx0 - 2 + inset; x <= kx1 + 2 - inset; x++) {
+      const leftSlope = x < kx0 - 2 + inset + (32 - y) * 0.9, rightSlope = x > kx1 + 2 - inset - (32 - y) * 0.9;
+      let c = leftSlope ? lt(roofT, 30) : rightSlope ? dk(roofT, 0.66) : roofT;
+      if ((y - 4) % 4 === 3) c = dk(c, 0.82);
+      p.set(x, y, c);
+    }
+  }
+  for (let x = kx0 + 18; x <= kx1 - 18; x++) p.set(x, 4, lt(roofT, 55));
+  // dormer + chimney
+  p.rect(92, 14, 100, 24, shadeC(STONE, 0.95)); p.rect(94, 17, 98, 23, [250, 214, 110]); p.rect(91, 12, 101, 14, dk(roofT, 0.8));
+  // windows of the keep (lit) + banners + door with steps
+  for (const wy of [44, 70]) for (const wx of [72, 88, 104, 118]) { p.rect(wx - 1, wy - 1, wx + 4, wy + 8, [56, 50, 58]); p.rect(wx, wy, wx + 3, wy + 7, [250, 206, 100]); p.rect(wx, wy, wx + 3, wy, [255, 240, 180]); p.rect(wx + 1, wy + 3, wx + 2, wy + 3, [200, 150, 70]); }
+  for (const bx of [66, 122]) { p.rect(bx, 52, bx + 4, 72, [190, 40, 50]); p.rect(bx + 4, 52, bx + 4, 72, [130, 24, 34]); p.rect(bx + 1, 58, bx + 3, 61, [250, 210, 80]); p.set(bx + 1, 73, [190, 40, 50]); p.set(bx + 3, 73, [190, 40, 50]); }
+  p.rect(88, 96, 103, 120, [40, 30, 34]); for (let y = 90; y < 96; y++) { const hw = Math.sqrt(Math.max(0, 64 - (y - 96) ** 2)); for (let x = Math.round(95.5 - hw); x <= Math.round(95.5 + hw); x++) p.set(x, y, [40, 30, 34]); }
+  p.rect(89, 98, 102, 120, [110, 72, 44]); for (let x = 91; x < 102; x += 3) p.rect(x, 98, x, 120, [80, 52, 32]);
+  for (let k = 0; k < 4; k++) p.rect(84 - k * 2, 121 + k * 2, 107 + k * 2, 122 + k * 2, shadeC(STONE, 1.05 - k * 0.06));
+  // courtyard shadow cast by the keep
+  for (let y = 121; y < 132; y++) for (let x = kx1 + 1; x < kx1 + 14 - (y - 121); x++) p.set(x, y, shadeC(pix(p, x, y), 0.72));
+  // 4. side walls running back (wall-walk seen from above + inner face)
+  for (const left of [true, false]) {
+    const x0 = left ? 14 : W - 37, x1 = left ? 36 : W - 15;
+    walk(x0, x1, 46, 162);
+    for (let y = 46; y <= 162; y += 6) { p.rect(left ? x0 : x1 - 2, y, left ? x0 + 2 : x1, y + 3, shadeC(STONE, 1.1)); }
+    // inner face towards the courtyard
+    const fx0 = left ? x1 + 1 : x0 - 6, fx1 = left ? x1 + 6 : x0 - 1;
+    masonry(fx0, 50, fx1, 160, left ? 0.68 : 1.02);
+    // shadow on the courtyard next to the left wall
+    if (left) for (let y = 77; y <= CY1; y++) for (let x = fx1 + 1; x < fx1 + 6; x++) if (x < kx0 || y > 121) p.set(x, y, shadeC(pix(p, x, y), 0.76));
+  }
+  // shadow under the back wall
+  for (let y = 77; y < 82; y++) for (let x = 43; x < W - 43; x++) if (x < kx0 || x > kx1) p.set(x, y, shadeC(pix(p, x, y), 0.8));
+  // a few things in the courtyard
+  for (const [bx, by] of [[46, 128], [52, 130], [150, 96], [144, 138]]) { p.rect(bx, by, bx + 4, by + 6, [160, 112, 66]); p.rect(bx, by + 2, bx + 4, by + 2, [90, 60, 40]); p.rect(bx, by, bx + 4, by, [200, 150, 96]); }
+  // back towers
+  roundTower(24, 34, 120, 15); roundTower(W - 25, 34, 120, 15);
+  // 5. front wall: walk on top, crenels at the front edge, tall face
+  walk(24, W - 25, 150, 158); crenels(24, W - 25, 156, 1.0);
+  masonry(24, 160, W - 25, H - 1, 0.95);
+  // base course and grass line
+  for (let x = 24; x < W - 24; x++) for (let y = H - 5; y < H; y++) p.set(x, y, shadeC(STONE, y === H - 5 ? 1.1 : 0.8));
+  // 6. gatehouse with two half-round towers
+  const gx = W / 2;
+  masonry(gx - 24, 136, gx + 23, H - 1, (x) => (x < gx - 18 ? 1.05 : x > gx + 16 ? 0.75 : 0.95));
+  crenels(gx - 25, gx + 24, 132, 1.05);
+  walk(gx - 24, gx + 23, 136, 140);
+  roundTower(gx - 30, 142, H - 1, 10); roundTower(gx + 29, 142, H - 1, 10);
+  // gate arch: deep shadow, raised portcullis, open wooden doors
+  const gy0 = H - 34;
+  for (let y = gy0 - 8; y < H; y++) for (let x = gx - 12; x < gx + 12; x++) {
+    const inArch = y >= gy0 || (x - gx + 0.5) ** 2 + (y - gy0) ** 2 * 1.6 <= 144;
+    if (inArch) p.set(x, y, y < gy0 + 6 ? [22, 18, 26] : [34, 30, 36]);
+  }
+  for (let x = gx - 11; x < gx + 11; x += 3) p.rect(x, gy0 - 6, x, gy0 + 4, [86, 78, 84]);
+  p.rect(gx - 11, gy0 + 4, gx + 10, gy0 + 4, [86, 78, 84]);
+  p.rect(gx - 14, gy0 + 6, gx - 11, H - 2, [120, 80, 48]); p.rect(gx + 10, gy0 + 6, gx + 13, H - 2, [96, 62, 38]);
+  // cobbles visible through the gate
+  for (let y = H - 10; y < H; y++) for (let x = gx - 9; x < gx + 9; x++) if ((x + y) % 4) p.set(x, y, [120, 114, 106]);
+  // coat of arms above the gate
+  p.rect(gx - 5, 146, gx + 4, 156, [190, 40, 50]); p.rect(gx - 4, 156, gx + 3, 158, [190, 40, 50]); p.rect(gx - 2, 149, gx + 1, 153, [250, 210, 80]);
+  // 7. front towers (drawn last, they are closest)
+  roundTower(22, 124, H - 1, 17, 1.45); roundTower(W - 23, 124, H - 1, 17, 1.45);
   return p.outlined();
+}
+
+function pix(p: Pix, x: number, y: number): RGB {
+  const i = (y * p.w + x) * 4;
+  return [p.data[i], p.data[i + 1], p.data[i + 2]];
 }
 
 // ------------------------------------------------------------------ small things
