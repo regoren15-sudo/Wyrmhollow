@@ -1,0 +1,54 @@
+# Návrh hry (pracovní verze)
+
+Název zatím nevybraný. Favorit: **Linden Vale / Lipové údolí**.
+
+## Rozhodnuto
+| Téma | Rozhodnutí |
+|---|---|
+| Platforma | Web – hraje se v prohlížeči na PC i telefonu (klávesnice i dotykové ovládání) |
+| Jazyky | Angličtina + čeština (přepínání v menu) |
+| Kdo to dělá | Kód, grafiku i hudbu připravuje Claude |
+| Rozsah | Velký projekt, stavěný po etapách |
+| Atmosféra | Dobrodružná |
+| Příběh | Něco mezi: volný průzkum, úkoly hlavně dobrovolné, lehká hlavní linka |
+| Smrt | Žádný roguelike. Hrdina přijde o část věcí/zlaťáků, probudí se v nejbližší vesnici a zaplatí léčiteli |
+| Svět | Procedurálně generovaný – krajina, vesnice, dungeony, úkoly, monstra |
+| Hrdina | Jeden hrdina na hráče |
+| Postup | Úrovně (+ výbava) |
+| Obtížnost | Střední |
+| Multiplayer | Kooperace (víc hráčů ve stejném světě) |
+| Grafika | Styl návrhu `navrhy/mapa_v2.png` – pohled shora, dlaždice 16×16, tmavé UI |
+
+## Doporučení (čeká na potvrzení)
+
+### Svět: konečný kontinent
+- Velký kontinent (např. 1024×1024 dlaždic) generovaný ze seedu, načítaný po kouscích (chunky 32×32).
+- Biomy z výšky, vlhkosti a teploty: louky, lesy, hory, bažiny, poušť, tundra, pobřeží; řeky tečou z hor do moře.
+- Startovní vesnice uprostřed klidné oblasti, obtížnost roste se vzdáleností (zóny podle úrovně).
+- Vesnice a města se skládají z ručně kreslených šablon, cesty je propojují.
+- Proč ne nekonečný svět: konečný má strukturu (hlavní město, regiony, okraje), úkoly můžou odkazovat na konkrétní místa, spoluhráči se neztratí daleko od sebe a ukládání je jednodušší. Později lze přidat ostrovy.
+
+### Smrt
+- Ztráta části zlaťáků a nevybavených věcí z batohu, ty zůstanou v „hrobu“ na místě smrti a dají se do určité doby vyzvednout.
+- Probuzení v nejbližší vesnici, léčitel si řekne o poplatek podle úrovně.
+
+### Boj: klasický tahový + časová osa + přesný úder
+- Boj na samostatné obrazovce, pořadí tahů podle rychlosti ukazuje časová osa.
+- Akce: Útok, Dovednost, Předmět, Obrana, Útěk.
+- Přesný úder: zmáčkneš ve správnou chvíli a dáš silnější ránu / snížíš zásah. Lze vypnout.
+- Kooperace: hráči poblíž se připojí do stejného boje, každý ovládá svého hrdinu.
+
+### Technologie
+- **TypeScript + Phaser 3** (2D herní engine pro web, funguje na mobilech), sestavení přes Vite.
+- **Node.js server s Colyseus** pro kooperaci; herní logika oddělená od vykreslování, aby šla spouštět na serveru.
+- Ukládání nejdřív v prohlížeči, s kooperací na serveru.
+
+## Etapy
+1. Generátor kontinentu + chůze hrdiny (klávesnice, dotyk) + kamera
+2. Vesnice, postavy, dialogy, obchod
+3. Tahový boj, monstra, úrovně
+4. Předměty, batoh, výbava, smrt a ukládání
+5. Generované úkoly
+6. Dungeony
+7. Kooperace
+8. Hudba, zvuky, ladění, překlady
