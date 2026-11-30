@@ -164,24 +164,8 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
         continue;
       }
 
-      if (b === Biome.Mountain) {
-        const dn = biomeAt(w, tx, ty + 1);
-        if (dn !== Biome.Mountain && !isWet(dn)) {
-          for (let yy = 9; yy < 16; yy++)
-            for (let xx = 0; xx < 16; xx++) {
-              const k = (xx + (yy / 3 | 0) + tx * 16) % 4;
-              p.set(X + xx, Y + yy, k === 0 ? PAL.r0 : k === 1 ? PAL.r2 : PAL.r1);
-            }
-          for (let xx = 0; xx < 16; xx++) { p.set(X + xx, Y + 9, PAL.r3); p.set(X + xx, Y + 15, OUTLINE); }
-        }
-        continue;
-      }
-      // cliff shadow onto the tile below a mountain
-      if (biomeAt(w, tx, ty - 1) === Biome.Mountain)
-        for (let xx = 0; xx < 16; xx++) {
-          p.set(X + xx, Y, shadeOf(p, X + xx, Y));
-          if (xx % 2) p.set(X + xx, Y + 1, shadeOf(p, X + xx, Y + 1));
-        }
+      // (mountain cliffs come later with the terrain-height work; peaks are sprites)
+      if (b === Biome.Mountain) continue;
 
       // grass tufts & flowers
       if (b === Biome.Grass || b === Biome.Forest || b === Biome.Hills) {
@@ -254,10 +238,6 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
   return { ground, over };
 }
 
-function shadeOf(p: Pix, x: number, y: number): RGB {
-  const i = (y * p.w + x) * 4;
-  return [p.data[i] * 0.72, p.data[i + 1] * 0.72, p.data[i + 2] * 0.78];
-}
 
 /** Small overview image of the whole world (1 px per tile) for the minimap. */
 export function renderOverview(w: World): HTMLCanvasElement {

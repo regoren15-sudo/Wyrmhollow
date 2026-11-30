@@ -5,6 +5,7 @@ import { CHUNK, CHUNK_PX, TILE, renderChunk } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { Biome, World, biomeAt, isWalkable } from '../world/types';
 import { input, Dir } from './input';
+import { Ambient } from './Ambient';
 
 export interface HeroState { x: number; y: number; biome: number }
 
@@ -26,6 +27,7 @@ export class WorldScene extends Phaser.Scene {
   private marker!: Phaser.GameObjects.Graphics;
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private onMove: (s: HeroState) => void = () => {};
+  private ambient!: Ambient;
 
   constructor() { super('world'); }
 
@@ -69,6 +71,7 @@ export class WorldScene extends Phaser.Scene {
     });
 
     this.updateChunks(true);
+    this.ambient = new Ambient(this, this.world, () => ({ x: this.hero.x, y: this.hero.y }));
     this.emitMove();
   }
 
@@ -106,9 +109,10 @@ export class WorldScene extends Phaser.Scene {
     return input.held;
   }
 
-  update(): void {
+  update(time: number, delta: number): void {
     if (!this.moving) this.tryStep();
     this.updateChunks(false);
+    this.ambient.update(time, delta);
   }
 
   private tryStep(): void {
@@ -137,6 +141,7 @@ export class WorldScene extends Phaser.Scene {
     this.hero.anims.play(`walk-${dir}`, true);
     const b = biomeAt(this.world, nx, ny);
     const slow = b === Biome.Swamp || b === Biome.Snow || b === Biome.Desert || b === Biome.Ford;
+    this.ambient.footstep(this.hero.x, this.hero.y);
     this.tweens.add({
       targets: this.hero,
       x: nx * TILE + 8,
