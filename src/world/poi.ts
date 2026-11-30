@@ -1014,29 +1014,50 @@ class Features {
         this.addPoi('ruins', x, y + 1, 6);
         continue;
       }
-      // bandit camps: a palisade with a gate, patched tents round a fire, stolen goods and a strongbox
+      // bandit camps: a round stockade of sharpened stakes, a gate with torches and banners, a lookout
+      // tower, tents with firelight, a big fire with a cooking pot, a table, seats, hides drying, loot
       if (count('camp') < 6 * s && (bb === Biome.Forest || bb === Biome.Hills || bb === Biome.Grass) && this.farFromPois(x, y, 32)
-          && this.flat(x, y, 4, [Biome.Forest, Biome.Grass, Biome.Hills])) {
-        this.clear(x, y, 6);
-        const X0 = x - 4, X1 = x + 4, Y0 = y - 3, Y1 = y + 3;
-        const seg = (kind: 'palisade' | 'palisadev', cells: Pt[]) => {
-          let run: Pt[] = [];
-          const flush = () => { if (run.length) this.put(kind, run[0].x, run[0].y, kind === 'palisade' ? run.length : 1, kind === 'palisade' ? 1 : run.length, true, 0); run = []; };
-          for (const c of cells) { if (!this.fits(c.x, c.y, 1, 1, L) || run.length >= 4) flush(); if (this.fits(c.x, c.y, 1, 1, L)) run.push(c); }
-          flush();
+          && this.flat(x, y, 5, [Biome.Forest, Biome.Grass, Biome.Hills])) {
+        this.clear(x, y, 7);
+        const RX = 5.3, RY = 4.3;
+        const inside = (tx: number, ty: number) => ((tx - x) / RX) ** 2 + ((ty - y) / RY) ** 2 <= 1;
+        const gateY = y + Math.floor(RY);
+        for (let ty = y - 5; ty <= y + 5; ty++)
+          for (let tx = x - 6; tx <= x + 6; tx++) {
+            if (!inside(tx, ty)) continue;
+            const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !inside(tx + dx, ty + dy));
+            if (!edge) { if (this.fits(tx, ty, 1, 1, L)) this.w.paving[this.i(tx, ty)] = Paving.Yard; continue; }
+            if (ty === gateY && Math.abs(tx - x) <= 1) continue; // the gateway
+            if (!this.fits(tx, ty, 1, 1, L)) continue;
+            // every piece shows its stakes; stacked pieces down the sides read as a curving wall
+            this.put('palisade', tx, ty, 1, 1, true, 0);
+          }
+        for (let tx = x - 1; tx <= x + 1; tx++) if (this.fits(tx, gateY, 1, 1, L)) this.w.paving[this.i(tx, gateY)] = Paving.Yard;
+        { const g = this.put('gatearch', x - 1, gateY, 3, 1, false, 0); g.theme = 'bandit'; }
+        const at = (k: StructureKind, ox: number, oy: number, w = 1, h = 1, theme?: string) => {
+          for (let yy = oy; yy < oy + h; yy++) for (let xx = ox; xx < ox + w; xx++) if (this.inb(xx, yy) && this.w.paving[this.i(xx, yy)] === Paving.Yard) this.w.paving[this.i(xx, yy)] = Paving.None;
+          if (!this.fits(ox, oy, w, h, L)) {
+            for (let yy = oy; yy < oy + h; yy++) for (let xx = ox; xx < ox + w; xx++) if (this.inb(xx, yy) && !this.w.solid[this.i(xx, yy)] && inside(xx, yy)) this.w.paving[this.i(xx, yy)] = Paving.Yard;
+            return false;
+          }
+          const st = this.put(k, ox, oy, w, h);
+          if (theme) st.theme = theme;
+          for (let yy = oy; yy < oy + h; yy++) for (let xx = ox; xx < ox + w; xx++) this.w.paving[this.i(xx, yy)] = Paving.Yard;
+          return true;
         };
-        const row = (yy: number, a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => ({ x: a + k, y: yy }));
-        const col = (xx: number, a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => ({ x: xx, y: a + k }));
-        seg('palisade', row(Y0, X0, X1));
-        seg('palisade', row(Y1, X0, x - 2)); seg('palisade', row(Y1, x + 2, X1));
-        seg('palisadev', col(X0, Y0 + 1, Y1 - 1)); seg('palisadev', col(X1, Y0 + 1, Y1 - 1));
-        const inside = (k: StructureKind, ox: number, oy: number, theme?: string) => { if (this.fits(ox, oy, 1, 1, L)) { const st = this.put(k, ox, oy, 1, 1); if (theme) st.theme = theme; } };
-        inside('campfire', x, y);
-        inside('tent', x - 2, y - 2, 'bandit'); inside('tent', x + 2, y - 2, 'bandit'); inside('tent', x - 2, y + 1, 'bandit');
-        inside('chest', x + 2, y + 1); inside('crate', x + 3, y + 1); inside('barrel', x + 3, y);
-        inside('weaponrack', x, y - 2); inside('woodpile', x - 3, y);
-        if (this.fits(x - 2, Y1 + 1, 1, 1, L)) this.w.deco[this.i(x - 2, Y1 + 1)] = Deco.Bones;
-        this.addPoi('camp', x, y + 1, 6);
+        at('torch', x - 2, gateY + 1); at('torch', x + 2, gateY + 1);
+        at('banner', x - 3, gateY + 1, 1, 1, 'bandit');
+        at('bonfire', x, y);
+        for (const [dx, dy] of [[2, -2], [1, -3], [-4, -1], [2, -3], [-3, -3]]) if (at('lookout', x + dx, y + dy, 2, 1)) break;
+        at('tent', x - 3, y - 2, 1, 1, 'bandit'); at('tent', x - 3, y + 1, 1, 1, 'bandit'); at('tent', x + 3, y + 1, 1, 1, 'bandit');
+        at('hiderack', x - 1, y - 3, 2, 1);
+        at('table', x - 1, y + 2); at('logseat', x + 1, y + 1); at('logseat', x - 2, y);
+        at('weaponrack', x + 3, y - 1); at('chest', x + 2, y + 2); at('crate', x + 4, y); at('barrel', x - 4, y - 1);
+        at('banner', x, y - 4, 1, 1, 'bandit');
+        // a warning outside: bones on the path, a skull on a stake
+        if (this.fits(x + 2, gateY + 3, 1, 1, L)) this.w.deco[this.i(x + 2, gateY + 3)] = Deco.Bones;
+        if (this.fits(x - 3, gateY + 3, 1, 1, L)) this.w.deco[this.i(x - 3, gateY + 3)] = Deco.Bones;
+        this.addPoi('camp', x, gateY + 1, 7);
         continue;
       }
       // ancient temples: an altar with runes inside a ring of columns, a weathered statue behind

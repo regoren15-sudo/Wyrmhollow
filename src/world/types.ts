@@ -158,7 +158,9 @@ export type StructureKind =
   // homesteads
   | 'shed' | 'laundry' | 'chopblock' | 'wheelbarrow' | 'beehive' | 'coop' | 'tools'
   // places to explore
-  | 'pillar' | 'chest' | 'palisade' | 'palisadev' | 'altar' | 'tombstone' | 'board';
+  | 'pillar' | 'chest' | 'palisade' | 'palisadev' | 'altar' | 'tombstone' | 'board'
+  // bandit camps
+  | 'gatearch' | 'torch' | 'lookout' | 'bonfire' | 'logseat' | 'table' | 'hiderack';
 
 export interface Structure {
   kind: StructureKind;

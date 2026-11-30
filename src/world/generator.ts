@@ -210,7 +210,7 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
           else if (u < (rk === 'pinewood' ? 0.4 : 0.36) * dens) dc = Deco.Fern;
           else if (rk === 'heath' && u < 0.5) dc = Deco.Heather;
           else if (u < 0.44 && grassy > 0) dc = Deco.TallGrass;
-          else if (u < 0.48) dc = Deco.Mushrooms;
+          else if (u < 0.48 && r2 < 0.3) dc = Deco.Mushrooms;
           else if (u < 0.5) dc = Deco.Stump;
           else if (u < 0.515) dc = Deco.Log;
           else dc = rocks(0.5);

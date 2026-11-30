@@ -748,6 +748,9 @@ export function chunkLights(w: World, buildings: BuildingSprites, cx: number, cy
     if (st.kind === 'lighthouse') out.glows.push([left + Math.round(m.w / 2), top + 10, 40]);
     if (st.kind === 'mine') out.glows.push([left + 32, top + 13, 12]);
     if (st.kind === 'shrine') out.glows.push([left + 11, top + 13, 10]);
+    if (st.kind === 'torch') out.glows.push([left + 3, top + 2, 20]);
+    if (st.kind === 'bonfire') out.glows.push([left + 16, top + 12, 40]);
+    if (st.kind === 'tent' && st.theme === 'bandit') out.glows.push([left + 14, top + 16, 12]);
   }
   return out;
 }
@@ -964,7 +967,8 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
     }
   const BUILDING = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'ruins', 'well', 'statue', 'stall', 'tent', 'stable', 'sawmill', 'mine', 'fishrack', 'nets', 'logpile', 'scarecrow',
     'wall', 'wallv', 'watchtower', 'guardhouse', 'wagon', 'banner', 'menhir', 'shrine', 'obelisk', 'totem', 'oldoak', 'cairn', 'target', 'weaponrack',
-    'shed', 'laundry', 'coop', 'beehive', 'pillar', 'palisade', 'palisadev', 'altar', 'tombstone']);
+    'shed', 'laundry', 'coop', 'beehive', 'pillar', 'palisade', 'palisadev', 'altar', 'tombstone',
+    'gatearch', 'lookout', 'bonfire', 'hiderack', 'table', 'board']);
   for (const st of structuresNear(w, cx, cy)) {
     const img = buildings.get(st);
     const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;

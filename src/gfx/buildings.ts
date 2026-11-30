@@ -930,8 +930,9 @@ function banditTent(r: Rnd): Pix {
   for (let y = 0; y < 19; y++) { const hw = 1 + y * 0.66; for (let x = Math.floor(13 - hw); x <= Math.ceil(12 + hw); x++) p.set(x, y, (x * 3 + y * 5) % 17 === 0 ? dk(l, 0.8) : x < 13 ? l : d); }
   // patches sewn on
   p.rect(7, 12, 9, 14, [150, 120, 80]); p.rect(16, 9, 18, 11, [120, 110, 120]);
-  for (let y = 9; y < 19; y++) { const hw = (y - 9) * 0.42; for (let x = Math.floor(13 - hw); x <= Math.ceil(12 + hw); x++) p.set(x, y, OUTLINE); }
-  p.rect(12, 0, 13, 1, [110, 72, 44]); p.rect(14, 0, 17, 2, [40, 36, 40]);
+  // open flap with warm firelight inside
+  for (let y = 9; y < 19; y++) { const hw = (y - 9) * 0.42; for (let x = Math.floor(13 - hw); x <= Math.ceil(12 + hw); x++) p.set(x, y, y > 15 ? [250, 170, 70] : y > 12 ? [200, 110, 50] : [90, 50, 40]); }
+  p.rect(12, 0, 13, 1, [110, 72, 44]); p.rect(14, 0, 17, 2, BANDIT_RED);
   return p.outlined();
 }
 
@@ -1332,6 +1333,14 @@ function banner(r: Rnd): Pix {
   return p.outlined();
 }
 
+function banditBanner(): Pix {
+  const p = new Pix(12, 40);
+  p.rect(2, 2, 3, 39, [90, 60, 40]); p.rect(1, 0, 4, 1, [200, 200, 210]);
+  for (let y = 4; y < 22; y++) for (let x = 4; x < 11; x++) { if (y > 18 && (x + y) % 2 === 0) continue; p.set(x, y, x < 6 ? lt(BANDIT_RED, 20) : BANDIT_RED); }
+  for (let k = 0; k < 5; k++) { p.set(5 + k, 8 + k, [230, 226, 220]); p.set(9 - k, 8 + k, [230, 226, 220]); }
+  return p.outlined();
+}
+
 // ------------------------------------------------------------------ regional landmarks
 function menhir(r: Rnd, theme: string): Pix {
   const sand = theme === 'sand';
@@ -1558,29 +1567,153 @@ function chest(r: Rnd): Pix {
   ], { w: lt(wood, 30), W: wood, d: dk(wood, 0.6), b: band, y: [250, 220, 100], k: [40, 30, 20] });
 }
 
-function palisade(tiles: number): Pix {
-  const W = tiles * 16, H = 24;
-  const p = new Pix(W, H);
-  for (let x = 0; x < W; x += 4) {
-    const top = ((x * 7) % 3);
-    for (let y = top; y < H; y++) {
-      const c: RGB = x % 8 === 0 ? [140, 96, 58] : [120, 82, 50];
-      p.set(x, y, lt(c, 20)); p.set(x + 1, y, c); p.set(x + 2, y, c); p.set(x + 3, y, dk(c, 0.75));
+/** Sharpened stakes of uneven height, bark-shaded, bound by two rope/plank bands. */
+function stakes(p: Pix, x0: number, x1: number, yTop: number, yBot: number, seed: number): void {
+  for (let x = x0; x <= x1; x += 3) {
+    const top = yTop + ((x * 7 + seed) % 4);
+    const c: RGB = (x * 5 + seed) % 3 === 0 ? [140, 98, 60] : [122, 84, 52];
+    for (let y = top; y <= yBot; y++) {
+      p.set(x, y, lt(c, 22)); p.set(x + 1, y, c); p.set(x + 2, y, dk(c, 0.72));
+      if ((y * 3 + x) % 9 === 0) p.set(x + 1, y, dk(c, 0.8)); // bark
     }
-    p.set(x + 1, top, [196, 160, 110]); p.set(x + 2, top, [196, 160, 110]);
+    // pointed tip
+    p.set(x, top, [0, 0, 0], 0); p.set(x + 2, top, [0, 0, 0], 0); p.set(x + 1, top - 1, [196, 160, 110]);
+    p.set(x + 1, top, [176, 132, 86]);
   }
-  for (let x = 0; x < W; x++) { p.set(x, 9, [86, 60, 40]); p.set(x, 17, [86, 60, 40]); }
+  for (const by of [yTop + 8, yBot - 5]) for (let x = x0; x <= x1 + 2; x++) { p.set(x, by, [92, 64, 42]); p.set(x, by + 1, [70, 48, 32]); }
+}
+
+function palisade(tiles: number): Pix {
+  const W = tiles * 16 + 2, H = 30;
+  const p = new Pix(W, H);
+  stakes(p, 0, W - 3, 2, H - 1, tiles * 3);
   return p.outlined();
 }
 
 function palisadeV(tiles: number): Pix {
-  const W = 8, H = tiles * 16 + 12;
+  // a north-south run: the stakes seen one behind another, tops in a ragged line
+  const W = 10, H = tiles * 16 + 16;
   const p = new Pix(W, H);
-  for (let y = 0; y < H - 12; y += 4) for (let x = 0; x < W; x++) {
-    const c: RGB = [140, 96, 58];
-    p.set(x, y, [196, 160, 110]); p.set(x, y + 1, x < 3 ? lt(c, 16) : c); p.set(x, y + 2, c); p.set(x, y + 3, dk(c, 0.7));
+  for (let y = 0; y < H - 14; y += 3) {
+    const c: RGB = (y * 5) % 3 === 0 ? [140, 98, 60] : [122, 84, 52];
+    for (let x = 1; x < W - 1; x++) p.set(x, y + 2, x < 3 ? lt(c, 22) : x > W - 4 ? dk(c, 0.72) : c);
+    p.set(1 + (y % 4), y + 1, [196, 160, 110]); p.set(2 + (y % 4), y + 1, [176, 132, 86]);
   }
-  for (let y = H - 12; y < H; y++) for (let x = 0; x < W; x++) p.set(x, y, x < 2 ? [160, 112, 70] : x > 5 ? [100, 68, 42] : [130, 88, 54]);
+  stakes(p, 0, W - 3, H - 16, H - 1, tiles);
+  return p.outlined();
+}
+
+// ------------------------------------------------------------------ bandit camp
+const BANDIT_RED: RGB = [150, 40, 44];
+
+function gateArch(): Pix {
+  const W = 50, H = 46;
+  const p = new Pix(W, H);
+  for (const x of [1, W - 6]) { p.rect(x, 8, x + 4, H - 1, [110, 74, 46]); p.rect(x, 8, x, H - 1, [150, 104, 64]); p.rect(x + 4, 8, x + 4, H - 1, [80, 54, 34]); }
+  p.rect(0, 5, W - 1, 10, [126, 86, 54]); p.rect(0, 5, W - 1, 5, [170, 122, 76]); p.rect(0, 10, W - 1, 10, [80, 54, 34]);
+  for (const x of [6, W - 8]) p.rect(x, 2, x + 1, 4, [126, 86, 54]); // pegs
+  // ragged red cloth with crossed blades
+  for (let y = 11; y < 24; y++) for (let x = 19; x < 31; x++) { if (y > 20 && (x + y) % 3 === 0) continue; p.set(x, y, x < 22 ? lt(BANDIT_RED, 20) : BANDIT_RED); }
+  for (let k = 0; k < 7; k++) { p.set(22 + k, 13 + k, [230, 226, 220]); p.set(28 - k, 13 + k, [230, 226, 220]); }
+  // rope lashings
+  for (const x of [3, W - 4]) { p.set(x - 1, 11, [200, 180, 130]); p.set(x, 12, [200, 180, 130]); p.set(x + 1, 11, [200, 180, 130]); }
+  return p.outlined();
+}
+
+function torch(): Pix {
+  return strings([
+    "..Y..",
+    ".YOY.",
+    ".ORO.",
+    "..R..",
+    ".kkk.",
+    "..d..",
+    "..d..",
+    "..W..",
+    "..d..",
+    "..d..",
+    "..W..",
+    "..d..",
+    "..d..",
+    ".ddd.",
+  ], { ...WOOD, Y: [255, 230, 120], O: [250, 150, 50], R: [220, 70, 40], k: [60, 50, 50] });
+}
+
+function lookout(): Pix {
+  const W = 36, H = 66;
+  const p = new Pix(W, H);
+  // stilts and cross bracing
+  for (const x of [3, W - 6]) { p.rect(x, 22, x + 2, H - 1, [110, 74, 46]); p.rect(x, 22, x, H - 1, [150, 104, 64]); }
+  for (let k = 0; k < 24; k++) { p.set(5 + k, 28 + k, [92, 62, 40]); p.set(W - 7 - k, 28 + k, [92, 62, 40]); }
+  // platform with plank walls
+  p.rect(0, 16, W - 1, 28, [140, 98, 60]);
+  for (let x = 0; x < W; x += 4) p.rect(x, 16, x, 28, [100, 68, 42]);
+  p.rect(0, 28, W - 1, 29, [80, 54, 34]); p.rect(0, 16, W - 1, 16, [180, 132, 84]);
+  // the lookout himself
+  p.rect(15, 9, 20, 15, [70, 60, 56]); p.rect(16, 6, 19, 9, [214, 170, 130]); p.rect(15, 5, 20, 6, [60, 40, 40]);
+  // red canvas roof
+  for (let y = 0; y < 7; y++) for (let x = 2 + Math.round(y * -0.3); x < W - 2; x++) p.set(x, y, y === 0 ? lt(BANDIT_RED, 30) : (x + y) % 5 === 0 ? dk(BANDIT_RED, 0.8) : BANDIT_RED);
+  for (const x of [2, W - 3]) p.rect(x, 7, x, 16, [110, 74, 46]);
+  // ladder
+  for (let y = 30; y < H; y++) { p.set(W - 13, y, [150, 110, 70]); p.set(W - 9, y, [150, 110, 70]); if (y % 4 === 0) p.rect(W - 12, y, W - 10, y, [130, 92, 58]); }
+  // torch on the corner
+  p.rect(1, 12, 1, 16, [90, 60, 40]); p.set(1, 11, [250, 150, 50]); p.set(1, 10, [255, 230, 120]);
+  return p.outlined();
+}
+
+function bonfire(): Pix {
+  const W = 30, H = 26;
+  const p = new Pix(W, H);
+  // ring of stones
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2, x = Math.round(15 + Math.cos(a) * 12), y = Math.round(19 + Math.sin(a) * 5);
+    p.rect(x - 1, y - 1, x + 1, y, [150, 146, 150]); p.set(x - 1, y - 1, [190, 186, 186]); p.set(x + 1, y, [96, 92, 100]);
+  }
+  // logs and flames
+  for (let k = 0; k < 9; k++) { p.set(9 + k, 21 - (k >> 2), [110, 72, 44]); p.set(20 - k, 21 - (k >> 2), [90, 58, 36]); }
+  const fl: [number, number, RGB][] = [];
+  for (let y = 4; y < 20; y++) { const hw = Math.max(0, (y - 4) * 0.42 - (y > 16 ? (y - 16) * 0.8 : 0)); for (let x = Math.round(15 - hw); x <= Math.round(15 + hw); x++) fl.push([x, y, y < 9 ? [255, 236, 140] : Math.abs(x - 15) < hw * 0.45 ? [255, 210, 90] : y < 14 ? [250, 150, 50] : [220, 80, 40]]); }
+  for (const [x, y, c] of fl) p.set(x, y, c);
+  p.set(12, 2, [250, 150, 50]); p.set(18, 1, [255, 210, 90]); p.set(16, 0, [250, 150, 50]); // sparks
+  // a spit on two forked sticks, a pot warming at the edge
+  p.rect(3, 9, 3, 20, [90, 64, 44]); p.rect(26, 9, 26, 20, [90, 64, 44]); p.set(2, 8, [90, 64, 44]); p.set(4, 8, [90, 64, 44]); p.set(25, 8, [90, 64, 44]); p.set(27, 8, [90, 64, 44]);
+  p.rect(3, 9, 26, 9, [120, 90, 60]);
+  p.rect(23, 17, 28, 21, [56, 52, 58]); p.rect(23, 17, 28, 17, [110, 106, 112]); p.set(24, 18, [150, 146, 150]);
+  return p.outlined();
+}
+
+function logSeat(): Pix {
+  return strings([
+    ".wwwwwwwwwwwo.",
+    "wWWWWWWWWWWWoO",
+    "wWdWWWWWdWWWOo",
+    ".kkkkkkkkkkko.",
+  ], { ...WOOD, o: [214, 170, 110], O: [176, 128, 78] });
+}
+
+function campTable(): Pix {
+  return strings([
+    "......r..g.....",
+    "..yy.rRr.gg.bb.",
+    "WWWWWWWWWWWWWWW",
+    "wwwwwwwwwwwwwww",
+    "dddddddddddddd.",
+    ".d...........d.",
+    ".d...........d.",
+    ".d...........d.",
+  ], { ...WOOD, r: [220, 60, 50], R: [180, 40, 40], g: [60, 130, 80], y: [240, 210, 120], b: [150, 110, 70] });
+}
+
+function hideRack(r: Rnd): Pix {
+  const p = new Pix(30, 24);
+  p.rect(1, 3, 2, 23, WOOD.d); p.rect(27, 3, 28, 23, WOOD.d); p.rect(0, 3, 29, 4, WOOD.W);
+  const hides: RGB[] = [[196, 160, 120], [150, 100, 70], [220, 200, 170], [120, 80, 60]];
+  let x = 4;
+  while (x < 24) {
+    const w = ri(r, 4, 6), c = pick(r, hides);
+    for (let y = 5; y < 5 + ri(r, 9, 13); y++) for (let k = 0; k < w; k++) if (!(y > 13 && (k === 0 || k === w - 1))) p.set(x + k, y, k === 0 ? lt(c, 16) : k === w - 1 ? dk(c, 0.8) : c);
+    x += w + 1;
+  }
   return p.outlined();
 }
 
@@ -1685,7 +1818,7 @@ export class BuildingSprites {
       case 'wagon': p = wagon(r); break;
       case 'weaponrack': p = weaponRack(); break;
       case 'target': p = target(); break;
-      case 'banner': p = banner(r); break;
+      case 'banner': p = themeName === 'bandit' ? banditBanner() : banner(r); break;
       case 'menhir': p = menhir(r, themeName); break;
       case 'shrine': p = shrine(r); break;
       case 'cairn': p = cairn(r, s.w > 1); break;
@@ -1706,6 +1839,13 @@ export class BuildingSprites {
       case 'altar': p = altar(); break;
       case 'tombstone': p = tombstone(r); break;
       case 'board': p = board(r); break;
+      case 'gatearch': p = gateArch(); break;
+      case 'torch': p = torch(); break;
+      case 'lookout': p = lookout(); break;
+      case 'bonfire': p = bonfire(); break;
+      case 'logseat': p = logSeat(); break;
+      case 'table': p = campTable(); break;
+      case 'hiderack': p = hideRack(r); break;
       case 'campfire': p = campfire(); break;
       case 'stall': p = stall(r); break;
       case 'sign': p = sign(); break;

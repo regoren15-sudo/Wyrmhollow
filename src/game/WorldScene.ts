@@ -254,7 +254,7 @@ export class WorldScene extends Phaser.Scene {
     for (let dy = 1; dy <= 2; dy++)
       for (let dx = -1; dx <= 1; dx++)
         if (TALL.has(decoAt(w, tx + dx, ty + dy))) return true;
-    const tallBuildings = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'stable', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'sawmill', 'ruins', 'wall', 'wallv', 'watchtower', 'guardhouse', 'oldoak', 'obelisk']);
+    const tallBuildings = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'stable', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'sawmill', 'ruins', 'wall', 'wallv', 'watchtower', 'guardhouse', 'oldoak', 'obelisk', 'lookout', 'gatearch', 'palisade']);
     for (const st of w.structures) {
       if (!tallBuildings.has(st.kind) || st.y < ty + 1 || st.y > ty + 4) continue;
       if (tx >= st.x - 1 && tx <= st.x + st.w) return true;
