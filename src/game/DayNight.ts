@@ -9,20 +9,22 @@ import type { ChunkLights } from '../gfx/terrain';
 const DAY_SECONDS = 12 * 60;
 const D_DARK = 40, D_LIGHT = 41;
 
-interface ChunkLightObjs { objs: Phaser.GameObjects.Image[]; chimneys: [number, number][] }
+interface ChunkLightObjs { objs: Phaser.GameObjects.Image[]; flames: Phaser.GameObjects.Image[]; chimneys: [number, number][] }
 
 /** Keyframes: hour -> multiply colour (r, g, b in 0..1). */
 const TINT: [number, [number, number, number]][] = [
-  [0, [0.32, 0.36, 0.58]],
-  [4.5, [0.34, 0.38, 0.6]],
-  [6, [0.85, 0.7, 0.72]],
-  [7.5, [1, 0.94, 0.86]],
-  [9, [1, 1, 1]],
-  [17, [1, 1, 1]],
-  [18.5, [1, 0.84, 0.7]],
-  [19.6, [0.72, 0.56, 0.66]],
-  [21, [0.36, 0.4, 0.62]],
-  [24, [0.32, 0.36, 0.58]],
+  [0, [0.3, 0.34, 0.56]],
+  [4.5, [0.32, 0.36, 0.58]],
+  [5.5, [0.6, 0.52, 0.68]],   // blue hour before sunrise
+  [6.5, [0.98, 0.76, 0.74]],  // pink dawn
+  [8, [1, 0.93, 0.84]],       // warm morning
+  [10, [1, 0.99, 0.95]],
+  [14, [1, 1, 0.97]],         // neutral midday
+  [16.5, [1, 0.95, 0.84]],    // golden afternoon
+  [18.3, [1, 0.82, 0.64]],    // golden hour
+  [19.5, [0.8, 0.58, 0.68]],  // violet dusk
+  [20.7, [0.42, 0.42, 0.64]],
+  [24, [0.3, 0.34, 0.56]],
 ];
 
 export class DayNight {
@@ -90,10 +92,13 @@ export class DayNight {
       objs.push(this.scene.add.image(x, y, 'px').setOrigin(0).setDisplaySize(w, h).setTint(0xffc76a).setDepth(D_LIGHT).setBlendMode(Phaser.BlendModes.ADD));
       objs.push(this.scene.add.image(x + w / 2, y + h / 2, 'halo').setScale(Math.max(w, h) / 22).setDepth(D_LIGHT).setBlendMode(Phaser.BlendModes.ADD));
     }
-    for (const [x, y, r] of lights.glows)
-      objs.push(this.scene.add.image(x, y, 'halo').setScale(r / 32).setDepth(D_LIGHT).setBlendMode(Phaser.BlendModes.ADD));
-    for (const o of objs) o.setAlpha(0).setVisible(false);
-    this.chunks.set(key, { objs, chimneys: lights.chimneys });
+    const flames: Phaser.GameObjects.Image[] = [];
+    for (const [x, y, r, flame] of lights.glows) {
+      const o = this.scene.add.image(x, y, 'halo').setScale(r / 32).setDepth(D_LIGHT).setBlendMode(Phaser.BlendModes.ADD);
+      (flame ? flames : objs).push(o);
+    }
+    for (const o of [...objs, ...flames]) o.setAlpha(0).setVisible(false);
+    this.chunks.set(key, { objs, flames, chimneys: lights.chimneys });
     this.applyLights();
   }
 
@@ -101,6 +106,7 @@ export class DayNight {
     const c = this.chunks.get(key);
     if (!c) return;
     c.objs.forEach((o) => o.destroy());
+    c.flames.forEach((o) => o.destroy());
     this.chunks.delete(key);
   }
 
@@ -125,12 +131,22 @@ export class DayNight {
     const prev = this.night;
     this.night = Math.max(0, Math.min(1, (0.86 - (c[0] + c[1] + c[2]) / 3) / 0.4));
     if (Math.abs(prev - this.night) > 0.01 || (prev === 0) !== (this.night === 0)) this.applyLights();
+    // flames: a soft, living glow that flickers, faint even in daylight
+    this.t += dtMs / 1000;
+    for (const c of this.chunks.values())
+      for (let i = 0; i < c.flames.length; i++) {
+        const o = c.flames[i];
+        const flick = 0.86 + Math.sin(this.t * 9 + i * 1.7) * 0.07 + Math.sin(this.t * 23 + i * 3.1) * 0.05;
+        o.setVisible(true).setAlpha(Math.max(0.16, this.night * 0.85) * flick);
+      }
   }
+  private t = 0;
 
   private applyLights(): void {
     const a = this.night;
     for (const c of this.chunks.values())
       for (const o of c.objs) {
+        // halos stay subtle so the pixel art underneath keeps its edges
         o.setVisible(a > 0.02);
         o.setAlpha(o.texture.key === 'px' ? a * 0.85 : a * 0.75);
       }

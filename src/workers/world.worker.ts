@@ -8,11 +8,11 @@ import type { World } from '../world/types';
 
 export type ToWorker =
   | { type: 'gen'; seed: number }
-  | { type: 'chunk'; cx: number; cy: number };
+  | { type: 'chunk'; cx: number; cy: number; sun: number };
 
 export type FromWorker =
   | { type: 'world'; world: World }
-  | { type: 'chunk'; cx: number; cy: number; ground: ImageBitmap; over: ImageBitmap; lights: ChunkLights }
+  | { type: 'chunk'; cx: number; cy: number; sun: number; ground: ImageBitmap; over: ImageBitmap; lights: ChunkLights }
   | { type: 'nochunks' };
 
 let world: World | null = null;
@@ -32,9 +32,9 @@ self.onmessage = (e: MessageEvent<ToWorker>) => {
   if (m.type === 'chunk' && world && canPaint) {
     nature ??= new NatureSprites();
     buildings ??= new BuildingSprites();
-    const imgs = renderChunk(world, nature, buildings, m.cx, m.cy);
+    const imgs = renderChunk(world, nature, buildings, m.cx, m.cy, m.sun);
     const toBitmap = (c: HTMLCanvasElement) => (c as unknown as OffscreenCanvas).transferToImageBitmap();
     const ground = toBitmap(imgs.ground), over = toBitmap(imgs.over);
-    post({ type: 'chunk', cx: m.cx, cy: m.cy, ground, over, lights: chunkLights(world, buildings, m.cx, m.cy) }, [ground, over]);
+    post({ type: 'chunk', cx: m.cx, cy: m.cy, sun: m.sun, ground, over, lights: chunkLights(world, buildings, m.cx, m.cy) }, [ground, over]);
   }
 };

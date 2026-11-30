@@ -128,3 +128,8 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   louže a bláto na cestách, otisky kopyt, vyšlapané lysiny a suchá místa v trávě, větvičky a listí,
   polosuché keře, padlé kmeny s mechem a houbami, zchátralé opuštěné domy (~10 %), rozbité vozy a haraburdí
   u cest; barevné doladění méně syté.
+- Světlo (decentně, pixel art zůstává ostrý): ambient occlusion kolem paty objektů (ditherovaná),
+  stíny podle polohy slunce (6 fází dne, mapa se při změně plynule prolne), barevný nádech podle denní doby
+  (modrá hodinka, růžový úsvit, zlatá hodinka, fialový soumrak, modrá noc), blikající záře ohňů a pochodní
+  (slabě i ve dne), sluneční paprsky mezi stromy v lese.
+- Další směr: místo přidávání objektů vylepšovat samotné vykreslování (vlastní WebGL shadery v Phaseru).

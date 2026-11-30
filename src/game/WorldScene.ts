@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { buildHeroSheet } from '../gfx/hero';
 import { NatureSprites } from '../gfx/nature';
 import { BuildingSprites } from '../gfx/buildings';
-import { CHUNK, CHUNK_PX, ChunkLights, TILE, chunkLights, renderChunk } from '../gfx/terrain';
+import { CHUNK, CHUNK_PX, ChunkLights, TILE, chunkLights, renderChunk, sunPhase } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { Biome, Deco, World, biomeAt, canStep, decoAt } from '../world/types';
 import { input, Dir } from './input';
@@ -13,7 +13,7 @@ import type { FromWorker, ToWorker } from '../workers/world.worker';
 
 export interface HeroState { x: number; y: number; biome: number }
 
-interface LoadedChunk { ground: Phaser.GameObjects.Image; over: Phaser.GameObjects.Image; keys: string[] }
+interface LoadedChunk { ground: Phaser.GameObjects.Image; over: Phaser.GameObjects.Image; keys: string[]; sun: number }
 
 const DIRS: Record<Dir, Pt> = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, right: { x: 1, y: 0 }, left: { x: -1, y: 0 } };
 const DIR_ROW: Record<Dir, number> = { down: 0, up: 1, right: 2, left: 3 };
@@ -60,7 +60,7 @@ export class WorldScene extends Phaser.Scene {
     this.painter = data.painter;
     this.onReady = data.onReady ?? (() => {});
     this.painter?.addEventListener('message', (e: MessageEvent<FromWorker>) => {
-      if (e.data.type === 'chunk') this.chunkArrived(e.data.cx, e.data.cy, e.data.ground, e.data.over, e.data.lights);
+      if (e.data.type === 'chunk') this.chunkArrived(e.data.cx, e.data.cy, e.data.sun, e.data.ground, e.data.over, e.data.lights);
     });
     this.tile = { ...data.world.start };
   }
@@ -280,41 +280,48 @@ export class WorldScene extends Phaser.Scene {
     const cy0 = Math.floor((v.y - m) / CHUNK_PX), cy1 = Math.floor((v.bottom + m) / CHUNK_PX);
     const max = this.world.size / CHUNK - 1;
     const want: [number, number, number][] = [];
+    const sun = sunPhase(this.dayNight.minutes / 60);
     const hx = this.hero.x / CHUNK_PX, hy = this.hero.y / CHUNK_PX;
     for (let cy = Math.max(0, cy0); cy <= Math.min(max, cy1); cy++)
       for (let cx = Math.max(0, cx0); cx <= Math.min(max, cx1); cx++) {
         const k = `${cx},${cy}`;
-        if (!this.chunks.has(k) && !this.pending.has(k)) want.push([cx, cy, (cx + 0.5 - hx) ** 2 + (cy + 0.5 - hy) ** 2]);
+        const ch = this.chunks.get(k);
+        // missing chunks first; chunks painted under an earlier sun get repainted after them
+        if (!this.pending.has(k) && (!ch || ch.sun !== sun)) want.push([cx, cy, (cx + 0.5 - hx) ** 2 + (cy + 0.5 - hy) ** 2 + (ch ? 1000 : 0)]);
       }
     want.sort((a, b) => a[2] - b[2]);
     if (this.painter) {
       for (const [cx, cy] of want.slice(0, Math.max(0, 6 - this.pending.size))) {
         this.pending.add(`${cx},${cy}`);
-        this.painter.postMessage({ type: 'chunk', cx, cy } satisfies ToWorker);
+        this.painter.postMessage({ type: 'chunk', cx, cy, sun } satisfies ToWorker);
       }
     } else {
       for (const [cx, cy] of want.slice(0, all ? want.length : 1)) {
-        const imgs = renderChunk(this.world, this.sprites, this.buildings, cx, cy);
-        this.addChunk(cx, cy, imgs.ground, imgs.over, chunkLights(this.world, this.buildings, cx, cy));
+        const imgs = renderChunk(this.world, this.sprites, this.buildings, cx, cy, sun);
+        const old = this.chunks.get(`${cx},${cy}`);
+        if (old) this.reshade(cx, cy, sun, imgs.ground, old);
+        else this.addChunk(cx, cy, sun, imgs.ground, imgs.over, chunkLights(this.world, this.buildings, cx, cy));
       }
     }
-    if (!this.ready && !this.pending.size && !want.length) { this.ready = true; this.onReady(); }
+    if (!this.ready && !this.pending.size && !want.some((q) => q[2] < 1000)) { this.ready = true; this.onReady(); }
 
     for (const [key, ch] of this.chunks) {
       const [cx, cy] = key.split(',').map(Number);
       if (cx < cx0 - 2 || cx > cx1 + 2 || cy < cy0 - 2 || cy > cy1 + 2) {
+        this.tweens.killTweensOf(ch.ground);
         ch.ground.destroy(); ch.over.destroy();
-        ch.keys.forEach((k) => this.textures.remove(k));
+        ch.keys.forEach((k) => this.textures.exists(k) && this.textures.remove(k));
         this.chunks.delete(key);
         this.dayNight.removeChunk(key);
       }
     }
   }
 
-  private chunkArrived(cx: number, cy: number, ground: ImageBitmap, over: ImageBitmap, lights: ChunkLights): void {
+  private chunkArrived(cx: number, cy: number, sun: number, ground: ImageBitmap, over: ImageBitmap, lights: ChunkLights): void {
     const k = `${cx},${cy}`;
     this.pending.delete(k);
-    if (this.chunks.has(k)) { ground.close(); over.close(); return; }
+    const old = this.chunks.get(k);
+    if (old && old.sun === sun) { ground.close(); over.close(); return; }
     const toCanvas = (b: ImageBitmap) => {
       const c = document.createElement('canvas');
       c.width = b.width; c.height = b.height;
@@ -322,17 +329,35 @@ export class WorldScene extends Phaser.Scene {
       b.close();
       return c;
     };
-    this.addChunk(cx, cy, toCanvas(ground), toCanvas(over), lights);
+    if (old) { over.close(); this.reshade(cx, cy, sun, toCanvas(ground), old); return; }
+    this.addChunk(cx, cy, sun, toCanvas(ground), toCanvas(over), lights);
   }
 
-  private addChunk(cx: number, cy: number, groundC: HTMLCanvasElement, overC: HTMLCanvasElement, lights: ChunkLights): void {
+  /** The sun has moved: fade the newly shadowed ground in over the old one. */
+  private reshade(cx: number, cy: number, sun: number, groundC: HTMLCanvasElement, ch: LoadedChunk): void {
+    const gk = `cg-${cx}-${cy}-${sun}-${this.time.now | 0}`;
+    this.textures.addCanvas(gk, groundC);
+    const fresh = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, gk).setOrigin(0).setDepth(0.001).setAlpha(0);
+    const oldImg = ch.ground, oldKey = ch.keys[0];
+    ch.ground = fresh; ch.keys[0] = gk; ch.sun = sun;
+    this.tweens.add({
+      targets: fresh, alpha: 1, duration: 2500,
+      onComplete: () => {
+        if (fresh.active) fresh.setDepth(0);
+        oldImg.destroy();
+        if (this.textures.exists(oldKey)) this.textures.remove(oldKey);
+      },
+    });
+  }
+
+  private addChunk(cx: number, cy: number, sun: number, groundC: HTMLCanvasElement, overC: HTMLCanvasElement, lights: ChunkLights): void {
     const gk = `cg-${cx}-${cy}`, ok = `co-${cx}-${cy}`;
     this.textures.addCanvas(gk, groundC);
     this.textures.addCanvas(ok, overC);
     const ground = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, gk).setOrigin(0).setDepth(0);
     const over = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, ok).setOrigin(0);
     this.overLayer.add(over);
-    this.chunks.set(`${cx},${cy}`, { ground, over, keys: [gk, ok] });
+    this.chunks.set(`${cx},${cy}`, { ground, over, keys: [gk, ok], sun });
     this.dayNight.addChunk(`${cx},${cy}`, lights);
   }
 }

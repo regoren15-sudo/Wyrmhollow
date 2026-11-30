@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { buildCritters, cloudShadow } from '../gfx/critters';
 import type { DayNight } from './DayNight';
-import { TILE } from '../gfx/terrain';
+import { TILE, sunPhase } from '../gfx/terrain';
 import { Biome, Deco, World, biomeAt, decoAt, isWaterBiome, isWalkable, canStep } from '../world/types';
 
 /**
@@ -28,6 +28,8 @@ export class Ambient {
   private leaves: Leaf[] = [];
   private rabbits: Rabbit[] = [];
   private deer: Deer[] = [];
+  private rays: Phaser.GameObjects.Image[] = [];
+  private nextRay = 0;
   private nextDeer = 3000;
   private birds: Bird[] = [];
   private clouds: Cloud[] = [];
@@ -64,6 +66,24 @@ export class Ambient {
     fc.fillStyle = '#6a8a20'; fc.fillRect(0, 1, 3, 1); fc.fillRect(1, 0, 1, 3);
     fc.fillStyle = '#f4ff90'; fc.fillRect(1, 1, 1, 1);
     scene.textures.addCanvas('firefly', ff);
+    // a shaft of sunlight: a slanted band with stepped, dithered falloff (stays crisp when zoomed)
+    const ray = document.createElement('canvas');
+    ray.width = 74; ray.height = 170;
+    const rc = ray.getContext('2d')!;
+    const bayer = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    for (let y = 0; y < ray.height; y++)
+      for (let x = 0; x < ray.width; x++) {
+        const cx = 8 + y * 0.32, half = 7 + y * 0.04;
+        const across = 1 - Math.abs(x - cx) / half;
+        if (across <= 0) continue;
+        const along = Math.min(1, y / 24) * Math.pow(1 - y / ray.height, 0.7);
+        const v = across * along;
+        const level = Math.floor(v * 3 + bayer[(y & 3) * 4 + (x & 3)] / 16);
+        if (level <= 0) continue;
+        rc.fillStyle = `rgba(255, 244, 200, ${level * 0.33})`;
+        rc.fillRect(x, y, 1, 1);
+      }
+    scene.textures.addCanvas('ray', ray);
     const v = scene.cameras.main.worldView;
     for (let i = 0; i < 4; i++) {
       const img = scene.add.image(rnd(v.x - 100, v.right + 100), rnd(v.y - 60, v.bottom + 60), `cloud${i % 3}`)
@@ -99,6 +119,7 @@ export class Ambient {
     this.updateLeaves(dt);
     this.updateRabbits(time);
     this.updateDeer(time);
+    this.updateRays(time);
     this.updateBirds(time, dt);
     this.updateClouds(dt);
     this.updateSnow(dt);
@@ -288,6 +309,30 @@ export class Ambient {
           this.scene.time.delayedCall(220, () => r.s.active && r.s.setFrame(0));
         }
       }
+    }
+  }
+
+  // ---------------------------------------------------------------- sun rays
+  /** By day, faint shafts of sunlight slant down between the trees of a wood, then fade again. */
+  private updateRays(time: number): void {
+    const hour = (this.dayNight?.minutes ?? 600) / 60;
+    const day = (this.dayNight?.darkness ?? 0) < 0.15 && hour > 7 && hour < 18.5;
+    if (!day || time < this.nextRay || this.rays.length >= 4) return;
+    this.nextRay = time + rnd(1500, 4000);
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { tx, ty } = this.randomTileInView(-24);
+      if (biomeAt(this.world, tx, ty) !== Biome.Forest) continue;
+      const d = decoAt(this.world, tx, ty);
+      if (d === Deco.None || d === Deco.Fern || d === Deco.TallGrass) continue;
+      const morning = sunPhase(hour) <= 1;
+      const img = this.scene.add.image(tx * TILE + 8, ty * TILE - 50, 'ray').setDepth(21).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setFlipX(morning);
+      const peak = rnd(0.32, 0.46);
+      this.rays.push(img);
+      this.scene.tweens.add({
+        targets: img, alpha: peak, duration: rnd(2500, 4000), yoyo: true, hold: rnd(2000, 5000),
+        onComplete: () => { const k = this.rays.indexOf(img); if (k >= 0) this.rays.splice(k, 1); img.destroy(); },
+      });
+      break;
     }
   }
 

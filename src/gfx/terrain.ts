@@ -745,11 +745,33 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
     }
 }
 
+/**
+ * Where the sun stands: which way and how far shadows fall (pixels per pixel of height), and how dark.
+ * Phases: 0 dawn, 1 morning, 2 noon, 3 afternoon, 4 evening, 5 night.
+ */
+export interface Sun { kx: number; ky: number; soft: boolean }
+export const SUN_PHASES: Sun[] = [
+  { kx: -0.95, ky: 0.22, soft: true },
+  { kx: -0.45, ky: 0.27, soft: false },
+  { kx: 0.1, ky: 0.2, soft: false },
+  { kx: 0.5, ky: 0.28, soft: false },
+  { kx: 1.0, ky: 0.24, soft: true },
+  { kx: 0.18, ky: 0.12, soft: true },
+];
+export function sunPhase(hour: number): number {
+  if (hour < 5 || hour >= 20.5) return 5;
+  if (hour < 8) return 0;
+  if (hour < 11) return 1;
+  if (hour < 14) return 2;
+  if (hour < 17) return 3;
+  return 4;
+}
+
 /** Lit windows, chimney tops and lamp glows of the structures anchored in a chunk (world pixels). */
 export interface ChunkLights {
   windows: [number, number, number, number][];
   chimneys: [number, number][];
-  glows: [number, number, number][]; // x, y, radius
+  glows: [number, number, number, number?][]; // x, y, radius, 1 = a live flame (flickers, glows a little even by day)
 }
 
 export function chunkLights(w: World, buildings: BuildingSprites, cx: number, cy: number): ChunkLights {
@@ -765,13 +787,13 @@ export function chunkLights(w: World, buildings: BuildingSprites, cx: number, cy
       for (const [x, y] of m.chimneys) out.chimneys.push([left + x, top + y]);
     }
     if (st.kind === 'lamp') out.glows.push([left + Math.round(m.w / 2), top + 3, 18]);
-    if (st.kind === 'campfire') out.glows.push([left + Math.round(m.w / 2) - 1, top + 4, 28]);
-    if (st.kind === 'smithy') out.glows.push([left + m.w - 18, top + m.h - 8, 16]);
+    if (st.kind === 'campfire') out.glows.push([left + Math.round(m.w / 2) - 1, top + 4, 28, 1]);
+    if (st.kind === 'smithy') out.glows.push([left + m.w - 18, top + m.h - 8, 16, 1]);
     if (st.kind === 'lighthouse') out.glows.push([left + Math.round(m.w / 2), top + 10, 40]);
     if (st.kind === 'mine') out.glows.push([left + 32, top + 13, 12]);
     if (st.kind === 'shrine') out.glows.push([left + 11, top + 13, 10]);
-    if (st.kind === 'torch') out.glows.push([left + 3, top + 2, 20]);
-    if (st.kind === 'bonfire') out.glows.push([left + 16, top + 12, 40]);
+    if (st.kind === 'torch') out.glows.push([left + 3, top + 2, 20, 1]);
+    if (st.kind === 'bonfire') out.glows.push([left + 16, top + 12, 40, 1]);
     if (st.kind === 'tent' && st.theme === 'bandit') out.glows.push([left + 14, top + 16, 12]);
   }
   return out;
@@ -783,7 +805,8 @@ export interface ChunkImages {
 }
 
 /** Render one chunk into a ground layer (below actors) and an overlay layer (tree tops etc., above actors). */
-export function renderChunk(w: World, sprites: NatureSprites, buildings: BuildingSprites, cx: number, cy: number): ChunkImages {
+export function renderChunk(w: World, sprites: NatureSprites, buildings: BuildingSprites, cx: number, cy: number, sunIdx = 3): ChunkImages {
+  const sun = SUN_PHASES[sunIdx] ?? SUN_PHASES[3];
   const seed = w.seed;
   const ox = cx * CHUNK_PX, oy = cy * CHUNK_PX;
   const p = new Pix(CHUNK_PX, CHUNK_PX);
@@ -1061,21 +1084,36 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
       for (let y = Math.floor(ey - ry); y <= ey + ry; y++)
         for (let x = Math.floor(ex - rx); x <= ex + rx; x++) {
           const d = ((x - ex) / rx) ** 2 + ((y - ey) / ry) ** 2;
-          if (d <= 0.55) mark(x, y, 2); else if (d <= 1 && bayer(x + ox, y + oy) < 0.5) mark(x, y, 1);
+          if (d <= 0.55) mark(x, y, 3); else if (d <= 1 && bayer(x + ox, y + oy) < 0.5) mark(x, y, 2);
         }
     } else if (ob.shadow === 'tree' || ob.shadow === 'building') {
       // project the object's own silhouette onto the ground, away from the light (up-left)
       const a = alphaOf(ob.img);
-      const k1 = ob.shadow === 'building' ? 0.5 : 0.55, k2 = ob.shadow === 'building' ? 0.28 : 0.3;
+      const k1 = sun.kx * (ob.shadow === 'building' ? 1 : 1.1), k2 = sun.ky * (ob.shadow === 'building' ? 1 : 1.07);
+      const lvl = sun.soft ? 2 : 3;
       const H = ob.img.height;
       for (let sy = 0; sy < H; sy += 1)
         for (let sx = 0; sx < W; sx++) {
           if (!a[sy * W + sx]) continue;
           const up = H - 1 - sy; // height above the ground line
           const x = ob.x + sx + up * k1, y = bottom - 1 + up * k2 - (ob.shadow === 'building' ? 0 : 2);
-          mark(x, y, 2); mark(x + 1, y, 2); mark(x, y + 1, 2);
+          mark(x, y, lvl); mark(x + 1, y, lvl); mark(x, y + 1, lvl);
         }
     }
+  }
+  // ambient occlusion: a soft, dithered darkening of the ground all round the foot of things
+  for (const ob of objs) {
+    if (ob.img.height < 8 || (ob.shadow === 'none' && ob.foot === undefined)) continue;
+    const W = ob.img.width, bottom = ob.y + ob.img.height;
+    const big = ob.shadow === 'building' || ob.shadow === 'tree';
+    const rx = W * 0.5 + (big ? 5 : 2), ry = big ? 5 : 3;
+    const ex = ob.x + W / 2, ey = bottom - 1;
+    for (let y = Math.floor(ey - ry); y <= ey + ry; y++)
+      for (let x = Math.floor(ex - rx); x <= ex + rx; x++) {
+        const d = ((x - ex) / rx) ** 2 + ((y - ey) / ry) ** 2;
+        if (d > 1) continue;
+        if (d < 0.45 || bayer(x + ox, y + oy) < (1 - d) * 1.4) mark(x, y, 1);
+      }
   }
   // contact shadows: a dark seam right where things touch the ground, so nothing looks pasted on
   for (const ob of objs) {
@@ -1090,14 +1128,14 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
       if (low < 0) continue;
       minX = Math.min(minX, sx); maxX = Math.max(maxX, sx);
       const gy = ob.y + low + 1;
-      mark(ob.x + sx, gy, 3);
-      if (bayer(ob.x + sx + ox, gy + 1 + oy) < 0.5) mark(ob.x + sx, gy + 1, 2);
+      mark(ob.x + sx, gy, 4);
+      if (bayer(ob.x + sx + ox, gy + 1 + oy) < 0.5) mark(ob.x + sx, gy + 1, 3);
     }
-    if (maxX >= 0) { mark(ob.x + minX - 1, bottom - 1, 2); mark(ob.x + maxX + 1, bottom - 1, 2); mark(ob.x + maxX + 2, bottom - 1, 1); }
+    if (maxX >= 0) { mark(ob.x + minX - 1, bottom - 1, 3); mark(ob.x + maxX + 1, bottom - 1, 3); mark(ob.x + maxX + 2, bottom - 1, 2); }
   }
   for (let i = 0; i < shade.length; i++) {
     if (!shade[i]) continue;
-    const f = shade[i] === 3 ? 0.52 : shade[i] === 2 ? 0.66 : 0.82, j = i * 4;
+    const f = shade[i] === 4 ? 0.52 : shade[i] === 3 ? 0.66 : shade[i] === 2 ? 0.82 : 0.91, j = i * 4;
     p.data[j] *= f * 0.97; p.data[j + 1] *= f; p.data[j + 2] *= Math.min(1, f * 1.12);
   }
 
