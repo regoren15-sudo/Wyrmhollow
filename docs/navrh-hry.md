@@ -122,3 +122,9 @@ Název: **Wyrmhollow** (česky Dračí sluj).
 - Příroda podle reference luk: teplá žlutozelená tráva s kresbou stébel, trsy lupin a kvetoucí keře
   v lučních skvrnách, mech na kamenech, světlejší koruny stromů, lekníny u břehů, jeleni a laně,
   kteří se pasou, popocházejí a utečou, když se přiblížíš.
+- „Všechno je moc uhlazené, čisté, v perfektním stavu“ → opotřebení a stopy života:
+  špína a vlhkost u paty zdí, šmouhy od deště, opadaná omítka s cihlami, praskliny, chybějící a záplatované
+  tašky, rozbité ploty (chybějící latě, prasklá břevna, nakřivo), plevel a vydrolené kameny v dlažbě,
+  louže a bláto na cestách, otisky kopyt, vyšlapané lysiny a suchá místa v trávě, větvičky a listí,
+  polosuché keře, padlé kmeny s mechem a houbami, zchátralé opuštěné domy (~10 %), rozbité vozy a haraburdí
+  u cest; barevné doladění méně syté.

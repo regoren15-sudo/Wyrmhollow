@@ -548,6 +548,12 @@ function drawRoads(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number, 
         else if (upper[i] && v > -2.3 && b < 0.5) c = [150, 108, 70];               // shade just inside the upper edge
         else if (Math.abs(d - half * 0.48) < 0.75 && h < 0.8) c = [150, 108, 70];  // wheel ruts
         else if (kind === 1 && d < half * 0.22) c = b < 0.65 ? [112, 140, 78] : [96, 124, 70]; // grass between the ruts
+        else if (v < -2.0 && nz.noise(gx * 0.085 + 31, gy * 0.11 - 7) > 0.5) {
+          // muddy hollows that hold rain: dark wet mud with a puddle in the middle
+          const pn = nz.noise(gx * 0.085 + 31, gy * 0.11 - 7);
+          c = pn > 0.66 ? ((gx + gy * 2) % 7 === 0 ? [168, 186, 200] : pn > 0.72 && (gx * 3 + gy) % 11 === 0 ? [130, 150, 170] : [84, 98, 108]) : pn > 0.6 ? [92, 66, 46] : [112, 80, 54];
+        }
+        else if (h > 0.97 && kind !== 2) c = [100, 72, 48];                       // hoof prints and cart dents
         else if (h < 0.035) c = [196, 190, 176];                                 // pebbles
         else if (h < 0.05) c = [124, 118, 110];
         else if (h < 0.075) c = PAL.d2;
@@ -665,9 +671,12 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
             const u = (gx + off) % cw, v = gy % 3;
             const col = Math.floor((gx + off) / cw);
             let c = COBBLE[Math.floor(hash2(col, row, seed, 601) * COBBLE.length)];
-            if (v === 2 || u === cw - 1) c = MORTAR;
+            if (v === 2 || u === cw - 1) c = hash2(gx, gy, seed, 603) < 0.06 ? (hash2(gx, gy, seed, 604) < 0.5 ? [86, 128, 60] : [110, 150, 70]) : MORTAR; // weeds in the joints
             else if (v === 0 && u === 0) c = [214, 208, 196];
             else if (v === 1 && u === cw - 2) c = [c[0] * 0.86, c[1] * 0.86, c[2] * 0.88];
+            // here and there a cobble is missing: earth and a tuft in the hole; dirt trodden in elsewhere
+            if (hash2(col, row, seed, 605) < 0.035 && v < 2 && u < cw - 1) c = hash2(gx, gy, seed, 606) < 0.3 ? [96, 136, 64] : [120, 92, 66];
+            else if (nz.noise(gx * 0.07 + 11, gy * 0.07) > 0.45 && hash2(gx, gy, seed, 607) < 0.5) c = [c[0] * 0.82 + 20, c[1] * 0.8 + 12, c[2] * 0.76 + 4];
             // kerb stones along the outline
             const edgeNear = (dx: number, dy: number) => {
               const nx = xx + dx, ny = yy + dy;
@@ -751,8 +760,10 @@ export function chunkLights(w: World, buildings: BuildingSprites, cx: number, cy
     const m = buildings.meta(st);
     const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
     const left = Math.round((st.x + st.w / 2) * TILE - m.w / 2), top = (st.y + st.h) * TILE + dy - m.h;
-    for (const [x, y, ww, hh] of m.windows) out.windows.push([left + x, top + y, ww, hh]);
-    for (const [x, y] of m.chimneys) out.chimneys.push([left + x, top + y]);
+    if (!st.ruined) { // nobody lives in a ruin: no light, no smoke
+      for (const [x, y, ww, hh] of m.windows) out.windows.push([left + x, top + y, ww, hh]);
+      for (const [x, y] of m.chimneys) out.chimneys.push([left + x, top + y]);
+    }
     if (st.kind === 'lamp') out.glows.push([left + Math.round(m.w / 2), top + 3, 18]);
     if (st.kind === 'campfire') out.glows.push([left + Math.round(m.w / 2) - 1, top + 4, 28]);
     if (st.kind === 'smithy') out.glows.push([left + m.w - 18, top + m.h - 8, 16]);
@@ -915,6 +926,31 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
             setL(X + a, Y + c + 2, [60, 82, 52]); setL(X + a + 1, Y + c + 2, [60, 82, 52]);
           } else if (b === Biome.Forest) { // fallen leaves and twigs
             setL(X + a, Y + c, [120, 92, 50]); setL(X + a + 1, Y + c + 1, [150, 110, 60]);
+          }
+        }
+        // signs of use and of the weather: trodden bald spots, sun-dried patches, twigs, straw, dead leaves
+        if (b === Biome.Grass || b === Biome.Forest) {
+          const worn = nz.noise(tx * 0.23 + 70, ty * 0.23 - 30);
+          if (worn > 0.55 && H(160) < 0.7) {
+            const a = 2 + Math.floor(H(161) * 8), c0 = 3 + Math.floor(H(162) * 8), rr = 2 + Math.floor(H(163) * 3);
+            for (let yy = -rr; yy <= rr; yy++) for (let xx = -rr - 1; xx <= rr + 1; xx++) {
+              const d = (xx / (rr + 1)) ** 2 + (yy / rr) ** 2 + (hash2(tx * 16 + a + xx, ty * 16 + c0 + yy, seed, 164) - 0.5) * 0.6;
+              if (d < 0.6) setL(X + a + xx, Y + c0 + yy, d < 0.3 ? [146, 112, 74] : [128, 122, 72]);
+            }
+          }
+          const dry = nz.noise(tx * 0.13 - 90, ty * 0.13 + 50);
+          if (dry > 0.4 && b === Biome.Grass) for (let k = 0; k < 10; k++) {
+            const a = Math.floor(H(170 + k) * 15), c0 = Math.floor(H(185 + k) * 15);
+            setL(X + a, Y + c0, k % 3 ? [170, 160, 86] : [146, 132, 72]);
+            if (k % 2) setL(X + a, Y + c0 - 1, [190, 178, 100]);
+          }
+          const litter = H(200);
+          if (litter < 0.18) { // a twig
+            const a = 2 + Math.floor(H(201) * 10), c0 = 3 + Math.floor(H(202) * 10), dir = H(203) < 0.5 ? 1 : -1;
+            for (let k = 0; k < 4; k++) setL(X + a + k, Y + c0 + (k > 1 ? dir : 0), k === 3 ? [90, 64, 44] : [120, 86, 56]);
+            setL(X + a + 2, Y + c0 - 1, [120, 86, 56]);
+          } else if (litter < 0.26 && b === Biome.Forest) { // dead leaves
+            for (let k = 0; k < 5; k++) setL(X + 2 + Math.floor(H(204 + k) * 12), Y + 2 + Math.floor(H(210 + k) * 12), k % 2 ? [176, 120, 58] : [140, 92, 50]);
           }
         }
         // flower meadows: dense patches of one or two colours

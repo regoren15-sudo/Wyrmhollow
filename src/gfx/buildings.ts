@@ -42,9 +42,9 @@ const ROOF_TINTS: Record<RoofMat, RGB[]> = {
   flat: [[204, 170, 120]],
 };
 const WALL_TINTS: Record<WallMat, RGB[]> = {
-  timber: [[236, 222, 190], [226, 210, 176], [240, 232, 214]],
+  timber: [[222, 206, 172], [210, 194, 160], [226, 214, 188]],
   plank: [[168, 118, 74], [150, 104, 66], [186, 136, 88]],
-  painted: [[110, 150, 196], [214, 206, 188], [180, 90, 80], [132, 155, 124]],
+  painted: [[110, 140, 172], [204, 194, 172], [164, 92, 80], [128, 146, 118]],
   log: [[150, 104, 64], [134, 92, 58]],
   stone: [[170, 166, 160], [160, 152, 140], [182, 176, 168]],
   adobe: [[220, 184, 136], [208, 168, 120], [230, 200, 156]],
@@ -89,7 +89,7 @@ function randomSpec(r: Rnd, theme: Theme, w: number, h: number, region = ''): Sp
     wall, roof, form: roof === 'flat' ? 'side' : w <= 3 ? pick(r, ['gable', 'gable', 'side', 'hip', 'cross']) : pick(r, ['side', 'hip', 'hip', 'cross', 'cross', 'gable']),
     wallTint, roofTint,
     shutter: r() < 0.55 ? pick(r, SHUTTERS) : null,
-    arched: r() < 0.35, porch: r() < 0.35, flowers: r() < 0.8, ivy: r() < 0.25, lantern: r() < 0.4,
+    arched: r() < 0.35, porch: r() < 0.35, flowers: r() < 0.8, ivy: r() < 0.45, lantern: r() < 0.4,
     chimneys: roof === 'flat' ? 0 : r() < 0.2 ? 2 : 1, snow: theme === 'snow',
   };
 }
@@ -153,6 +153,69 @@ function drawWall(p: Pix, x0: number, x1: number, y0: number, y1: number, s: Spe
   for (let y = y0; y <= y1; y++) for (let k = 0; k < 4; k++) p.set(x1 - k, y, dk(pixel(p, x1 - k, y), 0.72 + k * 0.07));
   // soft shadow under the eaves
   for (let x = x0; x <= x1; x++) { p.set(x, y0, dk(pixel(p, x, y0), 0.6)); p.set(x, y0 + 1, dk(pixel(p, x, y0 + 1), 0.78)); }
+}
+
+/**
+ * Wear and tear on a wall: grime and damp rising from the ground, rain streaks, and on plastered
+ * or painted walls patches where the render has fallen off and the bricks show through.
+ */
+function weatherWall(p: Pix, x0: number, x1: number, y0: number, y1: number, s: Spec, r: Rnd): void {
+  for (let x = x0; x <= x1; x++) {
+    const rise = 5 + Math.round((Math.sin(x * 0.45 + r() * 0.3) + 1) * 3.5);
+    for (let k = 0; k < rise; k++) {
+      const y = y1 - k;
+      if (!p.alpha(x, y) || ((x + y) % 2 && k > rise - 3)) continue;
+      const c = pixel(p, x, y), f = 0.6 + (k / rise) * 0.36;
+      // damp and splashed mud low down, a green tinge of algae right at the foot
+      p.set(x, y, k < 2 && (x * 3 + y) % 4 !== 0 ? [c[0] * 0.5 + 20, c[1] * 0.55 + 30, c[2] * 0.45 + 10] : [c[0] * f + 8, c[1] * f + 4, c[2] * f]);
+    }
+    // weeds growing against the wall
+    if ((x * 7 + Math.floor(r() * 3)) % 9 === 0) for (let k = 0; k < 2 + Math.floor(r() * 3); k++) p.set(x, y1 - k, k % 2 ? [96, 136, 62] : [74, 112, 50]);
+  }
+  // rain streaks running down from the eaves
+  const streaks = 2 + Math.floor(r() * 4);
+  for (let k = 0; k < streaks; k++) {
+    const x = x0 + 2 + Math.floor(r() * (x1 - x0 - 4)), len = 4 + Math.floor(r() * (y1 - y0) * 0.5);
+    for (let y = y0 + 2; y < y0 + 2 + len && y < y1; y++) if (p.alpha(x, y) && (y % 3 || r() < 0.5)) { const c = pixel(p, x, y); p.set(x, y, [c[0] * 0.86, c[1] * 0.86, c[2] * 0.88]); }
+  }
+  // stone and log walls: a few discoloured blocks and a crack
+  if (s.wall === 'stone' || s.wall === 'brick' || s.wall === 'log' || s.wall === 'plank') {
+    for (let k = 0; k < 6; k++) {
+      const x = x0 + 2 + Math.floor(r() * (x1 - x0 - 6)), y = y0 + 3 + Math.floor(r() * (y1 - y0 - 6));
+      for (let yy = 0; yy < 2; yy++) for (let xx = 0; xx < 3; xx++) if (p.alpha(x + xx, y + yy)) { const c = pixel(p, x + xx, y + yy); p.set(x + xx, y + yy, k % 2 ? [c[0] * 0.8, c[1] * 0.84, c[2] * 0.8] : [c[0] * 0.92 + 14, c[1] * 0.92 + 10, c[2] * 0.9]); }
+    }
+    if (r() < 0.6) { let x = x0 + 4 + Math.floor(r() * (x1 - x0 - 8)); for (let y = y0 + 3; y < y0 + 3 + 6 + Math.floor(r() * 6) && y < y1; y++) { if (r() < 0.4) x += r() < 0.5 ? -1 : 1; if (p.alpha(x, y)) p.set(x, y, [60, 50, 50]); } }
+  }
+  // fallen render
+  if (s.wall === 'timber' || s.wall === 'painted' || s.wall === 'adobe') {
+    const n = 1 + Math.floor(r() * 3);
+    for (let k = 0; k < n; k++) {
+      const cx = x0 + 3 + Math.floor(r() * (x1 - x0 - 8)), cy = y0 + 4 + Math.floor(r() * (y1 - y0 - 10)), rw = 3 + Math.floor(r() * 3), rh = 2 + Math.floor(r() * 2);
+      for (let y = -rh; y <= rh; y++) for (let x = -rw; x <= rw; x++) {
+        if ((x / (rw + 0.5)) ** 2 + (y / (rh + 0.5)) ** 2 > 1 || !p.alpha(cx + x, cy + y)) continue;
+        const brick = (y + cy) % 3 === 0 || (x + cx + ((y + cy) % 6 < 3 ? 0 : 2)) % 5 === 0;
+        p.set(cx + x, cy + y, brick ? [120, 76, 60] : [168, 98, 74]);
+      }
+    }
+  }
+}
+
+/** An old roof: a few slipped or missing tiles, a repaired patch in a different colour, a sagging line. */
+function weatherRoof(p: Pix, x0: number, x1: number, y0: number, y1: number, s: Spec, r: Rnd): void {
+  if (s.roof === 'flat') return;
+  const holes = 1 + Math.floor(r() * 3);
+  for (let k = 0; k < holes; k++) {
+    const x = x0 + 4 + Math.floor(r() * (x1 - x0 - 8)), y = y0 + 3 + Math.floor(r() * (y1 - y0 - 6));
+    if (!p.alpha(x, y)) continue;
+    if (s.roof === 'thatch') { for (let i = 0; i < 4; i++) p.set(x + i, y + (i % 2), dk(s.roofTint, 0.6)); continue; }
+    p.rect(x, y, x + 2, y + 1, [52, 40, 40]);                 // the gap
+    p.rect(x + 1, y + 3, x + 3, y + 3, lt(s.roofTint, 18));  // the slipped tile below it
+  }
+  if (r() < 0.5) {
+    const x = x0 + 3 + Math.floor(r() * (x1 - x0 - 12)), y = y0 + 2 + Math.floor(r() * (y1 - y0 - 6)), w = 4 + Math.floor(r() * 4);
+    const tint: RGB = s.roof === 'thatch' ? lt(s.roofTint, 26) : mix(s.roofTint, [150, 110, 80], 0.45);
+    for (let yy = y; yy < y + 3; yy++) for (let xx = x; xx < x + w; xx++) if (p.alpha(xx, yy)) p.set(xx, yy, (xx + yy) % 4 === 0 ? dk(tint, 0.8) : tint);
+  }
 }
 
 function pixel(p: Pix, x: number, y: number): RGB {
@@ -366,6 +429,7 @@ function house(r: Rnd, s: Spec, doorCenter?: number): Pix {
   for (let k = 0; k < s.chimneys; k++) chimneyXs.push(k === 0 ? ri(r, Math.round(W * 0.58), W - 12) : ri(r, 6, Math.round(W * 0.35)));
   for (const cx of chimneyXs) chimney(p, cx, top - 2 + ri(r, 0, 3), top + Math.round(roofH * 0.5), s);
   drawRoof(p, 0, W - 1, top, top + roofH - 1, s);
+  weatherRoof(p, 0, W - 1, top, top + roofH - 1, s, r);
   for (const cx of chimneyXs) chimney(p, cx, top - 2, top + 2, s); // chimney top pokes out above the ridge
   if (s.form === 'gable' && s.roof !== 'flat') drawCrossGable(p, Math.round(W / 2) - 0.5 + 0.5, W - 4 - ((W - 4) % 2), top + roofH - 1, top, s, r);
   if (s.form === 'cross' && s.roof !== 'flat') {
@@ -399,6 +463,7 @@ function house(r: Rnd, s: Spec, doorCenter?: number): Pix {
     p.rect(dx - 3, py + 3, dx - 3, floorY, BEAM); p.rect(dx + doorW + 2, py + 3, dx + doorW + 2, floorY, BEAM);
   }
   if (s.lantern) { const lx = dx + doorW + (s.porch ? 4 : 2); p.rect(lx, floorY - 9, lx + 1, floorY - 8, [250, 210, 90]); p.set(lx, floorY - 10, [40, 36, 40]); }
+  weatherWall(p, 1, W - 2, wy0 + 2, wy1, s, r);
   if (s.ivy) {
     const ix = r() < 0.5 ? 2 : W - 6;
     for (let y = wy1 - 2; y > wy0 + ri(r, 2, 8); y--) for (let k = 0; k < 4; k++) if ((y * 3 + k * 5) % 4 !== 0) p.set(ix + k, y, (y + k) % 3 ? [85, 123, 69] : [124, 162, 94]);
@@ -496,6 +561,7 @@ function endHouse(r: Rnd, s: Spec, door: 'front' | 'left' | 'right' | 'none', pa
     p.rect(wx, floorY - 16, wx, floorY - 1, [64, 42, 30]);
     if (s.lantern) p.rect(wx + sgn * 2, py + 5, wx + sgn * 3, py + 6, [250, 210, 90]);
   }
+  weatherWall(p, x0, x1, wy0, wy1, s, r);
   if (s.ivy) {
     const ix = r() < 0.5 ? x0 + 1 : x1 - 4;
     for (let y = wy1 - 2; y > wy0 + ri(r, 2, 8); y--) for (let k = 0; k < 3; k++) if ((y * 3 + k * 5) % 4 !== 0) p.set(ix + k, y, (y + k) % 3 ? [85, 123, 69] : [124, 162, 94]);
@@ -1034,11 +1100,22 @@ function sign(): Pix {
   ], { W: [196, 140, 80], w: [226, 180, 116], k: [90, 56, 36], P: [120, 78, 48] });
 }
 
-function fence(tiles: number): Pix {
+function fence(tiles: number, r: Rnd): Pix {
   const W = tiles * 16;
-  const p = new Pix(W, 9);
-  for (let x = 0; x < W; x++) { p.set(x, 3, [176, 128, 78]); p.set(x, 6, [176, 128, 78]); }
-  for (let x = 1; x < W; x += 7) { p.rect(x, 0, x + 1, 8, [196, 150, 96]); p.rect(x + 1, 1, x + 1, 8, [150, 104, 62]); }
+  const p = new Pix(W, 10);
+  const rail: RGB = [168, 122, 74], railD: RGB = [128, 90, 56];
+  const broken = r() < 0.45 ? 2 + Math.floor(r() * (W - 8)) : -99;
+  for (let x = 0; x < W; x++) {
+    if (Math.abs(x - broken) < 3) { if (x === broken - 2) p.set(x, 4, railD); continue; } // a snapped rail hanging down
+    p.set(x, 3 + (x > W * 0.6 && r() < 0.02 ? 1 : 0), (x * 7) % 9 === 0 ? railD : rail);
+    p.set(x, 6, (x * 5) % 11 === 0 ? railD : rail);
+  }
+  for (let x = 1; x < W; x += 7) {
+    if (r() < 0.1) continue; // a missing post
+    const lean = r() < 0.2 ? (r() < 0.5 ? -1 : 1) : 0, h = r() < 0.15 ? 2 : 0;
+    for (let y = h; y <= 9; y++) { const dx = y < 4 ? lean : 0; p.set(x + dx, y, [190, 146, 94]); p.set(x + 1 + dx, y, [146, 102, 62]); }
+    if (r() < 0.3) p.set(x, 8, [96, 126, 66]); // weeds at the foot
+  }
   return p.outlined();
 }
 
@@ -1448,6 +1525,71 @@ function totem(r: Rnd): Pix {
 }
 
 
+/**
+ * Let a building go to ruin: holes in the roof showing bare rafters, boarded-up windows, the door
+ * gone, cracks, and weeds and ivy taking over. Works on any finished building sprite.
+ */
+function dilapidate(p: Pix, r: Rnd): Pix {
+  const W = p.w, H = p.h;
+  const dark: RGB = [34, 26, 26], rafter: RGB = [110, 76, 48], board: RGB = [140, 104, 66];
+  // roof holes with rafters
+  const holes = 2 + Math.floor(r() * 2);
+  for (let k = 0; k < holes; k++) {
+    const cx = 6 + Math.floor(r() * (W - 12)), cy = 8 + Math.floor(r() * Math.max(1, H * 0.35)), rw = 3 + Math.floor(r() * 4), rh = 2 + Math.floor(r() * 3);
+    for (let y = -rh; y <= rh; y++) for (let x = -rw; x <= rw; x++) {
+      if ((x / (rw + 0.5)) ** 2 + (y / (rh + 0.5)) ** 2 + (r() - 0.5) * 0.3 > 1 || !p.alpha(cx + x, cy + y)) continue;
+      p.set(cx + x, cy + y, (cx + x) % 4 === 0 ? rafter : dark);
+    }
+  }
+  // boarded windows: find the glass and nail planks across it
+  const glass = (x: number, y: number) => { const i = (y * W + x) * 4; return p.data[i + 3] && p.data[i + 2] > 120 && p.data[i + 2] > p.data[i] + 40 && p.data[i + 2] > p.data[i + 1] + 15; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (glass(x, y)) p.set(x, y, (y % 3 === 0) ? board : (x + y) % 5 === 0 ? [100, 74, 48] : dark);
+  // the door is gone: darkness behind the frame
+  for (let y = Math.floor(H * 0.6); y < H - 2; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4;
+    const c = [p.data[i], p.data[i + 1], p.data[i + 2]];
+    if (p.data[i + 3] && Math.abs(c[0] - 128) < 18 && Math.abs(c[1] - 82) < 16 && Math.abs(c[2] - 50) < 14) p.set(x, y, dark);
+  }
+  // weeds, nettles and ivy everywhere at the foot and climbing up
+  for (let x = 1; x < W - 1; x++) {
+    const hgt = Math.floor(r() * 6) + ((x * 7) % 5 === 0 ? 8 : 0);
+    for (let k = 0; k < hgt; k++) if (p.alpha(x, H - 2 - k)) p.set(x, H - 2 - k, (x + k) % 3 ? [78, 112, 52] : [110, 146, 66]);
+  }
+  for (let k = 0; k < 4; k++) {
+    const x0 = Math.floor(r() * W), len = 6 + Math.floor(r() * 18);
+    let x = x0;
+    for (let y = H - 3; y > H - 3 - len; y--) { if (r() < 0.35) x += r() < 0.5 ? -1 : 1; if (p.alpha(x, y)) { p.set(x, y, [86, 120, 60]); if (r() < 0.5 && p.alpha(x + 1, y)) p.set(x + 1, y, [116, 150, 70]); } }
+  }
+  return p;
+}
+
+function brokenCart(): Pix {
+  return strings([
+    "...........WWW......",
+    "..WWWWWWWW.www......",
+    ".wwwwwwwwwkddd......",
+    ".dddddddddd.........",
+    "kddddddddddkk.......",
+    "..kOk.....k..kkk....",
+    "..kkk.......kOOOk...",
+    "............kOkOk...",
+    ".............kkk....",
+  ], { ...WOOD, O: [150, 110, 70] });
+}
+
+function debris(r: Rnd): Pix {
+  const p = new Pix(22, 10);
+  for (let k = 0; k < 5; k++) {
+    const x = ri(r, 0, 14), y = ri(r, 2, 8), len = ri(r, 5, 8), slope = r() < 0.5 ? 0 : 1;
+    for (let i = 0; i < len; i++) { p.set(x + i, y - Math.floor(i * slope / 3), WOOD.W); p.set(x + i, y + 1 - Math.floor(i * slope / 3), WOOD.d); }
+  }
+  // a broken barrel on its side
+  p.rect(14, 3, 20, 8, WOOD.W); p.rect(14, 3, 14, 8, WOOD.k); p.rect(17, 3, 17, 8, WOOD.k); p.rect(18, 3, 20, 5, [0, 0, 0]);
+  for (let y = 3; y <= 5; y++) for (let x = 18; x <= 20; x++) p.clear(x, y);
+  p.set(2, 9, [96, 126, 66]); p.set(10, 9, [96, 126, 66]);
+  return p.outlined();
+}
+
 // ------------------------------------------------------------------ homesteads
 /** Small lean-to shed with a plank door and tools. */
 function shed(r: Rnd, theme: Theme, region: string): Pix {
@@ -1791,7 +1933,7 @@ export class BuildingSprites {
   }
 
   private key(s: Structure): string {
-    return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}:${s.form ?? ''}`;
+    return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}:${s.form ?? ''}:${s.ruined ? 'R' : ''}`;
   }
 
   get(s: Structure): HTMLCanvasElement {
@@ -1860,6 +2002,8 @@ export class BuildingSprites {
       case 'altar': p = altar(); break;
       case 'tombstone': p = tombstone(r); break;
       case 'board': p = board(r); break;
+      case 'brokencart': p = brokenCart(); break;
+      case 'debris': p = debris(r); break;
       case 'gatearch': p = gateArch(); break;
       case 'torch': p = torch(); break;
       case 'lookout': p = lookout(); break;
@@ -1870,7 +2014,7 @@ export class BuildingSprites {
       case 'campfire': p = campfire(); break;
       case 'stall': p = stall(r); break;
       case 'sign': p = sign(); break;
-      case 'fence': p = fence(s.w); break;
+      case 'fence': p = fence(s.w, r); break;
       case 'boat': p = boat(r); break;
       case 'fishrack': p = fishRack(r); break;
       case 'nets': p = nets(r); break;
@@ -1884,6 +2028,7 @@ export class BuildingSprites {
       case 'fencev': p = fenceV(s.h); break;
       default: p = prop(s.kind, r);
     }
+    if (s.ruined) p = dilapidate(p, r);
     c = p.toCanvas();
     this.cache.set(key, c);
     // outlined sprites are shifted by one pixel

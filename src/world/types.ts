@@ -164,7 +164,8 @@ export type StructureKind =
   // places to explore
   | 'pillar' | 'chest' | 'palisade' | 'palisadev' | 'altar' | 'tombstone' | 'board'
   // bandit camps
-  | 'gatearch' | 'torch' | 'lookout' | 'bonfire' | 'logseat' | 'table' | 'hiderack';
+  | 'gatearch' | 'torch' | 'lookout' | 'bonfire' | 'logseat' | 'table' | 'hiderack'
+  | 'brokencart' | 'debris';
 
 export interface Structure {
   kind: StructureKind;
@@ -182,6 +183,8 @@ export interface Structure {
    * coming forward on the left/right and the door in the inner corner.
    */
   form?: 'end' | 'endL' | 'endR' | 'L' | 'R';
+  /** An abandoned, falling-apart building. */
+  ruined?: boolean;
 }
 
 /** The tile in front of a building's entrance. */

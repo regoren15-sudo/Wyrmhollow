@@ -126,7 +126,7 @@ export class Villagers {
     const homes = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'stable', 'sawmill', 'guardhouse']);
     for (const st of w.structures) {
       if (!near(st.x, st.y)) continue;
-      if (homes.has(st.kind)) {
+      if (homes.has(st.kind) && !st.ruined) {
         const d = doorOf(st);
         if (isWalkable(w, d.x, d.y)) doors.push(d);
       }

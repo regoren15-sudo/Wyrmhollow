@@ -179,6 +179,7 @@ class Features {
     this.entrances();
     this.trails();
     this.wayside();
+    this.roadsideLitter();
   }
 
   private findNear(cx: number, cy: number, r: number, allowed: Biome[]): Pt | null {
@@ -426,6 +427,17 @@ class Features {
       // never close a gap between two buildings
       const open = (x: number, y: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => this.w.solid[this.i(x + dx, y + dy)]).length <= 1;
       const isHouse = st.kind === 'house';
+      // now and then a house stands empty and is falling apart, overgrown, with junk in the yard
+      if (isHouse && this.rnd() < 0.1) {
+        st.ruined = true;
+        for (const [dx, dy] of [[-1, h - 1], [w, h - 1], [-1, 0], [w, 0], [0, -1], [w - 1, -1], [1, h], [w - 2, h]]) {
+          const x = bx + dx, y = by + dy;
+          if (ok(x, y) && open(x, y) && this.rnd() < 0.6) this.w.deco[this.i(x, y)] = this.rnd() < 0.5 ? Deco.TallGrass : Deco.Bush;
+        }
+        const jx = this.rnd() < 0.5 ? bx - 2 : bx + w + 1;
+        if (ok(jx, by + h - 1) && open(jx, by + h - 1)) this.put(this.rnd() < 0.5 ? 'debris' : 'brokencart', jx, by + h - 1, 1, 1);
+        continue;
+      }
       // every household does something: its yard shows what (and some are simply quiet homes)
       const job = isHouse ? pick(this.rnd, JOBS[trait]) : WORKPLACE[st.kind] ?? { props: [] };
       if (job.big) {
@@ -1098,6 +1110,26 @@ class Features {
           this.put('lighthouse', x, y, 1, 1);
           this.addPoi('lighthouse', x, y + 1, 3);
         }
+      }
+    }
+  }
+
+  /** Life leaves marks along the roads: an abandoned cart, a pile of junk, a fallen trunk pushed to the side. */
+  private roadsideLitter(): void {
+    let n = 0;
+    const max = Math.round(this.size / 18);
+    for (const p of this.candidates(3, 120)) {
+      if (n >= max) break;
+      const { x, y } = p;
+      if (!this.inb(x, y, 4) || this.w.paving[this.i(x, y)] !== Paving.Road || !this.farFromPois(x, y, 14)) continue;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const sx = x + dx, sy = y + dy, L = this.lv(sx, sy);
+        if (!this.fits(sx, sy, 1, 1, L) || [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([ax, ay]) => this.w.solid[this.i(sx + ax, sy + ay)]).length) continue;
+        const roll = this.rnd();
+        if (roll < 0.4) this.w.deco[this.i(sx, sy)] = Deco.Log;
+        else this.put(roll < 0.7 ? 'brokencart' : 'debris', sx, sy, 1, 1);
+        n++;
+        break;
       }
     }
   }

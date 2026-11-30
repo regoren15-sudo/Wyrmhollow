@@ -390,23 +390,25 @@ function mushrooms(r: Rnd): Pix {
 function stump(): Pix {
   return Pix.from([
     ".dddddd.",
-    "dRrRRrRd",
-    "dRRrrRRd",
-    "TtTTtTTT",
-    "TtTTtTTT",
-    "TTtTTTtT",
-  ], { d: [100, 68, 42], R: [214, 170, 110], r: [180, 136, 84], T: [120, 80, 50], t: [90, 58, 36] }).outlined();
+    "dRrRrrRd",
+    "dRrrrRmd",
+    "TtTTtTmM",
+    "TtTfTTTm",
+    "TTffTTtT",
+  ], { d: [100, 68, 42], R: [190, 150, 100], r: [150, 112, 72], T: [112, 76, 48], t: [84, 54, 34], m: [96, 132, 60], M: [132, 170, 76], f: [226, 200, 150] }).outlined();
 }
 
 function log(): Pix {
   return Pix.from([
-    "..TTTTTTTTTTTTTTTTT.",
-    ".dTtTTTTtTTTTtTTTTTT",
+    "..........b.........",
+    "..mMmm...bb..mMm....",
+    "..TMmTTmTTTTmMmTmm..",
+    ".dTtTTTTtTTTTtTTTTTm",
     "dRrRtTTTTTTtTTTTTtTT",
-    "dRrRTTTtTTTTTTTTTTTT",
-    ".dTTTTTTTTTtTTTTtTTT",
+    "dRrRTTTtTTTTTTTTfTTT",
+    ".dTTTTTTTTTtTTTffTTT",
     "..TTTTTTTTTTTTTTTTT.",
-  ], { d: [100, 68, 42], R: [214, 170, 110], r: [180, 136, 84], T: [120, 80, 50], t: [80, 50, 32] }).outlined();
+  ], { d: [100, 68, 42], R: [196, 156, 104], r: [160, 120, 76], T: [112, 76, 48], t: [76, 48, 30], m: [96, 132, 60], M: [132, 170, 76], b: [100, 70, 44], f: [226, 200, 150] }).outlined();
 }
 
 function fern(r: Rnd): Pix {
@@ -612,7 +614,9 @@ export class NatureSprites {
     this.snowPines = variants(10, 8, (r) => pine(r, true));
     this.deadTrees = variants(4, 9, (r) => deadTree(r));
     const berries: (RGB | undefined)[] = [undefined, [230, 60, 70], [90, 110, 230], undefined, [250, 180, 220]];
-    this.bushes = variants(8, 10, (r, i) => bush(r, LEAVES[i % LEAVES.length], berries[i % berries.length]));
+    // a couple of them half dried-out
+    const DRY: Tone = [[104, 92, 50], [146, 126, 68], [184, 162, 94]];
+    this.bushes = variants(10, 10, (r, i) => bush(r, i >= 8 ? DRY : LEAVES[i % LEAVES.length], i >= 8 ? undefined : berries[i % berries.length]));
     this.cacti = variants(5, 11, (r) => cactus(r));
     Object.entries(ROCKS).forEach(([name, tone], k) => {
       this.rocks.set(name, {

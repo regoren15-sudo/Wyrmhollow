@@ -116,7 +116,7 @@ export class WorldScene extends Phaser.Scene {
     if (this.renderer.type === Phaser.WEBGL && cam.postFX) {
       try {
         const cm = cam.postFX.addColorMatrix();
-        cm.saturate(0.14);
+        cm.saturate(0.04);
         cm.contrast(0.07, true);
         cam.postFX.addVignette(0.5, 0.5, 0.95, 0.26);
       } catch { /* cosmetic only */ }
