@@ -133,6 +133,23 @@ const ICONS: Record<PoiKind, string[]> = {
     ".sst.",
     "sssst",
   ],
+  mine: [
+    ".ggggg.",
+    "gdddddg",
+    "gdkkkdg",
+    "gdkkkdg",
+    "gdkkkdg",
+    "TtTtTtT",
+  ],
+  temple: [
+    "...w...",
+    ".wwwww.",
+    "wwwwwww",
+    ".g.g.g.",
+    ".g.g.g.",
+    ".g.g.g.",
+    "ggggggg",
+  ],
   cairn: [
     "...d...",
     "...g...",
@@ -153,4 +170,4 @@ export function poiIcon(kind: PoiKind): HTMLCanvasElement {
   return c;
 }
 
-export const POI_ORDER: PoiKind[] = ['capital', 'village', 'port', 'castle', 'tower', 'darktower', 'ruins', 'cave', 'camp', 'lighthouse', 'oldoak', 'stones', 'shrine', 'totems', 'obelisk', 'cairn'];
+export const POI_ORDER: PoiKind[] = ['capital', 'village', 'port', 'castle', 'tower', 'darktower', 'ruins', 'cave', 'camp', 'lighthouse', 'oldoak', 'stones', 'shrine', 'totems', 'obelisk', 'cairn', 'mine', 'temple'];

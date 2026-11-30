@@ -923,6 +923,18 @@ function militaryTent(r: Rnd): Pix {
   return p.outlined();
 }
 
+function banditTent(r: Rnd): Pix {
+  const tones: [RGB, RGB][] = [[[96, 84, 72], [66, 58, 52]], [[110, 70, 60], [76, 48, 44]], [[84, 92, 70], [58, 64, 50]]];
+  const [l, d] = tones[ri(r, 0, 2)];
+  const p = new Pix(26, 19);
+  for (let y = 0; y < 19; y++) { const hw = 1 + y * 0.66; for (let x = Math.floor(13 - hw); x <= Math.ceil(12 + hw); x++) p.set(x, y, (x * 3 + y * 5) % 17 === 0 ? dk(l, 0.8) : x < 13 ? l : d); }
+  // patches sewn on
+  p.rect(7, 12, 9, 14, [150, 120, 80]); p.rect(16, 9, 18, 11, [120, 110, 120]);
+  for (let y = 9; y < 19; y++) { const hw = (y - 9) * 0.42; for (let x = Math.floor(13 - hw); x <= Math.ceil(12 + hw); x++) p.set(x, y, OUTLINE); }
+  p.rect(12, 0, 13, 1, [110, 72, 44]); p.rect(14, 0, 17, 2, [40, 36, 40]);
+  return p.outlined();
+}
+
 function tent(r: Rnd): Pix {
   const tones: [RGB, RGB][] = [[[196, 170, 120], [150, 124, 84]], [[127, 137, 98], [92, 101, 69]], [[170, 90, 70], [120, 60, 50]]];
   const [l, d] = tones[ri(r, 0, 2)];
@@ -1405,6 +1417,199 @@ function totem(r: Rnd): Pix {
   return p.outlined();
 }
 
+
+// ------------------------------------------------------------------ homesteads
+/** Small lean-to shed with a plank door and tools. */
+function shed(r: Rnd, theme: Theme, region: string): Pix {
+  const sp = randomSpec(r, theme, 2, 1, region);
+  const roofT = sp.roof === 'flat' ? sp.roofTint : sp.roofTint;
+  const W = 30, H = 26;
+  const p = new Pix(W, H);
+  const wood: RGB = pick(r, [[150, 104, 66], [130, 92, 60], [168, 118, 74]] as RGB[]);
+  // mono-pitch roof sloping to the front
+  for (let y = 0; y < 9; y++) for (let x = 0; x < W; x++) {
+    let c = mix(lt(roofT, 24), dk(roofT, 0.8), y / 9);
+    if (y % 3 === 2) c = dk(c, 0.8);
+    p.set(x, y, c);
+  }
+  for (let x = 0; x < W; x++) p.set(x, 8, dk(roofT, 0.5));
+  for (let y = 9; y < H; y++) for (let x = 1; x < W - 1; x++) {
+    let c = (x % 5 === 0) ? dk(wood, 0.75) : wood;
+    if (x > W - 5) c = dk(c, 0.75);
+    p.set(x, y, c);
+  }
+  p.rect(4, 12, 13, H - 1, dk(wood, 0.62)); p.rect(5, 13, 12, H - 1, dk(wood, 0.85)); // door
+  for (let y = 13; y < H; y += 4) p.rect(5, y, 12, y, dk(wood, 0.6));
+  p.set(11, 19, [200, 170, 80]);
+  // a rake and a scythe leaning on it
+  p.rect(19, 10, 19, H - 1, WOOD.d); p.rect(17, 10, 21, 10, [150, 150, 160]);
+  p.rect(24, 12, 24, H - 1, WOOD.d); p.rect(22, 11, 25, 11, [180, 184, 194]); p.set(21, 12, [180, 184, 194]);
+  return p.outlined();
+}
+
+function laundry(r: Rnd): Pix {
+  const p = new Pix(30, 20);
+  p.rect(1, 2, 1, 19, WOOD.d); p.rect(28, 2, 28, 19, WOOD.d);
+  for (let x = 1; x <= 28; x++) p.set(x, 3 + Math.round(Math.sin(((x - 1) / 27) * Math.PI) * 2), [200, 196, 186]);
+  const cloth: RGB[] = [[236, 232, 222], [110, 150, 196], [200, 90, 80], [230, 200, 110], [150, 180, 130]];
+  let x = 4;
+  while (x < 25) {
+    const w = ri(r, 3, 6), h = ri(r, 5, 9), c = pick(r, cloth);
+    const y0 = 4 + Math.round(Math.sin(((x + w / 2 - 1) / 27) * Math.PI) * 2);
+    p.rect(x, y0, x + w - 1, y0 + h, c); p.rect(x + w - 1, y0, x + w - 1, y0 + h, dk(c, 0.8)); p.rect(x, y0, x + w - 1, y0, lt(c, 20));
+    x += w + ri(r, 1, 2);
+  }
+  return p.outlined();
+}
+
+function chopBlock(): Pix {
+  return strings([
+    "........ss..",
+    ".......sS...",
+    "......dS....",
+    ".....d......",
+    "..WwwwwwW...",
+    ".WwoOoOowW..",
+    ".WkwwwwwkW..",
+    ".WWdWWdWWW.o",
+    ".WWdWWdWWWoO",
+    "..kkkkkkk..o",
+  ], { ...WOOD, s: [200, 204, 214], S: [140, 144, 156], o: [214, 170, 110], O: [176, 128, 78] });
+}
+
+function wheelbarrow(): Pix {
+  return strings([
+    "..ggggggg.......",
+    ".gGGGGGGGgddd...",
+    ".gwwwwwwwg...dd.",
+    "..ggggggg.......",
+    "...k..kkk.......",
+    "..kOk.k.........",
+    "..kkk...........",
+  ], { g: [110, 104, 100], G: [196, 160, 86], w: [150, 104, 66], d: WOOD.d, k: [60, 46, 36], O: [150, 110, 70] });
+}
+
+function beehive(): Pix {
+  return strings([
+    "...yYYy...",
+    "..yYyyYy..",
+    ".YyyYYyyY.",
+    ".kkkkkkkk.",
+    ".yYyyYyyY.",
+    ".YyyYYyyY.",
+    ".kkkkkkkk.",
+    ".yYyk.yyY.",
+    ".dd....dd.",
+    ".d......d.",
+  ], { y: [226, 190, 100], Y: [196, 156, 74], k: [150, 110, 50], d: WOOD.d });
+}
+
+function coop(r: Rnd): Pix {
+  const roofT: RGB = pick(r, [[168, 60, 56], [112, 78, 54], [96, 84, 80]] as RGB[]);
+  const p = new Pix(20, 20);
+  for (let y = 0; y < 7; y++) { const hw = 3 + y * 1.1; for (let x = Math.floor(10 - hw); x <= Math.ceil(9 + hw); x++) p.set(x, y, x < 10 ? lt(roofT, 16) : roofT); }
+  p.rect(3, 7, 16, 16, WOOD.W); for (let x = 3; x <= 16; x += 3) p.rect(x, 7, x, 16, WOOD.d);
+  p.rect(8, 11, 11, 16, [40, 30, 28]);
+  p.rect(4, 17, 4, 19, WOOD.d); p.rect(15, 17, 15, 19, WOOD.d);
+  // ramp
+  for (let k = 0; k < 4; k++) p.set(12 + k, 16 + k, WOOD.w);
+  return p.outlined();
+}
+
+function tools(): Pix {
+  return strings([
+    "sss.....S.",
+    "..d....SS.",
+    "..d...d...",
+    "..d..d..w.",
+    "..d.d...w.",
+    "..dd....w.",
+    "..d.....w.",
+    "kkkkkkkkkk",
+  ], { s: [180, 184, 194], S: [200, 204, 214], d: WOOD.d, w: WOOD.W, k: [90, 70, 50] });
+}
+
+// ------------------------------------------------------------------ places to explore
+function pillar(r: Rnd, theme: string): Pix {
+  const sand = theme === 'sand';
+  const l: RGB = sand ? [236, 212, 160] : [200, 198, 204], m: RGB = sand ? [206, 176, 124] : [164, 160, 170], d: RGB = sand ? [156, 124, 86] : [118, 114, 128];
+  const H = ri(r, 14, 34), broken = r() < 0.7;
+  const p = new Pix(14, H);
+  p.rect(1, H - 4, 12, H - 1, m); p.rect(1, H - 4, 12, H - 4, l);
+  for (let y = 4; y < H - 4; y++) for (let x = 3; x <= 10; x++) p.set(x, y, x < 5 ? l : x > 8 ? d : (x === 7 ? d : m));
+  if (broken) for (let x = 3; x <= 10; x++) for (let y = 4; y < 4 + ((x * 5) % 4) + 1; y++) p.clear(x, y);
+  else { p.rect(1, 0, 12, 3, m); p.rect(1, 0, 12, 0, l); }
+  for (let i = 0; i < 4; i++) { const x = ri(r, 3, 10), y = ri(r, H - 10, H - 2); if (p.alpha(x, y)) p.set(x, y, [107, 134, 81]); }
+  return p.outlined();
+}
+
+function chest(r: Rnd): Pix {
+  const old = r() < 0.5;
+  const wood: RGB = old ? [120, 84, 56] : [160, 100, 56], band: RGB = old ? [110, 104, 100] : [220, 180, 70];
+  return strings([
+    ".wwwwwwwwwww.",
+    "wWWWWWWWWWWWw",
+    "bbbbbbbbbbbbb",
+    "wWWWWyyWWWWWd",
+    "wWWWWykWWWWWd",
+    "bbbbbbbbbbbbb",
+    "wWWWWWWWWWWWd",
+    "ddddddddddddd",
+  ], { w: lt(wood, 30), W: wood, d: dk(wood, 0.6), b: band, y: [250, 220, 100], k: [40, 30, 20] });
+}
+
+function palisade(tiles: number): Pix {
+  const W = tiles * 16, H = 24;
+  const p = new Pix(W, H);
+  for (let x = 0; x < W; x += 4) {
+    const top = ((x * 7) % 3);
+    for (let y = top; y < H; y++) {
+      const c: RGB = x % 8 === 0 ? [140, 96, 58] : [120, 82, 50];
+      p.set(x, y, lt(c, 20)); p.set(x + 1, y, c); p.set(x + 2, y, c); p.set(x + 3, y, dk(c, 0.75));
+    }
+    p.set(x + 1, top, [196, 160, 110]); p.set(x + 2, top, [196, 160, 110]);
+  }
+  for (let x = 0; x < W; x++) { p.set(x, 9, [86, 60, 40]); p.set(x, 17, [86, 60, 40]); }
+  return p.outlined();
+}
+
+function palisadeV(tiles: number): Pix {
+  const W = 8, H = tiles * 16 + 12;
+  const p = new Pix(W, H);
+  for (let y = 0; y < H - 12; y += 4) for (let x = 0; x < W; x++) {
+    const c: RGB = [140, 96, 58];
+    p.set(x, y, [196, 160, 110]); p.set(x, y + 1, x < 3 ? lt(c, 16) : c); p.set(x, y + 2, c); p.set(x, y + 3, dk(c, 0.7));
+  }
+  for (let y = H - 12; y < H; y++) for (let x = 0; x < W; x++) p.set(x, y, x < 2 ? [160, 112, 70] : x > 5 ? [100, 68, 42] : [130, 88, 54]);
+  return p.outlined();
+}
+
+function altar(): Pix {
+  const p = new Pix(28, 18);
+  const l: RGB = [200, 198, 204], m: RGB = [160, 156, 166], d: RGB = [118, 114, 128];
+  p.rect(0, 10, 27, 17, m); p.rect(0, 10, 27, 10, l); p.rect(24, 10, 27, 17, d);
+  p.rect(3, 4, 24, 10, m); p.rect(3, 4, 24, 4, l); p.rect(21, 4, 24, 10, d);
+  // carved runes, glowing faintly
+  for (const x of [7, 11, 15, 19]) { p.set(x, 7, [120, 200, 230]); p.set(x + 1, 6, [120, 200, 230]); }
+  // offerings: candle stubs
+  p.rect(6, 1, 6, 3, [236, 230, 210]); p.set(6, 0, [255, 210, 90]); p.rect(20, 1, 20, 3, [236, 230, 210]); p.set(20, 0, [255, 210, 90]);
+  for (const [x, y] of [[2, 15], [12, 16], [22, 13]]) p.set(x, y, [107, 134, 81]);
+  return p.outlined();
+}
+
+function tombstone(r: Rnd): Pix {
+  const p = new Pix(12, 16);
+  const tone: RGB[] = [[170, 168, 176], [140, 138, 148], [104, 100, 112]];
+  if (r() < 0.5) { // rounded headstone
+    for (let y = 0; y < 14; y++) for (let x = 1; x < 11; x++) { if (y < 3 && Math.hypot(x - 5.5, y - 3) > 4.6) continue; p.set(x, y, x < 3 ? tone[0] : x > 8 ? tone[2] : tone[1]); }
+    p.rect(4, 5, 7, 5, tone[2]); p.rect(4, 8, 7, 8, tone[2]);
+  } else { // cross
+    p.rect(5, 0, 6, 13, tone[1]); p.rect(2, 3, 9, 4, tone[1]); p.set(5, 0, tone[0]); p.rect(2, 3, 2, 4, tone[0]);
+  }
+  p.rect(0, 13, 11, 15, [96, 120, 72]);
+  return p.outlined();
+}
+
 // ------------------------------------------------------------------ registry
 export class BuildingSprites {
   private cache = new Map<string, HTMLCanvasElement>();
@@ -1457,7 +1662,7 @@ export class BuildingSprites {
       case 'statue': p = statue(); break;
       case 'windmill': p = windmill(); break;
       case 'lighthouse': p = lighthouse(); break;
-      case 'tent': p = themeName === 'military' ? militaryTent(r) : tent(r); break;
+      case 'tent': p = themeName === 'military' ? militaryTent(r) : themeName === 'bandit' ? banditTent(r) : tent(r); break;
       case 'wall': p = curtainWall(s.w); break;
       case 'wallv': p = curtainWallV(s.h); break;
       case 'watchtower': p = watchtower(r); break;
@@ -1472,6 +1677,19 @@ export class BuildingSprites {
       case 'obelisk': p = obelisk(r, s.variant % 2 === 1); break;
       case 'totem': p = totem(r); break;
       case 'oldoak': p = ancientOak(r); break;
+      case 'shed': p = shed(r, theme, region); break;
+      case 'laundry': p = laundry(r); break;
+      case 'chopblock': p = chopBlock(); break;
+      case 'wheelbarrow': p = wheelbarrow(); break;
+      case 'beehive': p = beehive(); break;
+      case 'coop': p = coop(r); break;
+      case 'tools': p = tools(); break;
+      case 'pillar': p = pillar(r, themeName); break;
+      case 'chest': p = chest(r); break;
+      case 'palisade': p = palisade(s.w); break;
+      case 'palisadev': p = palisadeV(s.h); break;
+      case 'altar': p = altar(); break;
+      case 'tombstone': p = tombstone(r); break;
       case 'campfire': p = campfire(); break;
       case 'stall': p = stall(r); break;
       case 'sign': p = sign(); break;

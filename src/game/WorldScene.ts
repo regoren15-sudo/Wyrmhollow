@@ -17,8 +17,8 @@ interface LoadedChunk { ground: Phaser.GameObjects.Image; over: Phaser.GameObjec
 
 const DIRS: Record<Dir, Pt> = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, right: { x: 1, y: 0 }, left: { x: -1, y: 0 } };
 const DIR_ROW: Record<Dir, number> = { down: 0, up: 1, right: 2, left: 3 };
-const STEP_MS = 125;
-const RUN_MS = 72;
+const STEP_MS = 175;
+const RUN_MS = 100;
 /** How many tiles should fit across the shorter side of the screen. */
 const TILES_ACROSS = 17;
 

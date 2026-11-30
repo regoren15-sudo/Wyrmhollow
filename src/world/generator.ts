@@ -4,7 +4,7 @@ import { buildFeatures } from './poi';
 import { makeRegions } from './regions';
 import { Biome, Deco, RegionKind, World, canStep, isWalkable, isWaterBiome } from './types';
 
-export const DEFAULT_WORLD_SIZE = 768;
+export const DEFAULT_WORLD_SIZE = 1024;
 
 // Elevation thresholds (0..1)
 const DEEP = 0.2;

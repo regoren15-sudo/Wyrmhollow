@@ -97,6 +97,8 @@ export const enum Paving {
   Pasture = 8,
   /** Mine-cart rails. */
   Rail = 9,
+  /** Trodden yard in front of a house: bare earth, gravel and tufts. */
+  Yard = 10,
 }
 
 export interface RoadLine {
@@ -128,7 +130,7 @@ export function regionAt(w: World, x: number, y: number): Region | null {
 export type VillageTrait = 'fishing' | 'mining' | 'farming' | 'lumber' | 'market';
 
 export type PoiKind = 'capital' | 'village' | 'port' | 'castle' | 'tower' | 'darktower' | 'ruins' | 'cave' | 'camp' | 'lighthouse'
-  | 'oldoak' | 'stones' | 'shrine' | 'totems' | 'obelisk' | 'cairn';
+  | 'oldoak' | 'stones' | 'shrine' | 'totems' | 'obelisk' | 'cairn' | 'mine' | 'temple';
 
 export interface Poi {
   id: number;
@@ -152,7 +154,11 @@ export type StructureKind =
   // castle garrison
   | 'wall' | 'wallv' | 'watchtower' | 'guardhouse' | 'wagon' | 'weaponrack' | 'target' | 'banner'
   // regional landmarks
-  | 'menhir' | 'shrine' | 'cairn' | 'obelisk' | 'totem' | 'oldoak';
+  | 'menhir' | 'shrine' | 'cairn' | 'obelisk' | 'totem' | 'oldoak'
+  // homesteads
+  | 'shed' | 'laundry' | 'chopblock' | 'wheelbarrow' | 'beehive' | 'coop' | 'tools'
+  // places to explore
+  | 'pillar' | 'chest' | 'palisade' | 'palisadev' | 'altar' | 'tombstone';
 
 export interface Structure {
   kind: StructureKind;

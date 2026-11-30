@@ -50,7 +50,7 @@ Název: **Wyrmhollow** (česky Dračí sluj).
    - ✅ Cesty mezi sídly s mosty a schody, mapa světa s ikonami a legendou
    - ✅ Větší měřítko budov (domy 3–5 dlaždic, hrad 12×8), každý dům jiný (materiály, střechy, štíty, komíny, okenice…)
    - ✅ Kovárna, obchod, kaple, stodola, hostinec; styly podle krajiny (louky, les, sníh, poušť, pobřeží, město)
-   - ✅ Vesnice s dvorky, zahrádkami, pěšinkami a náměstím; svět 768×768, ostřejší obraz, širší záběr, běh
+   - ✅ Vesnice s dvorky, zahrádkami, pěšinkami a náměstím; svět 1024×1024, ostřejší obraz, širší záběr, běh
    - ✅ Obyvatelé podle typu vesnice, zvířata v ohradách, den a noc
    - ⏳ Mluvení s postavami, dialogy, obchod
 3. Tahový boj, monstra, úrovně
@@ -91,3 +91,12 @@ Název: **Wyrmhollow** (česky Dračí sluj).
     | Blata | vrby, suché stromy | prkna, došky | totemy |
     | Duny | palmy, kaktusy | nepálené cihly | obelisky |
     | Mrazivý kraj / Vysočina | smrky, skaliska | kámen, břidlice | mohyly |
+- Vesnice jako objekty na trávníku, málo polí, nic k objevování, přesuny příliš rychlé → vyřešeno:
+  - **Usedlosti:** každý dům má ušlapaný dvorek, věci u zdí (dřevo, sudy, náčiní, úly, kurník, kolečko,
+    špalek), někdy kůlnu nebo šňůru s prádlem, plot podél pozemku, zahrádku a ovocný strom za domem.
+  - **Pole:** zemědělská vesnice má 9–13 polí kolem dokola (pšenice, ječmen, zelenina, len, úhor), pastviny mezi nimi.
+  - **Místa k průzkumu:** rozsáhlé ruiny (zdi, sloupy, dlažba, hroby, truhly), opuštěné doly (koleje, vozík,
+    ruda), tábory banditů za palisádou, starobylé chrámy s oltářem, jeskyně s kostmi a pokladem; ke 60 %
+    vede z cesty pěšina s ukazatelem, ostatní jsou skryté. Truhly s poklady i mimo cesty.
+  - **Měřítko:** svět 1024×1024, vesnice od sebe ≥ 62 dlaždic, chůze 5,7 dlaždice/s (běh 10).
+  - Truhly zatím nejdou otevřít – obsah přijde s předměty (etapa 4).

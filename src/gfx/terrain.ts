@@ -545,8 +545,11 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
 
       if (pv === Paving.Field || pv === Paving.Garden) {
         const garden = pv === Paving.Garden;
-        const wheat = hash2(tx >> 2, ty >> 2, seed, 600) < 0.5;
-        const crop: RGB = wheat ? [226, 190, 90] : [112, 161, 86], cropD: RGB = wheat ? [180, 140, 60] : [76, 118, 65];
+        // each field block grows something else: wheat, barley, greens, flax, or lies fallow
+        const kindF = Math.floor(hash2(tx >> 2, ty >> 2, seed, 600) * 5);
+        const CROPS: [RGB, RGB][] = [[[226, 190, 90], [180, 140, 60]], [[214, 204, 130], [170, 160, 96]], [[112, 161, 86], [76, 118, 65]], [[150, 150, 200], [104, 120, 80]], [[124, 86, 54], [104, 70, 46]]];
+        const wheat = kindF < 2;
+        const [crop, cropD] = CROPS[kindF];
         for (let yy = 0; yy < 16; yy++)
           for (let xx = 0; xx < 16; xx++) {
             const gx = tx * TILE + xx, gy = ty * TILE + yy;
@@ -561,6 +564,7 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
               }
             } else {
               if (gy % 4 === 0) c = [96, 64, 42];
+              else if (wheat) c = (xx + gy) % 3 === 0 ? cropD : gy % 4 === 3 && (xx * 7 + gy) % 5 === 0 ? [240, 216, 130] : crop;
               else if (gy % 4 === 2) c = (xx + (gy >> 2)) % 3 === 0 ? cropD : crop;
               else if (gy % 4 === 1 && (xx + (gy >> 2)) % 3 === 1) c = crop;
             }
@@ -598,6 +602,31 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
               return !isPlaza(tx + Math.floor(nx / 16), ty + Math.floor(ny / 16)) && !inside(((nx % 16) + 16) % 16, ((ny % 16) + 16) % 16);
             };
             if (edgeNear(1, 0) || edgeNear(-1, 0) || edgeNear(0, 1) || edgeNear(0, -1)) c = [124, 116, 108];
+            p.set(X + xx, Y + yy, c);
+          }
+        continue;
+      }
+
+      if (pv === Paving.Yard) {
+        // trodden earth in front of a house: soft outline, gravel, a few tufts left
+        const isYard = (x: number, y: number) => { const v = pavingAt(w, x, y); return v === Paving.Yard || v === Paving.Path; };
+        for (let yy = 0; yy < 16; yy++)
+          for (let xx = 0; xx < 16; xx++) {
+            const gx = tx * TILE + xx, gy = ty * TILE + yy;
+            const fx = gx / TILE - 0.5, fy = gy / TILE - 0.5;
+            const x0 = Math.floor(fx), y0 = Math.floor(fy);
+            let u = fx - x0, v = fy - y0;
+            u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+            const val = (isYard(x0, y0) ? (1 - u) * (1 - v) : 0) + (isYard(x0 + 1, y0) ? u * (1 - v) : 0) + (isYard(x0, y0 + 1) ? (1 - u) * v : 0) + (isYard(x0 + 1, y0 + 1) ? u * v : 0);
+            const n = nz.noise(gx * 0.15, gy * 0.15) * 0.3 + nz.noise(gx * 0.5, gy * 0.5) * 0.12;
+            const t = val + n;
+            if (t < 0.42) continue;
+            const h = hash2(gx, gy, seed, 630);
+            let c: RGB = t < 0.52 ? (bayer(gx, gy) < 0.5 ? [140, 132, 86] : PAL.d1) : PAL.d1;
+            if (t > 0.6 && nz.noise(gx * 0.3 + 40, gy * 0.3) > 0.35) c = [186, 140, 90];
+            if (h < 0.04) c = [150, 146, 150];
+            else if (h < 0.06) c = [196, 190, 186];
+            else if (h > 0.985 && t < 0.75) c = [96, 132, 70];
             p.set(X + xx, Y + yy, c);
           }
         continue;
@@ -882,7 +911,8 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
       }
     }
   const BUILDING = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'ruins', 'well', 'statue', 'stall', 'tent', 'stable', 'sawmill', 'mine', 'fishrack', 'nets', 'logpile', 'scarecrow',
-    'wall', 'wallv', 'watchtower', 'guardhouse', 'wagon', 'banner', 'menhir', 'shrine', 'obelisk', 'totem', 'oldoak', 'cairn', 'target', 'weaponrack']);
+    'wall', 'wallv', 'watchtower', 'guardhouse', 'wagon', 'banner', 'menhir', 'shrine', 'obelisk', 'totem', 'oldoak', 'cairn', 'target', 'weaponrack',
+    'shed', 'laundry', 'coop', 'beehive', 'pillar', 'palisade', 'palisadev', 'altar', 'tombstone']);
   for (const st of structuresNear(w, cx, cy)) {
     const img = buildings.get(st);
     const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
@@ -985,6 +1015,7 @@ export function renderOverview(w: World): HTMLCanvasElement {
       else if (pv === Paving.Path) c = [200, 160, 110];
       else if (pv === Paving.Garden) c = [136, 146, 85];
       else if (pv === Paving.Pasture) c = [130, 154, 94];
+      else if (pv === Paving.Yard) c = [176, 140, 96];
       else if (pv === Paving.Rail) c = [110, 100, 100];
       p.set(x, y, cliff && !pv ? [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6] : pv || w.solid[i] ? c : [c[0] * f, c[1] * f, c[2] * f]);
     }

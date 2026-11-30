@@ -17,6 +17,7 @@ const STRINGS = {
       capital: 'Hlavní město', village: 'Vesnice', port: 'Přístav', castle: 'Hrad', tower: 'Strážní věž',
       darktower: 'Věž temného mága', ruins: 'Ruiny', cave: 'Jeskyně', camp: 'Tábor banditů', lighthouse: 'Maják',
       oldoak: 'Prastarý dub', stones: 'Kamenný kruh', shrine: 'Lesní svatyně', totems: 'Kruh totemů', obelisk: 'Obelisk', cairn: 'Mohyla',
+      mine: 'Opuštěný důl', temple: 'Starobylý chrám',
     },
     regionKind: {
       oakvale: 'Dubové údolí', birchwood: 'Březový kraj', goldwood: 'Zlatolesí', pinewood: 'Temné bory', heath: 'Vřesoviště',
@@ -40,6 +41,7 @@ const STRINGS = {
       capital: 'Capital', village: 'Village', port: 'Harbour', castle: 'Castle', tower: 'Watchtower',
       darktower: 'Dark mage tower', ruins: 'Ruins', cave: 'Cave', camp: 'Bandit camp', lighthouse: 'Lighthouse',
       oldoak: 'Ancient oak', stones: 'Stone circle', shrine: 'Forest shrine', totems: 'Totem circle', obelisk: 'Obelisk', cairn: 'Cairn',
+      mine: 'Abandoned mine', temple: 'Ancient temple',
     },
     regionKind: {
       oakvale: 'Oak vale', birchwood: 'Birchlands', goldwood: 'Goldenwood', pinewood: 'Dark pinewood', heath: 'Heathland',
@@ -82,7 +84,7 @@ export function poiTitle(p: Poi): string {
   const n = p.name;
   if (lang === 'cs') {
     const pre: Partial<Record<Poi['kind'], string>> = { castle: 'Hrad', tower: 'Věž', darktower: 'Věž', ruins: 'Ruiny', cave: 'Jeskyně', camp: 'Tábor', lighthouse: 'Maják',
-      oldoak: 'Prastarý dub', stones: 'Kamenný kruh', shrine: 'Svatyně', totems: 'Totemy', obelisk: 'Obelisk', cairn: 'Mohyla' };
+      oldoak: 'Prastarý dub', stones: 'Kamenný kruh', shrine: 'Svatyně', totems: 'Totemy', obelisk: 'Obelisk', cairn: 'Mohyla', mine: 'Důl', temple: 'Chrám' };
     return pre[p.kind] ? `${pre[p.kind]} ${n}` : n;
   }
   switch (p.kind) {
@@ -98,6 +100,8 @@ export function poiTitle(p: Poi): string {
     case 'totems': return `${n} Totems`;
     case 'obelisk': return `${n} Obelisk`;
     case 'cairn': return `${n} Cairn`;
+    case 'mine': return `${n} Mine`;
+    case 'temple': return `Temple of ${n}`;
     default: return n;
   }
 }

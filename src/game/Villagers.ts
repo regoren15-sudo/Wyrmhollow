@@ -141,7 +141,7 @@ export class Villagers {
       for (let x = poi.x - R; x <= poi.x + R; x++) {
         const v = w.paving[y * w.size + x];
         if (v === Paving.Plaza && isWalkable(w, x, y)) square.push({ x, y });
-        if ((v === Paving.Dock || v === Paving.Field || v === Paving.Rail) && isWalkable(w, x, y)) work.push({ x, y });
+        if ((v === Paving.Dock || v === Paving.Field || v === Paving.Rail || (v === Paving.Yard && (x + y) % 3 === 0)) && isWalkable(w, x, y)) work.push({ x, y });
       }
     return { poi, doors, square, work, npcs: [], animals: [] };
   }

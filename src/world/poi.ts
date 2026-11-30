@@ -1,7 +1,7 @@
 import { NameGen } from './names';
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
-import { Biome, Deco, Paving, Poi, PoiKind, Region, Structure, StructureKind, VillageTrait, World, doorOf, isBlockingDeco, isWaterBiome } from './types';
+import { Biome, Deco, Paving, Poi, PoiKind, Region, Structure, StructureKind, VillageTrait, World, doorOf, isBlockingDeco, isWalkable as isWalkableTile, isWaterBiome } from './types';
 
 const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
 
@@ -124,24 +124,25 @@ class Features {
 
     // capital: the best flat spot 50+ tiles away
     for (const p of this.candidates(6, 10)) {
-      if (Math.hypot(p.x - start.x, p.y - start.y) < 70 || Math.hypot(p.x - c, p.y - c) > this.size * 0.32) continue;
+      if (Math.hypot(p.x - start.x, p.y - start.y) < 90 || Math.hypot(p.x - c, p.y - c) > this.size * 0.32) continue;
       if (this.flat(p.x, p.y, 6, [Biome.Grass, Biome.Forest, Biome.Hills]) && this.capital(p.x, p.y)) break;
     }
-    const villages = Math.round(this.size / 52);
+    const villages = Math.round(this.size / 60);
     for (const p of this.candidates(5, 20)) {
       if (this.w.pois.filter((q) => q.kind === 'village').length >= villages) break;
-      if (!this.farFromPois(p.x, p.y, 48)) continue;
+      if (!this.farFromPois(p.x, p.y, 62)) continue;
       if (this.flat(p.x, p.y, 3, [Biome.Grass, Biome.Forest, Biome.Hills, Biome.Sand, Biome.Desert, Biome.Snow])) this.village(p.x, p.y, 'village', false);
     }
-    this.ports(3);
+    this.ports(4);
     for (const p of this.candidates(7, 30)) {
-      if (this.w.pois.filter((q) => q.kind === 'castle').length >= Math.round(this.size / 150)) break;
+      if (this.w.pois.filter((q) => q.kind === 'castle').length >= Math.round(this.size / 170)) break;
       if (!this.farFromPois(p.x, p.y, 55)) continue;
       if (this.lv(p.x, p.y) >= 1 && this.flat(p.x, p.y, 3, [Biome.Grass, Biome.Hills, Biome.Forest, Biome.Snow])) this.castle(p.x, p.y);
     }
     this.wild();
     this.landmarks();
     this.roads();
+    this.trails();
     this.wayside();
   }
 
@@ -236,6 +237,7 @@ class Features {
         for (let x = x0; x <= x1; x++) this.w.solid[this.i(x, by + hgt - 1)] = 0;
       }
       this.doors.push(door);
+      if (['house', 'inn', 'smithy', 'shop', 'barn', 'stable', 'chapel'].includes(kind)) this.homes.push({ st, door });
       // a few things leaning against the front wall
       for (const sx of [bx - 1, bx + wdt]) {
         if (sx === door.x && by + hgt - 1 === door.y) continue;
@@ -245,7 +247,7 @@ class Features {
         }
       }
       // sometimes a fenced vegetable garden beside the house
-      if (kind === 'house' && this.rnd() < 0.35) {
+      if (kind === 'house' && this.rnd() < 0.5) {
         const gw = 3, gh = 2, gx = this.rnd() < 0.5 ? bx - gw - 1 : bx + wdt + 1, gy = by + hgt - gh;
         const blocks = door.x >= gx - 1 && door.x <= gx + gw && door.y >= gy - 1 && door.y <= gy + gh;
         if (!blocks && this.room(gx, gy - 1, gw, gh + 1, L, 0)) {
@@ -259,6 +261,80 @@ class Features {
   }
 
   private doors: Pt[] = [];
+  /** Buildings of the settlement being laid out, for their yards. */
+  private homes: { st: Structure; door: Pt }[] = [];
+
+  private shuffle<T>(a: T[]): T[] {
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  }
+
+  /**
+   * Give every house its own surroundings: a trodden yard in front, things against the walls
+   * (woodpiles, barrels, tools, beehives...), sometimes a shed or a washing line, a fence along
+   * one side and a fruit tree behind.
+   */
+  private homesteads(L: number, trait: VillageTrait): void {
+    const pool: Record<VillageTrait, StructureKind[]> = {
+      farming: ['woodpile', 'hay', 'wheelbarrow', 'coop', 'beehive', 'barrel', 'tools', 'chopblock', 'hay'],
+      fishing: ['barrel', 'crate', 'nets', 'tools', 'woodpile', 'barrel', 'chopblock'],
+      lumber: ['woodpile', 'chopblock', 'tools', 'barrel', 'wheelbarrow', 'woodpile'],
+      mining: ['crate', 'barrel', 'ore', 'tools', 'woodpile', 'wheelbarrow'],
+      market: ['crate', 'barrel', 'flowers', 'bench', 'woodpile', 'beehive', 'crate'],
+    };
+    for (const { st, door } of this.homes) {
+      const bx = st.x, by = st.y, w = st.w, h = st.h;
+      const keep = new Set<number>();
+      for (const [dx, dy] of [[0, 0], [0, 1], [0, 2], [-1, 0], [1, 0], [-1, 1], [1, 1]]) keep.add(this.i(door.x + dx, door.y + dy));
+      const ok = (x: number, y: number) => this.inb(x, y, 3) && !keep.has(this.i(x, y)) && this.fits(x, y, 1, 1, L);
+      // never close a gap between two buildings
+      const open = (x: number, y: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => this.w.solid[this.i(x + dx, y + dy)]).length <= 1;
+      const isHouse = st.kind === 'house';
+      // a shed or a washing line beside or behind the house
+      if (isHouse && this.rnd() < 0.5) {
+        const k: StructureKind = this.rnd() < 0.55 ? 'shed' : 'laundry';
+        for (const [x, y] of this.shuffle([[bx - 3, by + h - 1], [bx + w + 1, by + h - 1], [bx, by - 2], [bx + w - 2, by - 2]])) {
+          if (ok(x, y) && ok(x + 1, y) && open(x, y) && open(x + 1, y)) { this.put(k, x, y, 2, 1); break; }
+        }
+      }
+      // small things against the walls
+      const ring: Pt[] = [];
+      for (let y = by; y < by + h; y++) ring.push({ x: bx - 1, y }, { x: bx + w, y });
+      for (let x = bx; x < bx + w; x++) ring.push({ x, y: by - 1 });
+      let n = (isHouse ? 1 : 0) + Math.floor(this.rnd() * 3);
+      for (const c of this.shuffle(ring)) {
+        if (n <= 0) break;
+        if (ok(c.x, c.y) && open(c.x, c.y)) { this.put(pick(this.rnd, pool[trait]), c.x, c.y, 1, 1); n--; }
+      }
+      // a fence along one side of the plot
+      if (isHouse && this.rnd() < 0.45) {
+        const fx = this.rnd() < 0.5 ? bx - 2 : bx + w + 1;
+        let fine = true;
+        for (let y = by; y <= by + h; y++) if (!ok(fx, y) || !open(fx, y)) fine = false;
+        if (fine) this.put('fencev', fx, by, 1, h + 1, true, 0);
+      }
+      // fruit tree or a bush behind
+      if (this.rnd() < 0.45) {
+        const x = bx + Math.floor(this.rnd() * w), y = by - 2;
+        if (ok(x, y) && open(x, y) && ok(x, y + 1)) this.w.deco[this.i(x, y)] = this.rnd() < 0.6 ? Deco.Tree : Deco.Bush;
+      }
+      // trodden yard in front (and in the inner corner of an L)
+      const yard = (x: number, y: number) => {
+        const i = this.i(x, y);
+        if (!this.inb(x, y, 2) || this.w.solid[i] || this.w.paving[i] || this.w.level[i] !== L || isWaterBiome(this.w.biome[i]) || this.w.biome[i] === Biome.Mountain) return;
+        this.w.paving[i] = Paving.Yard;
+        if (this.w.deco[i] !== Deco.Peak) this.w.deco[i] = Deco.None;
+      };
+      for (let x = bx - 1; x <= bx + w; x++) {
+        yard(x, by + h);
+        if (this.rnd() < 0.6 && x > bx - 1 && x < bx + w) yard(x, by + h + 1);
+      }
+      for (let y = by; y < by + h; y++) for (let x = bx; x < bx + w; x++) if (!this.w.solid[this.i(x, y)]) yard(x, y);
+      yard(door.x, door.y);
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, 1]]) if (this.rnd() < 0.6) yard(door.x + dx, door.y + dy);
+    }
+    this.homes = [];
+  }
 
   /** Footpaths from every door to the square, a road or another path. */
   private footpaths(L: number): void {
@@ -277,7 +353,7 @@ class Features {
           const i = this.i(nx, ny);
           const pv = this.w.paving[i];
           if (pv === Paving.Plaza || pv === Paving.Path || pv === Paving.Road) { came.set(key(nx, ny), key(c.x, c.y)); goal = { x: nx, y: ny }; break; }
-          if (this.w.solid[i] || pv || this.w.level[i] !== L || isWaterBiome(this.w.biome[i]) || this.w.biome[i] === Biome.Mountain) continue;
+          if (this.w.solid[i] || (pv && pv !== Paving.Yard) || this.w.level[i] !== L || isWaterBiome(this.w.biome[i]) || this.w.biome[i] === Biome.Mountain) continue;
           came.set(key(nx, ny), key(c.x, c.y));
           q.push({ x: nx, y: ny });
         }
@@ -287,7 +363,7 @@ class Features {
       for (let k = came.get(key(goal.x, goal.y))!; k !== -1 && k !== undefined; k = came.get(k)!) {
         const x = (k % (2 * R + 1)) - R + d.x, y = Math.floor(k / (2 * R + 1)) - R + d.y;
         const i = this.i(x, y);
-        if (!this.w.paving[i]) { this.w.paving[i] = Paving.Path; this.w.deco[i] = Deco.None; }
+        if (!this.w.paving[i] || this.w.paving[i] === Paving.Yard) { this.w.paving[i] = Paving.Path; this.w.deco[i] = Deco.None; }
         line.push([x, y]);
       }
       if (line.length > 1) this.w.roads.push({ kind: 'path', pts: line });
@@ -295,25 +371,27 @@ class Features {
     this.doors = [];
   }
 
-  private fields(cx: number, cy: number, r: number, L: number, n: number): void {
+  private fields(cx: number, cy: number, rMin: number, rMax: number, L: number, n: number): void {
     let made = 0;
-    for (let tries = 0; tries < 30 && made < n; tries++) {
-      const a = this.rnd() * Math.PI * 2;
-      const fw = 4 + Math.floor(this.rnd() * 3), fh = 3 + Math.floor(this.rnd() * 2);
+    for (let tries = 0; tries < n * 14 && made < n; tries++) {
+      const a = this.rnd() * Math.PI * 2, r = rMin + this.rnd() * (rMax - rMin);
+      const fw = 4 + Math.floor(this.rnd() * 4), fh = 3 + Math.floor(this.rnd() * 3);
       const x = Math.round(cx + Math.cos(a) * r - fw / 2), y = Math.round(cy + Math.sin(a) * r * 0.85 - fh / 2);
-      if (!this.room(x, y - 1, fw, fh + 1, L, 1)) continue;
+      const fenced = this.rnd() < 0.35;
+      // fields may lie on a neighbouring terrace too
+      const FL = this.inb(x, y, 3) ? this.lv(x, y) : L;
+      if (Math.abs(FL - L) > 1 || !this.room(x, y - (fenced ? 1 : 0), fw, fh + (fenced ? 1 : 0), FL, 1)) continue;
       let ok = true;
       for (let yy = y; yy < y + fh && ok; yy++) for (let xx = x; xx < x + fw; xx++) if (![Biome.Grass, Biome.Forest, Biome.Hills].includes(this.b(xx, yy))) ok = false;
       if (!ok) continue;
       for (let yy = y; yy < y + fh; yy++) for (let xx = x; xx < x + fw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Field; this.w.deco[this.i(xx, yy)] = Deco.None; }
-      this.put('fence', x, y - 1, fw, 1, true, 0);
-      if (this.rnd() < 0.5 && this.fits(x + fw, y + fh - 1, 1, 1, L)) this.put('hay', x + fw, y + fh - 1, 1, 1);
-      if (this.rnd() < 0.5) this.put('scarecrow', x + Math.floor(fw / 2), y + Math.floor(fh / 2), 1, 1);
+      if (fenced) this.put('fence', x, y - 1, fw, 1, true, 0);
+      if (this.rnd() < 0.4 && this.fits(x + fw, y + fh - 1, 1, 1, FL)) this.put(this.rnd() < 0.7 ? 'hay' : 'wheelbarrow', x + fw, y + fh - 1, 1, 1);
+      if (this.rnd() < 0.35) this.put('scarecrow', x + Math.floor(fw / 2), y + Math.floor(fh / 2), 1, 1);
       made++;
     }
   }
 
-  /** Lamps and benches on the rim of the square. */
   private squareProps(cx: number, cy: number, r: number, L: number, n: number): void {
     let made = 0;
     for (let tries = 0; tries < 40 && made < n; tries++) {
@@ -539,11 +617,13 @@ class Features {
 
     this.squareProps(cx, cy, square, L, 3);
     if (this.fits(cx - square - 1, cy + square + 1, 1, 1, L)) this.put('sign', cx - square - 1, cy + square + 1, 1, 1, true, 0);
+    this.homesteads(L, trait);
     this.footpaths(L);
     if (trait === 'farming') {
-      this.fields(cx, cy, 16, L, 3 + Math.floor(this.rnd() * 2));
-      for (let k = 0; k < 2; k++) this.pasture(cx, cy, L, 13 + k * 3);
-    } else if (trait !== 'fishing' && trait !== 'mining') this.fields(cx, cy, 15, L, trait === 'market' ? 2 : 1);
+      // a patchwork of fields all round the village, pastures in between
+      for (let k = 0; k < 2; k++) this.pasture(cx, cy, L, 13 + k * 4);
+      this.fields(cx, cy, 11, 26, L, 9 + Math.floor(this.rnd() * 5));
+    } else if (trait !== 'fishing' && trait !== 'mining') this.fields(cx, cy, 12, 19, L, trait === 'market' ? 3 : 2);
     if ((trait === 'farming' && this.rnd() < 0.75) || (trait === 'market' && this.rnd() < 0.3)) {
       for (let tries = 0; tries < 20; tries++) {
         const a = this.rnd() * Math.PI * 2, x = Math.round(cx + Math.cos(a) * 15), y = Math.round(cy + Math.sin(a) * 13);
@@ -571,8 +651,9 @@ class Features {
     for (const [k, bw, bh] of [['inn', 5, 3], ['smithy', 4, 3], ['shop', 4, 3], ['shop', 4, 3], ['chapel', 3, 4], ['inn', 5, 3]] as [StructureKind, number, number][]) this.building(k, cx, cy, bw, bh, L, 5, 12);
     for (let k = 0; k < 14; k++) this.building('house', cx, cy, this.rnd() < 0.5 ? 4 : 3, this.rnd() < 0.5 ? 3 : 2, L, 5, 17);
     this.squareProps(cx, cy, 3, L, 6);
+    this.homesteads(L, 'market');
     this.footpaths(L);
-    this.fields(cx, cy, 21, L, 3);
+    this.fields(cx, cy, 19, 27, L, 6);
     this.endpoints.set(poi.id, { x: cx, y: cy + 2 });
     return true;
   }
@@ -709,44 +790,123 @@ class Features {
   private wild(): void {
     const count = (k: PoiKind) => this.w.pois.filter((p) => p.kind === k).length;
     const s = this.size / 512;
+    const open: Biome[] = [Biome.Grass, Biome.Hills, Biome.Forest, Biome.Snow, Biome.Desert, Biome.Sand];
     for (const p of this.candidates(4, 50)) {
       const x = p.x, y = p.y;
-      if (!this.inb(x, y, 8) || !this.mainland[this.i(x, y)]) continue;
+      if (!this.inb(x, y, 10) || !this.mainland[this.i(x, y)]) continue;
       const bb = this.b(x, y);
-      // caves: a walkable spot right below a mountain wall
-      if (count('cave') < 7 * s && this.b(x, y - 1) === Biome.Mountain && bb !== Biome.Mountain && !isWaterBiome(bb) && this.farFromPois(x, y, 28)
-          && this.flat(x, y + 1, 1, [Biome.Grass, Biome.Hills, Biome.Forest, Biome.Snow, Biome.Desert, Biome.Sand])) {
-        this.clear(x, y, 1);
+      const L = this.lv(x, y);
+      const underRock = this.b(x, y - 1) === Biome.Mountain && bb !== Biome.Mountain && !isWaterBiome(bb);
+      const wantMine = hash2(x, y, this.w.seed, 61) < 0.45 && count('mine') < 6 * s;
+      // caves: a walkable spot right below a mountain wall; bones and sometimes a chest at the mouth
+      if (!wantMine && count('cave') < 8 * s && underRock && this.farFromPois(x, y, 26) && this.flat(x, y + 1, 1, open)) {
+        this.clear(x, y, 2);
         for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [0, -2]]) if (this.inb(x + dx, y + dy)) this.w.deco[this.i(x + dx, y + dy)] = Deco.None;
         this.w.structures.push({ kind: 'cave', x, y: y - 1, w: 1, h: 1, variant: 0 });
+        for (const [dx, dy] of [[-2, 1], [2, 2], [-1, 3]]) if (this.fits(x + dx, y + dy, 1, 1, L) && this.rnd() < 0.6) this.w.deco[this.i(x + dx, y + dy)] = this.rnd() < 0.5 ? Deco.Bones : Deco.SmallRock;
+        if (this.rnd() < 0.5 && this.fits(x + 2, y, 1, 1, L)) this.put('chest', x + 2, y, 1, 1);
+        else if (this.fits(x - 2, y + 1, 1, 1, L)) this.put('campfire', x - 2, y + 1, 1, 1);
         this.addPoi('cave', x, y, 3);
+        continue;
+      }
+      // abandoned mines: a timbered tunnel in the rock, rusty rails, a tipped cart, ore and junk
+      if (count('mine') < 6 * s && underRock && this.farFromPois(x, y, 30) && this.flat(x, y + 2, 2, open)) {
+        this.clear(x, y + 2, 3);
+        for (const [dx, dy] of [[-1, 0], [0, 0], [1, 0], [-1, -1], [0, -1], [1, -1], [0, -2]]) if (this.inb(x + dx, y - 1 + dy)) this.w.deco[this.i(x + dx, y - 1 + dy)] = Deco.None;
+        this.w.structures.push({ kind: 'mine', x, y: y - 1, w: 1, h: 1, variant: 0 });
+        for (let k = 0; k < 5; k++) if (this.fits(x, y + k, 1, 1, L) && (k < 3 || this.rnd() < 0.6)) { this.w.paving[this.i(x, y + k)] = Paving.Rail; this.w.deco[this.i(x, y + k)] = Deco.None; }
+        const junk: StructureKind[] = ['minecart', 'ore', 'ore', 'crate', 'tools', 'barrel', 'woodpile'];
+        for (let n = 0, t = 0; n < 5 && t < 30; t++) {
+          const ox = x + Math.floor(this.rnd() * 7) - 3, oy = y + Math.floor(this.rnd() * 4);
+          if (ox !== x && this.fits(ox, oy, 1, 1, L)) { this.put(junk[n % junk.length], ox, oy, 1, 1); n++; }
+        }
+        if (this.rnd() < 0.6 && this.fits(x + 3, y + 1, 1, 1, L)) this.put('chest', x + 3, y + 1, 1, 1);
+        this.addPoi('mine', x, y + 1, 4);
         continue;
       }
       if (count('darktower') < 1 && bb === Biome.Swamp && this.farFromPois(x, y, 40) && this.flat(x, y, 2, [Biome.Swamp])) {
         this.clear(x, y, 3);
         this.put('darktower', x, y, 1, 1);
+        for (const [dx, dy] of [[-2, 1], [2, 1], [-1, 2]]) if (this.fits(x + dx, y + dy, 1, 1, L)) this.put('tombstone', x + dx, y + dy, 1, 1);
         this.addPoi('darktower', x, y + 1, 4);
         continue;
       }
-      if (count('tower') < 4 * s && (bb === Biome.Hills || bb === Biome.Grass) && this.lv(x, y) >= 1 && this.farFromPois(x, y, 35) && this.flat(x, y, 2, [Biome.Hills, Biome.Grass, Biome.Forest])) {
+      if (count('tower') < 4 * s && (bb === Biome.Hills || bb === Biome.Grass) && L >= 1 && this.farFromPois(x, y, 35) && this.flat(x, y, 2, [Biome.Hills, Biome.Grass, Biome.Forest])) {
         this.clear(x, y, 2);
         this.put('tower', x, y, 1, 1);
+        if (this.fits(x + 1, y + 1, 1, 1, L)) this.put('crate', x + 1, y + 1, 1, 1);
         this.addPoi('tower', x, y + 1, 3);
         continue;
       }
-      if (count('ruins') < 6 * s && (bb === Biome.Forest || bb === Biome.Grass || bb === Biome.Desert || bb === Biome.Hills) && this.farFromPois(x, y, 30) && this.flat(x, y, 2, [Biome.Forest, Biome.Grass, Biome.Desert, Biome.Hills, Biome.Sand])) {
-        this.clear(x, y, 3);
-        this.put('ruins', x - 1, y - 1, 3, 2);
-        this.addPoi('ruins', x, y + 1, 4);
+      // ruins: broken walls, fallen columns, an overgrown floor, rubble - and often something left behind
+      if (count('ruins') < 8 * s && (bb === Biome.Forest || bb === Biome.Grass || bb === Biome.Desert || bb === Biome.Hills) && this.farFromPois(x, y, 28)
+          && this.flat(x, y, 4, [Biome.Forest, Biome.Grass, Biome.Desert, Biome.Hills, Biome.Sand])) {
+        const sand = bb === Biome.Desert;
+        this.clear(x, y, 4);
+        for (let yy = y - 2; yy <= y + 2; yy++) for (let xx = x - 3; xx <= x + 3; xx++) if (this.rnd() < 0.55 && this.fits(xx, yy, 1, 1, L)) this.w.paving[this.i(xx, yy)] = Paving.Plaza;
+        const placeAt = (k: StructureKind, ox: number, oy: number, w = 1, h = 1) => {
+          for (let yy = oy; yy < oy + h; yy++) for (let xx = ox; xx < ox + w; xx++) this.w.paving[this.i(xx, yy)] = Paving.None;
+          if (!this.fits(ox, oy, w, h, L)) return false;
+          const st = this.put(k, ox, oy, w, h);
+          if (sand) st.theme = 'sand';
+          return true;
+        };
+        placeAt('ruins', x - 1, y - 3, 3, 2);
+        if (this.rnd() < 0.7) placeAt('ruins', x + 3, y - 1, 3, 2);
+        if (this.rnd() < 0.5) placeAt('ruins', x - 5, y, 3, 2);
+        for (let k = 0; k < 6; k++) placeAt('pillar', x - 3 + Math.floor(this.rnd() * 7), y - 2 + Math.floor(this.rnd() * 5));
+        for (let k = 0; k < 8; k++) {
+          const rx = x - 5 + Math.floor(this.rnd() * 11), ry = y - 4 + Math.floor(this.rnd() * 9);
+          if (this.fits(rx, ry, 1, 1, L)) this.w.deco[this.i(rx, ry)] = this.rnd() < 0.6 ? Deco.SmallRock : Deco.Rock;
+        }
+        if (this.rnd() < 0.65) placeAt('chest', x, y - 1);
+        if (this.rnd() < 0.4) for (let k = 0; k < 3; k++) placeAt('tombstone', x - 4 + k * 2, y + 3);
+        this.addPoi('ruins', x, y + 1, 6);
         continue;
       }
-      if (count('camp') < 4 * s && bb === Biome.Forest && this.farFromPois(x, y, 35) && this.flat(x, y, 2, [Biome.Forest, Biome.Grass])) {
-        this.clear(x, y, 3);
-        this.put('campfire', x, y, 1, 1);
-        this.put('tent', x - 2, y - 1, 1, 1);
-        this.put('tent', x + 2, y - 1, 1, 1);
-        if (this.rnd() < 0.6) this.put('tent', x, y - 2, 1, 1);
-        this.addPoi('camp', x, y + 1, 4);
+      // bandit camps: a palisade with a gate, patched tents round a fire, stolen goods and a strongbox
+      if (count('camp') < 6 * s && (bb === Biome.Forest || bb === Biome.Hills || bb === Biome.Grass) && this.farFromPois(x, y, 32)
+          && this.flat(x, y, 4, [Biome.Forest, Biome.Grass, Biome.Hills])) {
+        this.clear(x, y, 6);
+        const X0 = x - 4, X1 = x + 4, Y0 = y - 3, Y1 = y + 3;
+        const seg = (kind: 'palisade' | 'palisadev', cells: Pt[]) => {
+          let run: Pt[] = [];
+          const flush = () => { if (run.length) this.put(kind, run[0].x, run[0].y, kind === 'palisade' ? run.length : 1, kind === 'palisade' ? 1 : run.length, true, 0); run = []; };
+          for (const c of cells) { if (!this.fits(c.x, c.y, 1, 1, L) || run.length >= 4) flush(); if (this.fits(c.x, c.y, 1, 1, L)) run.push(c); }
+          flush();
+        };
+        const row = (yy: number, a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => ({ x: a + k, y: yy }));
+        const col = (xx: number, a: number, b: number) => Array.from({ length: b - a + 1 }, (_, k) => ({ x: xx, y: a + k }));
+        seg('palisade', row(Y0, X0, X1));
+        seg('palisade', row(Y1, X0, x - 2)); seg('palisade', row(Y1, x + 2, X1));
+        seg('palisadev', col(X0, Y0 + 1, Y1 - 1)); seg('palisadev', col(X1, Y0 + 1, Y1 - 1));
+        const inside = (k: StructureKind, ox: number, oy: number, theme?: string) => { if (this.fits(ox, oy, 1, 1, L)) { const st = this.put(k, ox, oy, 1, 1); if (theme) st.theme = theme; } };
+        inside('campfire', x, y);
+        inside('tent', x - 2, y - 2, 'bandit'); inside('tent', x + 2, y - 2, 'bandit'); inside('tent', x - 2, y + 1, 'bandit');
+        inside('chest', x + 2, y + 1); inside('crate', x + 3, y + 1); inside('barrel', x + 3, y);
+        inside('weaponrack', x, y - 2); inside('woodpile', x - 3, y);
+        if (this.fits(x - 2, Y1 + 1, 1, 1, L)) this.w.deco[this.i(x - 2, Y1 + 1)] = Deco.Bones;
+        this.addPoi('camp', x, y + 1, 6);
+        continue;
+      }
+      // ancient temples: an altar with runes inside a ring of columns, a weathered statue behind
+      if (count('temple') < 4 * s && (bb === Biome.Forest || bb === Biome.Grass || bb === Biome.Hills || bb === Biome.Desert || bb === Biome.Snow) && L >= 1
+          && this.farFromPois(x, y, 40) && this.flat(x, y, 4, [Biome.Forest, Biome.Grass, Biome.Hills, Biome.Desert, Biome.Snow, Biome.Sand])) {
+        const sand = bb === Biome.Desert;
+        this.clear(x, y, 5);
+        for (let yy = y - 3; yy <= y + 3; yy++) for (let xx = x - 3; xx <= x + 3; xx++) if ((xx - x) ** 2 + (yy - y) ** 2 <= 9.5 && this.rnd() < 0.85) this.w.paving[this.i(xx, yy)] = Paving.Plaza;
+        const at = (k: StructureKind, ox: number, oy: number, w = 1) => {
+          for (let xx = ox; xx < ox + w; xx++) this.w.paving[this.i(xx, oy)] = Paving.None;
+          if (this.fits(ox, oy, w, 1, L)) { const st = this.put(k, ox, oy, w, 1); if (sand) st.theme = 'sand'; }
+        };
+        at('altar', x - 1, y, 2);
+        at('statue', x, y - 2);
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + Math.PI / 8;
+          if (Math.abs(Math.sin(a) - 1) < 0.2) continue; // leave the south side open
+          at('pillar', Math.round(x + Math.cos(a) * 4), Math.round(y + Math.sin(a) * 3.2));
+        }
+        this.addPoi('temple', x, y + 2, 5);
         continue;
       }
       if (count('lighthouse') < 2 * s && (bb === Biome.Sand || bb === Biome.Grass) && this.farFromPois(x, y, 40)) {
@@ -760,6 +920,69 @@ class Features {
     }
   }
 
+  /**
+   * After the roads: trails branch off towards some of the wild places (with a signpost where
+   * they leave the road); the rest stay hidden. Lone chests wait in remote corners.
+   */
+  private trails(): void {
+    const WILD: PoiKind[] = ['ruins', 'cave', 'mine', 'camp', 'temple', 'tower', 'stones', 'oldoak', 'shrine', 'totems', 'obelisk', 'cairn'];
+    for (const poi of this.w.pois) {
+      if (!WILD.includes(poi.kind) || hash2(poi.x, poi.y, this.w.seed, 88) < 0.4) continue;
+      // nearest road within reach
+      let best: Pt | null = null, bd = Infinity;
+      for (let y = poi.y - 30; y <= poi.y + 30; y += 1)
+        for (let x = poi.x - 30; x <= poi.x + 30; x += 1) {
+          if (!this.inb(x, y, 2) || this.w.paving[this.i(x, y)] !== Paving.Road) continue;
+          const d = Math.hypot(x - poi.x, y - poi.y);
+          if (d < bd) { bd = d; best = { x, y }; }
+        }
+      if (!best || bd < 6) continue;
+      let start: Pt = { x: poi.x, y: poi.y };
+      if (!isWalkableTile(this.w, start.x, start.y)) {
+        const alt = [[0, 1], [1, 0], [-1, 0], [0, 2], [1, 1], [-1, 1]].map(([dx, dy]) => ({ x: poi.x + dx, y: poi.y + dy })).find((q) => isWalkableTile(this.w, q.x, q.y));
+        if (!alt) continue;
+        start = alt;
+      }
+      const path = this.roadPath(start, best, 30000);
+      if (!path || path.length < 4 || path.length > 70) continue;
+      const line: [number, number][] = [];
+      for (let k = 0; k < path.length; k++) {
+        const q = path[k], i = this.i(q.x, q.y);
+        if (this.w.paving[i] === Paving.Road || this.w.paving[i] === Paving.Bridge) { line.push([q.x, q.y]); break; }
+        if (this.w.paving[i] === Paving.None || this.w.paving[i] === Paving.Yard) {
+          const bb = this.w.biome[i];
+          this.w.paving[i] = isWaterBiome(bb) || bb === Biome.Ford ? Paving.Bridge : Paving.Path;
+          if (this.w.deco[i] !== Deco.Peak) this.w.deco[i] = Deco.None;
+        }
+        if (k > 0) { const pr = path[k - 1], j = this.i(pr.x, pr.y); if (Math.abs(this.w.level[i] - this.w.level[j]) === 1) this.addRamp(i, j); }
+        line.push([q.x, q.y]);
+      }
+      if (line.length > 2) this.w.roads.push({ kind: 'path', pts: line });
+      // a signpost where the trail leaves the road
+      const end = line[line.length - 2];
+      if (end) for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const sx = end[0] + dx, sy = end[1] + dy;
+        if (this.fits(sx, sy, 1, 1, this.lv(sx, sy)) && !this.w.solid[this.i(sx, sy)]) { this.put('sign', sx, sy, 1, 1, true, 0); break; }
+      }
+    }
+    // treasure off the beaten track
+    const s = this.size / 512;
+    let chests = 0;
+    for (const p of this.candidates(6, 90)) {
+      if (chests >= 24 * s) break;
+      const { x, y } = p;
+      if (!this.inb(x, y, 6) || !this.mainland[this.i(x, y)]) continue;
+      const bb = this.b(x, y);
+      if (![Biome.Forest, Biome.Hills, Biome.Swamp, Biome.Snow, Biome.Desert].includes(bb)) continue;
+      if (!this.fits(x, y, 1, 1, this.lv(x, y)) || isBlockingDeco(this.w.deco[this.i(x, y)]) || !this.farFromPois(x, y, 14)) continue;
+      let nearRoad = false;
+      for (let yy = y - 8; yy <= y + 8 && !nearRoad; yy++) for (let xx = x - 8; xx <= x + 8; xx++) if (this.inb(xx, yy) && this.w.paving[this.i(xx, yy)]) { nearRoad = true; break; }
+      if (nearRoad) continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => isWalkableTile(this.w, x + dx, y + dy)).length < 2) continue;
+      this.put('chest', x, y, 1, 1);
+      chests++;
+    }
+  }
 
   // ------------------------------------------------------------------ regional landmarks
   /** One famous place per region, typical for its kind (stone circle, ancient oak, cairn...). */
@@ -898,6 +1121,7 @@ class Features {
     const pv = this.w.paving[i];
     if (pv === Paving.Road || pv === Paving.Plaza || pv === Paving.Bridge) return 0.35;
     if (pv === Paving.Path) return 0.6;
+    if (pv === Paving.Yard) return 0.9;
     if (pv === Paving.Field || pv === Paving.Dock || pv === Paving.Garden || pv === Paving.Pasture || pv === Paving.Rail) return -1;
     switch (this.w.biome[i]) {
       case Biome.Deep: case Biome.Water: case Biome.Mountain: return -1;
@@ -910,7 +1134,7 @@ class Features {
     }
   }
 
-  private roadPath(from: Pt, to: Pt): Pt[] | null {
+  private roadPath(from: Pt, to: Pt, limit = 2500000): Pt[] | null {
     const N = this.size * this.size;
     if (!this.wander) this.wander = new Noise2D(this.w.seed ^ 0x2f1);
     if (!this.g) { this.g = new Float32Array(N); this.came = new Int32Array(N); this.stamp = new Uint32Array(N); }
@@ -943,7 +1167,7 @@ class Features {
     this.stamp[s] = sid; this.g[s] = 0; this.came[s] = -1;
     push(0, s);
     let visits = 0;
-    while (heap.length && visits++ < 2500000) {
+    while (heap.length && visits++ < limit) {
       const [, cur] = pop();
       if (cur === t) break;
       const cx = cur % this.size, cy = (cur / this.size) | 0;
@@ -981,7 +1205,7 @@ class Features {
       const { x, y } = path[k];
       const i = this.i(x, y);
       const bb = this.w.biome[i];
-      if (this.w.paving[i] === Paving.None || this.w.paving[i] === Paving.Road) {
+      if (this.w.paving[i] === Paving.None || this.w.paving[i] === Paving.Road || this.w.paving[i] === Paving.Yard) {
         this.w.paving[i] = bb === Biome.River || bb === Biome.Ford || bb === Biome.Water || bb === Biome.Deep ? Paving.Bridge : Paving.Road;
       }
       if (this.w.deco[i] !== Deco.Peak) this.w.deco[i] = Deco.None;

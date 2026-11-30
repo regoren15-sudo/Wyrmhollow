@@ -196,3 +196,23 @@ describe('regions and their landmarks', () => {
     }
   });
 });
+
+describe('village life and places to explore', () => {
+  const w = generateWorld(42);
+
+  it('gives houses yards and farming villages plenty of fields', () => {
+    let yard = 0;
+    for (let i = 0; i < w.paving.length; i++) if (w.paving[i] === Paving.Yard) yard++;
+    expect(yard).toBeGreaterThan(300);
+    const farm = w.pois.find((p) => p.trait === 'farming')!;
+    const fieldTiles = [...Array(57 * 57)].filter((_, k) => w.paving[(farm.y - 28 + Math.floor(k / 57)) * w.size + farm.x - 28 + (k % 57)] === Paving.Field).length;
+    expect(fieldTiles).toBeGreaterThan(80);
+  });
+
+  it('scatters ruins, camps, mines, temples and hidden chests, some reached by trails', () => {
+    const kinds = new Set(w.pois.map((p) => p.kind));
+    for (const k of ['ruins', 'camp', 'mine', 'temple', 'cave'] as const) expect(kinds.has(k)).toBe(true);
+    expect(w.structures.filter((s) => s.kind === 'chest').length).toBeGreaterThan(30);
+    expect(w.structures.filter((s) => s.kind === 'sign').length).toBeGreaterThan(w.pois.filter((p) => p.kind === 'village').length);
+  });
+});
