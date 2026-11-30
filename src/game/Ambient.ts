@@ -140,7 +140,7 @@ export class Ambient {
       f.s.x += f.vx * dt; f.s.y += f.vy * dt;
       const blink = Math.max(0, Math.sin(f.t * 2.2)) * Math.min(1, night * 1.5);
       f.s.setAlpha(this.fireflies.length > want ? f.s.alpha - dt : blink);
-      if (this.outside(f.s.x, f.s.y, 40) || (this.fireflies.length > want && f.s.alpha <= 0)) { f.s.destroy(); this.fireflies.splice(i, 1); }
+      if (this.outside(f.s.x, f.s.y, 40) || (this.fireflies.length > want && f.s.alpha <= 0)) { this.scene.tweens.killTweensOf(f.s); f.s.destroy(); this.fireflies.splice(i, 1); }
     }
   }
 
@@ -213,7 +213,7 @@ export class Ambient {
       f.s.x += f.vx * dt;
       f.s.y += f.vy * dt + (dragon ? 0 : Math.sin(f.t * 9) * 0.25);
       if (dragon) f.s.setFlipX(f.vx < 0);
-      if (this.outside(f.s.x, f.s.y, 48)) { f.s.destroy(); this.flyers.splice(i, 1); }
+      if (this.outside(f.s.x, f.s.y, 48)) { this.scene.tweens.killTweensOf(f.s); f.s.destroy(); this.flyers.splice(i, 1); }
     }
   }
 
@@ -243,7 +243,7 @@ export class Ambient {
       l.s.y += l.vy * dt;
       l.s.setFrame(Math.floor(l.age * 4 + l.phase) % 2);
       l.s.setAlpha(Math.min(1, (l.life - l.age) * 2));
-      if (l.age > l.life) { l.s.destroy(); this.leaves.splice(i, 1); }
+      if (l.age > l.life) { this.scene.tweens.killTweensOf(l.s); l.s.destroy(); this.leaves.splice(i, 1); }
     }
   }
 
@@ -264,7 +264,7 @@ export class Ambient {
     }
     for (let i = this.rabbits.length - 1; i >= 0; i--) {
       const r = this.rabbits[i];
-      if (this.outside(r.s.x, r.s.y, 96)) { r.s.destroy(); this.rabbits.splice(i, 1); continue; }
+      if (this.outside(r.s.x, r.s.y, 96)) { this.scene.tweens.killTweensOf(r.s); r.s.destroy(); this.rabbits.splice(i, 1); continue; }
       if (r.busy) continue;
       const dist = Math.hypot(r.tx - hx, r.ty - hy);
       if (dist < 3.5) r.hops = Math.floor(rnd(4, 7)); // startled: run away
@@ -294,8 +294,8 @@ export class Ambient {
     r.s.setFrame(2);
     this.scene.tweens.add({
       targets: r.s, x: r.tx * TILE + 8, y: r.ty * TILE + 10, duration: ms,
-      onUpdate: (tw) => { r.s.setFrame(tw.progress < 0.5 ? 2 : 3); },
-      onComplete: () => { r.busy = false; r.s.setFrame(0); },
+      onUpdate: (tw) => { if (r.s.active) r.s.setFrame(tw.progress < 0.5 ? 2 : 3); },
+      onComplete: () => { r.busy = false; if (r.s.active) r.s.setFrame(0); },
     });
   }
 
@@ -357,7 +357,7 @@ export class Ambient {
       f.s.y += f.vy * dt;
       if (this.flakes.length > want) {
         f.s.alpha -= dt;
-        if (f.s.alpha <= 0) { f.s.destroy(); this.flakes.splice(i, 1); continue; }
+        if (f.s.alpha <= 0) { this.scene.tweens.killTweensOf(f.s); f.s.destroy(); this.flakes.splice(i, 1); continue; }
       }
       if (f.s.y > v.bottom + 4) f.s.setPosition(rnd(v.x - 20, v.right), v.y - 4);
       if (f.s.x > v.right + 4) f.s.x = v.x - 4;

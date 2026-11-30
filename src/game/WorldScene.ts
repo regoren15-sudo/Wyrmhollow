@@ -95,6 +95,13 @@ export class WorldScene extends Phaser.Scene {
 
     const hourParam = Number(new URLSearchParams(location.search).get('time'));
     this.dayNight = new DayNight(this, Number.isFinite(hourParam) && hourParam > 0 ? hourParam : 8);
+    if (location.search.includes('debug')) {
+      // test hook: jump anywhere (used by automated soak tests)
+      (window as unknown as { __wyrm: unknown }).__wyrm = {
+        teleport: (x: number, y: number) => { this.path = []; this.tile = { x, y }; this.hero.setPosition(x * TILE + 8, y * TILE + 8); this.emitMove(); },
+        pois: () => this.world.pois.map((p) => [p.x, p.y + 2]),
+      };
+    }
     this.updateChunks(true);
     this.ambient = new Ambient(this, this.world, () => ({ x: this.hero.x, y: this.hero.y }));
     this.ambient.dayNight = this.dayNight;
@@ -141,9 +148,14 @@ export class WorldScene extends Phaser.Scene {
   update(time: number, delta: number): void {
     if (!this.moving) this.tryStep();
     this.updateChunks(false);
-    this.ambient.update(time, delta);
-    this.dayNight.update(delta);
-    this.villagers.update(delta);
+    // cosmetic systems must never be able to stop the game
+    try {
+      this.ambient.update(time, delta);
+      this.dayNight.update(delta);
+      this.villagers.update(delta);
+    } catch (e) {
+      console.warn('ambient update failed', e);
+    }
     this.hero.setDepth(10 + this.hero.y / 100000);
     this.clockTimer -= delta;
     if (this.clockTimer <= 0) { this.clockTimer = 1000; this.onClock(this.dayNight.clock()); }

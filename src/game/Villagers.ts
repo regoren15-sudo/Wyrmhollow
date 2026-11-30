@@ -198,8 +198,8 @@ export class Villagers {
   private despawnTown(id: number): void {
     const t = this.towns.get(id);
     if (!t) return;
-    t.npcs.forEach((n) => n.s.destroy());
-    t.animals.forEach((a) => a.s.destroy());
+    // stop running tweens first: their callbacks would touch destroyed sprites
+    for (const o of [...t.npcs.map((n) => n.s), ...t.animals.map((a) => a.s)]) { this.scene.tweens.killTweensOf(o); o.destroy(); }
     this.towns.delete(id);
   }
 
@@ -246,7 +246,7 @@ export class Villagers {
     const goal = (list.length ? list : t.square.length ? t.square : t.doors)[Math.floor(Math.random() * Math.max(1, list.length))];
     if (goal) n.path = findPath(this.world, n.tile, goal, 2500) ?? [];
     n.wait = 1500 + Math.random() * 5000;
-    if (!n.path.length) { n.s.anims.stop(); n.s.setFrame(ROW[n.facing] * 3); }
+    if (!n.path.length && n.s.active) { n.s.anims.stop(); n.s.setFrame(ROW[n.facing] * 3); }
   }
 
   private step(n: Npc): void {
@@ -262,6 +262,7 @@ export class Villagers {
       onComplete: () => {
         n.tile = next;
         n.moving = false;
+        if (!n.s.active) return;
         if (!n.path.length) { n.s.anims.stop(); n.s.setFrame(ROW[n.facing] * 3); }
       },
     });
@@ -283,7 +284,7 @@ export class Villagers {
       a.s.anims.play(`${a.s.texture.key}-walk`, true);
       this.scene.tweens.add({
         targets: a.s, x: nx * TILE + 8 + (Math.random() * 4 - 2), y: ny * TILE + 10, duration: a.speed,
-        onComplete: () => { a.tile = { x: nx, y: ny }; a.moving = false; a.s.anims.stop(); a.s.setFrame(0); },
+        onComplete: () => { a.tile = { x: nx, y: ny }; a.moving = false; if (a.s.active) { a.s.anims.stop(); a.s.setFrame(0); } },
       });
       return;
     }
