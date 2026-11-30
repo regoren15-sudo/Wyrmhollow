@@ -203,11 +203,12 @@ function smoothField(w: World, get: (tx: number, ty: number) => number, gx0: num
   return out;
 }
 
-const CLIFF_H = 11; // height of a cliff face in pixels
-const SIDE_W = 5; // width of an east/west cliff wall
+const CLIFF_H = 14; // height of a cliff face in pixels
+const SIDE_W = 6; // width of an east/west cliff wall
 
 interface RockTone { lip: RGB; light: RGB; mid: RGB; dark: RGB; crack: RGB }
-const ROCK_EARTH: RockTone = { lip: [176, 150, 112], light: [150, 124, 96], mid: [120, 96, 76], dark: [86, 68, 58], crack: [58, 44, 42] };
+// lowland terraces are banks of rounded field stones, mossy grey
+const ROCK_EARTH: RockTone = { lip: [196, 192, 180], light: [168, 164, 156], mid: [136, 132, 130], dark: [100, 96, 100], crack: [52, 46, 54] };
 const ROCK_SAND: RockTone = { lip: [236, 200, 140], light: [214, 168, 110], mid: [188, 140, 90], dark: [150, 104, 66], crack: [112, 74, 50] };
 const ROCK_SNOW: RockTone = { lip: [240, 246, 252], light: [170, 180, 204], mid: [136, 146, 172], dark: [98, 106, 134], crack: [70, 74, 100] };
 const ROCK_GREY: RockTone = { lip: PAL.r3, light: PAL.r2, mid: PAL.r1, dark: PAL.r0, crack: [44, 38, 52] };
@@ -286,15 +287,35 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
         }
         if (stairs) {
           const lx = gx & 15;
-          const step = (k - 1) % 3;
-          let c: RGB = step === 0 ? PAL.r3 : step === 1 ? PAL.r2 : PAL.r1;
-          if (lx <= 1 || lx >= 14) c = lx === 0 || lx === 15 ? OUTLINE : PAL.r0;
+          const step = (k - 1) % 4;
+          let c: RGB = step === 0 ? [206, 200, 190] : step === 1 ? PAL.r3 : step === 2 ? PAL.r2 : [70, 62, 74];
+          if (step < 3 && (lx * 7 + Math.floor((k - 1) / 4) * 5) % 9 === 0) c = PAL.r1; // joints between slabs
+          if (lx <= 1 || lx >= 14) c = lx === 0 || lx === 15 ? OUTLINE : step === 0 ? PAL.r2 : PAL.r0;
           p.set(x, y, c);
           continue;
         }
         const t = rock(top, gx, gy);
         const h = hash2(gx, gy, w.seed, 500);
         let c: RGB = t.mid;
+        if (top !== Biome.Mountain) {
+          // a wall of stacked, rounded stones: lit top-left, dark bottom-right, dark joints, moss
+          const row = Math.floor((k - 1) / 5), sy = (k - 1) % 5;
+          const shift = Math.floor(hash2(row, gx >> 6, w.seed, 507) * 7) + row * 4;
+          const sw = 6 + Math.floor(hash2(Math.floor((gx + shift) / 7), row, w.seed, 508) * 3);
+          const u = (gx + shift) % sw;
+          if (k === H) c = OUTLINE;
+          else if (sy === 4 || u === 0) c = t.crack;
+          else if (sy === 0 || u === 1) c = (sy === 0 && u === 1) ? t.lip : t.light;
+          else if (sy === 3 || u === sw - 1) c = t.dark;
+          else c = h < 0.15 ? t.light : h > 0.85 ? t.dark : t.mid;
+          if (k > H - 3 && c !== OUTLINE && c !== t.crack) c = t.dark; // darker at the foot
+          const mossy = top === Biome.Grass || top === Biome.Forest || top === Biome.Swamp;
+          if (mossy && row === 0 && sy <= 2 && c !== t.crack && hash2(gx >> 1, row, w.seed, 509) < 0.35) c = sy === 0 ? [104, 150, 80] : [84, 124, 68];
+          if (mossy && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 502) * 3)) c = k === 1 ? PAL.g1 : PAL.g0;
+          if (top === Biome.Snow && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 503) * 3)) c = PAL.sn1;
+          p.set(x, y, c);
+          continue;
+        }
         const crackCol = hash2(gx, 0, w.seed, 501) < (top === Biome.Mountain ? 0.26 : 0.18);
         // big rock walls get ledges; shade darkens towards the foot
         const ledge = top === Biome.Mountain && k > 3 && k < H - 3 && (k + (hash2(gx >> 2, 7, w.seed, 505) * 4 | 0)) % 7 === 0;
@@ -306,10 +327,8 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
         else if ((gx + (k >> 1)) % 6 === 0) c = t.light;
         else if (h < 0.12 || k > H * 0.7 && h < 0.4) c = t.dark;
         else if (h > 0.9) c = t.light;
-        // grass / snow hanging over the lip
-        if ((top === Biome.Grass || top === Biome.Forest || top === Biome.Swamp) && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 502) * 3))
-          c = k === 1 ? PAL.g1 : PAL.g0;
-        if ((top === Biome.Snow || (top === Biome.Mountain && L + 1 >= 6)) && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 503) * 3)) c = PAL.sn1;
+        // snow hanging over the lip of high walls
+        if (L + 1 >= 6 && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 503) * 3)) c = PAL.sn1;
         p.set(x, y, c);
         continue;
       }
@@ -331,6 +350,12 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
         else if (side === SW - 1) c = lit ? t.mid : t.dark;
         else c = lit ? (side < SW / 2 ? t.light : t.mid) : (side < SW / 2 ? t.mid : t.dark);
         if (side > 1 && side < SW && hash2(gx, gy, w.seed, 504) < 0.1) c = t.crack;
+        if (hiB !== Biome.Mountain && side > 1 && side < SW) {
+          // stacked stones seen end-on: joints every few pixels down the wall
+          const sy = (gy + Math.floor(hash2(gx >> 3, 3, w.seed, 510) * 5)) % 5;
+          c = sy === 4 ? t.crack : sy === 0 ? (lit ? t.lip : t.light) : sy === 3 ? t.dark : lit ? t.light : t.mid;
+          if ((hiB === Biome.Grass || hiB === Biome.Forest) && side === 2 && hash2(gx, gy >> 2, w.seed, 511) < 0.3) c = [84, 124, 68];
+        }
         // stairs cut into a side wall
         if (rampAt(w, gx >> 4, gy >> 4) && levelAt(w, gx >> 4, gy >> 4) === L && side < SW) c = (gy % 3 === 0) ? PAL.r0 : gy % 3 === 1 ? PAL.r3 : PAL.r2;
         p.set(x, y, c);
@@ -843,7 +868,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
         const lush = nz.noise(tx * 0.21 + 7, ty * 0.21) + 0.6;
         const dark: RGB = b === Biome.Hills ? [110, 120, 70] : PAL.g0;
         const lite: RGB = b === Biome.Hills ? [190, 190, 120] : PAL.g3;
-        const n = Math.round(1 + lush * 3);
+        const n = Math.round(2 + lush * 4);
         for (let k = 0; k < n; k++) {
           const a = Math.floor(H(80 + k) * 13) + 1, c = Math.floor(H(90 + k) * 12) + 3;
           const kind = H(70 + k);
@@ -855,8 +880,10 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
             setL(X + a + 1, Y + c - 1, dark); setL(X + a + 1, Y + c - 2, lite);
           } else if (kind < 0.82 && b !== Biome.Hills) { // clover
             setL(X + a, Y + c, [115, 174, 100]); setL(X + a + 1, Y + c, [99, 156, 88]); setL(X + a, Y + c + 1, [99, 156, 88]);
-          } else if (kind < 0.88) { // pebble
-            setL(X + a, Y + c, [150, 146, 138]); setL(X + a + 1, Y + c, [120, 116, 112]);
+          } else if (kind < 0.88) { // little stone: lit top, dark foot
+            setL(X + a, Y + c, [170, 166, 160]); setL(X + a + 1, Y + c, [140, 136, 132]);
+            setL(X + a - 1, Y + c + 1, [120, 116, 112]); setL(X + a, Y + c + 1, [120, 116, 112]); setL(X + a + 1, Y + c + 1, [96, 92, 92]);
+            setL(X + a, Y + c + 2, [60, 82, 52]); setL(X + a + 1, Y + c + 2, [60, 82, 52]);
           } else if (b === Biome.Forest) { // fallen leaves and twigs
             setL(X + a, Y + c, [120, 92, 50]); setL(X + a + 1, Y + c + 1, [150, 110, 60]);
           }
@@ -874,12 +901,25 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
             setL(X + a, Y + c, fc);
             if (H(170 + k) < 0.4) { setL(X + a - 1, Y + c, fc); setL(X + a + 1, Y + c, fc); setL(X + a, Y + c - 1, fc); }
           }
-        } else if (b === Biome.Grass && H(100) < 0.12 && decoAt(w, tx, ty) === Deco.None) {
-          const a = Math.floor(H(101) * 10) + 3, c = Math.floor(H(102) * 10) + 3;
-          const cols: RGB[] = [[250, 220, 90], [240, 110, 140], [250, 250, 250], [150, 140, 240]];
-          const fc = cols[Math.floor(H(103) * 4)];
-          for (const [u, v] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) setL(X + a + u, Y + c + v, fc);
-          setL(X + a, Y + c, [250, 200, 60]);
+        } else if ((b === Biome.Grass && H(100) < 0.38) || (b === Biome.Forest && H(100) < 0.12) || (b === Biome.Hills && H(100) < 0.1)) {
+          // a little clump of wild flowers: leaves, stems, and a few heads with a lit side and a centre
+          const FL: [RGB, RGB, RGB][] = [
+            [[250, 250, 246], [214, 210, 220], [250, 200, 60]],  // daisy
+            [[236, 72, 64], [180, 44, 50], [60, 30, 30]],        // poppy
+            [[250, 214, 80], [214, 170, 50], [200, 120, 40]],    // buttercup
+            [[140, 140, 244], [100, 100, 200], [250, 240, 200]], // cornflower
+            [[244, 140, 190], [200, 96, 150], [250, 230, 120]],  // pink
+          ];
+          const [l, d, ctr] = FL[Math.floor(H(103) * FL.length)];
+          const a = Math.floor(H(101) * 9) + 3, c = Math.floor(H(102) * 9) + 4;
+          const heads = 2 + Math.floor(H(104) * 4);
+          for (let k = 0; k < heads; k++) {
+            const u = a + Math.floor(H(105 + k) * 6) - 3, v = c + Math.floor(H(115 + k) * 4) - 2;
+            setL(X + u, Y + v + 1, [62, 104, 58]); setL(X + u, Y + v + 2, [62, 104, 58]);
+            if (H(125 + k) < 0.5) setL(X + u + 1, Y + v + 2, [92, 142, 76]);
+            setL(X + u, Y + v, ctr); setL(X + u - 1, Y + v, l); setL(X + u + 1, Y + v, d); setL(X + u, Y + v - 1, l);
+            if (k % 2) setL(X + u, Y + v + 1, d);
+          }
         }
       }
       if (decoAt(w, tx, ty) === Deco.Reeds)

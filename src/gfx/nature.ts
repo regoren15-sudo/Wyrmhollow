@@ -51,37 +51,59 @@ export const MOUNTAIN_PALS: MountainPal[] = [
 ];
 
 // ------------------------------------------------------------------ trees
+/**
+ * A leafy crown built from many round clumps, each lit from the top-left with a dark rim on its
+ * lower-right side, so the crown reads as a mass of separate leaf bunches. Lower clumps are darker.
+ */
+function clumpCrown(p: Pix, cx: number, cy: number, rx: number, ry: number, leaf: Tone, r: Rnd, rMin: number, rMax: number): void {
+  const hi: RGB = [Math.min(255, leaf[2][0] + 46), Math.min(255, leaf[2][1] + 38), Math.min(255, leaf[2][2] + 6)];
+  const deep: RGB = [leaf[0][0] * 0.62, leaf[0][1] * 0.64, leaf[0][2] * 0.72];
+  const pts: [number, number, number][] = [];
+  const n = Math.max(5, Math.round((rx * ry * 3.2) / (rMin * rMax * 1.25)));
+  for (let i = 0; i < n; i++) {
+    const a = r() * Math.PI * 2, d = Math.sqrt(r()) * 0.8;
+    pts.push([cx + Math.cos(a) * rx * d, cy + Math.sin(a) * ry * d, rMin + r() * (rMax - rMin)]);
+  }
+  // a ring of clumps keeps the outline full and bumpy
+  const ring = Math.max(6, Math.round((rx + ry) / (rMin * 0.9)));
+  for (let k = 0; k < ring; k++) {
+    const a = (k / ring) * Math.PI * 2 + r() * 0.3;
+    const rr = rMin + r() * (rMax - rMin) * 0.7;
+    pts.push([cx + Math.cos(a) * (rx - rr * 0.8), cy + Math.sin(a) * (ry - rr * 0.8), rr]);
+  }
+  pts.sort((a, b) => a[1] - b[1] || a[0] - b[0]);
+  for (const [x0, y0, rr] of pts) {
+    const depth = Math.max(0, Math.min(1, (y0 - (cy - ry)) / (2 * ry)));
+    for (let y = Math.floor(y0 - rr); y <= Math.ceil(y0 + rr); y++)
+      for (let x = Math.floor(x0 - rr); x <= Math.ceil(x0 + rr); x++) {
+        const dx = (x + 0.5 - x0) / rr, dy = (y + 0.5 - y0) / rr, d2 = dx * dx + dy * dy;
+        if (d2 > 1) continue;
+        const s = dx * 0.6 + dy * 0.8 + d2 * 0.25 + depth * 0.7 - 0.35 + ((x + y) & 1 ? 0.07 : 0);
+        let c: RGB = s < -0.7 ? hi : s < -0.25 ? leaf[2] : s < 0.4 ? leaf[1] : leaf[0];
+        if (d2 > 0.62 && dx + dy > 0.2) c = deep; // shadowed rim separates the clumps
+        else if (d2 > 0.8 && depth > 0.65) c = leaf[0];
+        p.set(x, y, c);
+      }
+  }
+}
+
 function broadleaf(r: Rnd, leaf: Tone, opts: { w?: number; h?: number; fruit?: RGB; trunk?: RGB } = {}): Pix {
   const w = opts.w ?? ri(r, 14, 18), h = opts.h ?? ri(r, 18, 22);
   const p = new Pix(w, h);
   const trunkH = Math.max(4, Math.round(h * 0.28));
   const canopyH = h - trunkH + 2;
   const cx = w / 2;
-  // a few overlapping leaf clumps make every crown different
-  const blobs: [number, number, number, number][] = [[cx, canopyH * 0.55, w * 0.42, canopyH * 0.42]];
-  const n = ri(r, 2, 4);
-  for (let i = 0; i < n; i++) {
-    const rx = w * (0.2 + r() * 0.12), ry = rx * (0.85 + r() * 0.3);
-    blobs.push([rx + r() * (w - rx * 2), ry + r() * (canopyH - ry * 2), rx, ry]);
-  }
-  blobs.sort((a, b) => a[1] - b[1]);
-  // trunk first so crown overlaps it
+  // trunk first so the crown overlaps it; roots flare at the foot
   const tw = w > 20 ? 3 : 2;
   const tx = Math.round(cx - tw / 2);
   const trunk = opts.trunk ?? PAL.trunk;
   p.rect(tx, canopyH - 4, tx + tw, h - 1, trunk);
+  p.rect(tx, canopyH - 4, tx, h - 1, lighten(trunk, 22));
   p.rect(tx + tw, canopyH - 4, tx + tw, h - 1, PAL.trunkD);
-  if (w > 20) { p.set(tx - 1, h - 1, trunk); p.set(tx + tw + 1, h - 1, PAL.trunkD); }
-  for (const [bx, by, rx, ry] of blobs) {
-    const q = new Pix(w, h);
-    q.ball(bx, by, rx, ry, ...leaf);
-    for (let i = 0; i < q.data.length; i += 4) if (q.data[i + 3]) p.data.set(q.data.subarray(i, i + 4), i);
-  }
-  leafTexture(p, leaf, r, canopyH);
-  for (let i = 0; i < 3 + w / 6; i++) {
-    const x = ri(r, 2, w - 4), y = ri(r, 2, Math.round(canopyH * 0.45));
-    if (p.alpha(x, y)) { p.set(x, y, lighten(leaf[2], 45)); if (r() < 0.5) p.set(x + 1, y, lighten(leaf[2], 25)); }
-  }
+  p.set(tx - 1, h - 1, trunk); p.set(tx + tw + 1, h - 1, PAL.trunkD);
+  if (w > 20) { p.set(tx - 2, h - 1, PAL.trunkD); p.set(tx - 1, h - 2, trunk); }
+  const rc = Math.max(3, w * 0.15);
+  clumpCrown(p, cx, canopyH * 0.5 + 0.5, w * 0.48, canopyH * 0.5, leaf, r, rc, Math.max(rc + 1, w * 0.25));
   if (opts.fruit)
     for (let i = 0; i < 6; i++) {
       const x = ri(r, 2, w - 3), y = ri(r, 3, canopyH - 3);
@@ -90,34 +112,12 @@ function broadleaf(r: Rnd, leaf: Tone, opts: { w?: number; h?: number; fruit?: R
   return p.outlined();
 }
 
-/** Break up flat leaf colours: little clumps of light and shadow, darker towards the bottom. */
-function leafTexture(p: Pix, leaf: Tone, r: Rnd, canopyH: number): void {
-  const key = (c: RGB) => c.join(',');
-  const tones = new Map(leaf.map((c, i) => [key(c), i]));
-  const seed = Math.floor(r() * 1000);
-  for (let y = 0; y < canopyH && y < p.h; y++)
-    for (let x = 0; x < p.w; x++) {
-      const i = (y * p.w + x) * 4;
-      if (!p.data[i + 3]) continue;
-      const t = tones.get(`${p.data[i]},${p.data[i + 1]},${p.data[i + 2]}`);
-      if (t === undefined) continue;
-      const h = ((x * 73 + y * 151 + seed * 7) % 97) / 97;
-      // leaf clusters: 2x2-ish blobs of a neighbouring tone
-      const blob = (((x >> 1) * 31 + (y >> 1) * 17 + seed) % 11) / 11;
-      if (blob < 0.16 && t > 0) p.set(x, y, leaf[t - 1]);
-      else if (blob > 0.9 && t < 2 && y < canopyH * 0.7) p.set(x, y, leaf[t + 1]);
-      else if (h < 0.05) p.set(x, y, leaf[0]);
-      // shade the underside of the crown
-      if (y > canopyH * 0.78 && t === 2) p.set(x, y, leaf[1]);
-    }
-}
-
 /** A huge, gnarled old oak: a landmark several times the size of an ordinary tree. */
 export function ancientOak(r: Rnd): Pix {
   const W = 66, H = 72;
   const p = new Pix(W, H);
   const leaf = LEAVES[0];
-  const canopyH = 50, cx = W / 2;
+  const cx = W / 2;
   // thick trunk with spreading roots and two big limbs
   const bark: RGB = [96, 64, 42], barkL: RGB = [128, 90, 58], barkD: RGB = [64, 42, 30];
   for (let y = 30; y < H; y++) {
@@ -130,22 +130,7 @@ export function ancientOak(r: Rnd): Pix {
     }
   }
   for (const s of [-1, 1]) for (let k = 0; k < 16; k++) p.rect(Math.round(cx + s * (3 + k)), 40 - k, Math.round(cx + s * (3 + k)) + 2, 42 - k, s < 0 ? barkL : bark);
-  const blobs: [number, number, number, number][] = [[cx, 24, 30, 20]];
-  for (let i = 0; i < 9; i++) {
-    const rx = 9 + r() * 7, ry = rx * (0.8 + r() * 0.3);
-    blobs.push([rx + r() * (W - rx * 2), ry + r() * (canopyH - ry * 2 - 6), rx, ry]);
-  }
-  blobs.sort((a, b) => a[1] - b[1]);
-  for (const [bx, by, rx, ry] of blobs) {
-    const q = new Pix(W, H);
-    q.ball(bx, by, rx, ry, ...leaf);
-    for (let i = 0; i < q.data.length; i += 4) if (q.data[i + 3]) p.data.set(q.data.subarray(i, i + 4), i);
-  }
-  leafTexture(p, leaf, r, canopyH);
-  for (let i = 0; i < 18; i++) {
-    const x = ri(r, 4, W - 6), y = ri(r, 3, 26);
-    if (p.alpha(x, y)) { p.set(x, y, lighten(leaf[2], 45)); p.set(x + 1, y, lighten(leaf[2], 25)); }
-  }
+  clumpCrown(p, cx, 25, 32, 23, leaf, r, 6, 10);
   // dark hollow in the trunk
   p.rect(Math.round(cx) - 2, 56, Math.round(cx) + 1, 62, [40, 26, 20]);
   return p.outlined();
@@ -180,12 +165,9 @@ function birch(r: Rnd): Pix {
     if ((y * 7 + tx) % 5 === 0) p.set(tx + (y % 2), y, [40, 34, 40]);
   }
   const top = h - 9;
-  for (let i = 0; i < 4; i++) {
-    const q = new Pix(w, h);
-    const by = 3 + i * (top / 4) + r() * 2, rx = w * 0.3 + r() * 2;
-    q.ball(w / 2 + (r() * 4 - 2), by, rx, rx * 0.8, ...leaf);
-    for (let k = 0; k < q.data.length; k += 4) if (q.data[k + 3]) p.data.set(q.data.subarray(k, k + 4), k);
-  }
+  clumpCrown(p, w / 2, top / 2 + 1, w * 0.46, top / 2 + 1, leaf, r, 3, 4.5);
+  // a glimpse of the white trunk between the leaves
+  for (let y = Math.round(top * 0.55); y < top; y += 3) if (r() < 0.6) p.set(tx, y, [236, 232, 220]);
   return p.outlined();
 }
 
@@ -276,13 +258,7 @@ function deadTree(r: Rnd): Pix {
 function bush(r: Rnd, leaf: Tone, berry?: RGB): Pix {
   const w = ri(r, 10, 14), h = ri(r, 8, 10);
   const p = new Pix(w, h);
-  const n = ri(r, 2, 3);
-  for (let i = 0; i < n; i++) {
-    const q = new Pix(w, h);
-    const rx = w * 0.32 + r() * 1.5;
-    q.ball(rx + r() * (w - rx * 2), h - rx * 0.9 - r() * 1.5, rx, rx * 0.9, ...leaf);
-    for (let k = 0; k < q.data.length; k += 4) if (q.data[k + 3]) p.data.set(q.data.subarray(k, k + 4), k);
-  }
+  clumpCrown(p, w / 2, h * 0.55, w / 2 - 0.5, h * 0.45, leaf, r, 2.5, 3.6);
   if (berry) for (let i = 0; i < 4; i++) { const x = ri(r, 1, w - 2), y = ri(r, 1, h - 3); if (p.alpha(x, y)) p.set(x, y, berry); }
   return p.outlined();
 }
