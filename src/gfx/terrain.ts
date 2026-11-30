@@ -537,10 +537,47 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
 
   drawRoads(p, w, cx, cy, wetAt);
 
+  // trodden yards: a soft blob of bare earth that spills over tile edges into the grass
+  const isYard = (x: number, y: number) => { const v = pavingAt(w, x, y); return v === Paving.Yard || v === Paving.Path; };
+  const yardOnly = (x: number, y: number) => pavingAt(w, x, y) === Paving.Yard;
+  for (let ty = ty0; ty < ty0 + CHUNK; ty++)
+    for (let tx = tx0; tx < tx0 + CHUNK; tx++) {
+      const own = pavingAt(w, tx, ty);
+      if (own !== Paving.None && own !== Paving.Yard) continue;
+      let near = false;
+      for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if (yardOnly(tx + dx, ty + dy)) { near = true; break; }
+      if (!near) continue;
+      const X = (tx - tx0) * TILE, Y = (ty - ty0) * TILE;
+      for (let yy = 0; yy < 16; yy++)
+        for (let xx = 0; xx < 16; xx++) {
+          const gx = tx * TILE + xx, gy = ty * TILE + yy;
+          if (wetAt(X + xx, Y + yy)) continue;
+          const fx = gx / TILE - 0.5, fy = gy / TILE - 0.5;
+          const x0 = Math.floor(fx), y0 = Math.floor(fy);
+          let u = fx - x0, v = fy - y0;
+          u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+          const val = (isYard(x0, y0) ? (1 - u) * (1 - v) : 0) + (isYard(x0 + 1, y0) ? u * (1 - v) : 0) + (isYard(x0, y0 + 1) ? (1 - u) * v : 0) + (isYard(x0 + 1, y0 + 1) ? u * v : 0);
+          const t = val + nz.noise(gx * 0.12, gy * 0.12) * 0.32 + nz.noise(gx * 0.45, gy * 0.45) * 0.1;
+          if (t < 0.4) continue;
+          const j = ((Y + yy) * CHUNK_PX + X + xx) * 4;
+          const cur: RGB = [p.data[j], p.data[j + 1], p.data[j + 2]];
+          const h = hash2(gx, gy, seed, 630);
+          let c: RGB;
+          if (t < 0.52) c = bayer(gx, gy) < (t - 0.4) * 8 ? [150, 128, 84] : cur; // worn grass at the rim
+          else c = t > 0.7 && nz.noise(gx * 0.3 + 40, gy * 0.3) > 0.3 ? [180, 136, 88] : [164, 120, 76];
+          if (t >= 0.52) {
+            if (h < 0.035) c = [140, 136, 140];
+            else if (h < 0.05) c = [190, 184, 180];
+            else if (h > 0.988 && t < 0.8) c = [96, 132, 70];
+          }
+          p.set(X + xx, Y + yy, c);
+        }
+    }
+
   for (let ty = ty0; ty < ty0 + CHUNK; ty++)
     for (let tx = tx0; tx < tx0 + CHUNK; tx++) {
       const pv = pavingAt(w, tx, ty);
-      if (!pv) continue;
+      if (!pv || pv === Paving.Yard) continue;
       const X = (tx - tx0) * TILE, Y = (ty - ty0) * TILE;
 
       if (pv === Paving.Field || pv === Paving.Garden) {
@@ -602,31 +639,6 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
               return !isPlaza(tx + Math.floor(nx / 16), ty + Math.floor(ny / 16)) && !inside(((nx % 16) + 16) % 16, ((ny % 16) + 16) % 16);
             };
             if (edgeNear(1, 0) || edgeNear(-1, 0) || edgeNear(0, 1) || edgeNear(0, -1)) c = [124, 116, 108];
-            p.set(X + xx, Y + yy, c);
-          }
-        continue;
-      }
-
-      if (pv === Paving.Yard) {
-        // trodden earth in front of a house: soft outline, gravel, a few tufts left
-        const isYard = (x: number, y: number) => { const v = pavingAt(w, x, y); return v === Paving.Yard || v === Paving.Path; };
-        for (let yy = 0; yy < 16; yy++)
-          for (let xx = 0; xx < 16; xx++) {
-            const gx = tx * TILE + xx, gy = ty * TILE + yy;
-            const fx = gx / TILE - 0.5, fy = gy / TILE - 0.5;
-            const x0 = Math.floor(fx), y0 = Math.floor(fy);
-            let u = fx - x0, v = fy - y0;
-            u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
-            const val = (isYard(x0, y0) ? (1 - u) * (1 - v) : 0) + (isYard(x0 + 1, y0) ? u * (1 - v) : 0) + (isYard(x0, y0 + 1) ? (1 - u) * v : 0) + (isYard(x0 + 1, y0 + 1) ? u * v : 0);
-            const n = nz.noise(gx * 0.15, gy * 0.15) * 0.3 + nz.noise(gx * 0.5, gy * 0.5) * 0.12;
-            const t = val + n;
-            if (t < 0.42) continue;
-            const h = hash2(gx, gy, seed, 630);
-            let c: RGB = t < 0.52 ? (bayer(gx, gy) < 0.5 ? [140, 132, 86] : PAL.d1) : PAL.d1;
-            if (t > 0.6 && nz.noise(gx * 0.3 + 40, gy * 0.3) > 0.35) c = [186, 140, 90];
-            if (h < 0.04) c = [150, 146, 150];
-            else if (h < 0.06) c = [196, 190, 186];
-            else if (h > 0.985 && t < 0.75) c = [96, 132, 70];
             p.set(X + xx, Y + yy, c);
           }
         continue;
