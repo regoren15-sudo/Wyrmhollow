@@ -148,3 +148,9 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   patry, zdi a střechy s náhodnou variací (prkna různých délek, kameny s nasvícenou hranou, tašky a šindele
   s odchylkou) místo pravidelných vzorů, okna s parapetem a nadpražím. Výkon: sprity přírody ~0,4 s jednorázově
   (4× zpomalené CPU), dílek mapy beze změny (~150 ms ve vlákně).
+- Zpětná vazba z telefonu: kameny i napůl zapuštěné v zemi; skalní „pyramidy“ nahrazeny hromadami balvanů;
+  pole s měkkým okrajem a zvlněnými brázdami, nepravidelná, plot buď kolem dokola (s brankou), nebo žádný.
+- **Hlavní město:** kašna na náměstí, kolem cech dobrodruhů, banka, hostinec a chrám; dvě tržní ulice s obchody
+  (smíšené zboží, zbrojíř, zbraně, alchymista, pekárna, řezník, krejčí, klenotník, knihy, bylinkářka, lukař),
+  každý s vlastním vývěsním štítem, výlohou a markýzou. Struktury nesou `trade` pro budoucí obchodování;
+  u dveří panel ukáže název podniku.

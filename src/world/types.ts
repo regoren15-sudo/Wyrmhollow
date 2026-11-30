@@ -165,7 +165,7 @@ export type StructureKind =
   | 'pillar' | 'chest' | 'palisade' | 'palisadev' | 'altar' | 'tombstone' | 'board'
   // bandit camps
   | 'gatearch' | 'torch' | 'lookout' | 'bonfire' | 'logseat' | 'table' | 'hiderack'
-  | 'brokencart' | 'debris';
+  | 'brokencart' | 'debris' | 'fountain';
 
 export interface Structure {
   kind: StructureKind;
@@ -185,7 +185,13 @@ export interface Structure {
   form?: 'end' | 'endL' | 'endR' | 'L' | 'R';
   /** An abandoned, falling-apart building. */
   ruined?: boolean;
+  /** What is sold or offered inside (shops, guild, bank...): for later use by the game. */
+  trade?: Trade;
 }
+
+export type Trade =
+  | 'general' | 'armorer' | 'weapons' | 'alchemist' | 'bakery' | 'butcher' | 'tailor' | 'jeweler'
+  | 'books' | 'herbalist' | 'fletcher' | 'bank' | 'guild' | 'tavern' | 'smith' | 'temple' | 'stable';
 
 /** The tile in front of a building's entrance. */
 export function doorOf(st: Structure): { x: number; y: number } {

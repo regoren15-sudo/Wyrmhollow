@@ -1,7 +1,7 @@
 import { getLang, poiTitle, setLang, t } from '../i18n';
 import { POI_ORDER, poiIcon } from '../gfx/icons';
 import { input, Dir } from '../game/input';
-import { Poi, regionAt, World } from '../world/types';
+import { Poi, Trade, World, doorOf, regionAt } from '../world/types';
 import { HeroState } from '../game/WorldScene';
 
 const MINI = 132; // minimap size in CSS px
@@ -133,6 +133,22 @@ export class Hud {
     return best;
   }
 
+  private shopDoors: { x: number; y: number; trade: Trade }[] | null = null;
+  /** The business whose door the hero is standing at, if any. */
+  private shopHere(x: number, y: number): Trade | null {
+    if (!this.shopDoors) {
+      const def: Partial<Record<string, Trade>> = { shop: 'general', smithy: 'smith', inn: 'tavern', chapel: 'temple', stable: 'stable' };
+      this.shopDoors = [];
+      for (const st of this.world.structures) {
+        const trade = st.trade ?? def[st.kind];
+        if (!trade || st.ruined) continue;
+        this.shopDoors.push({ ...doorOf(st), trade });
+      }
+    }
+    for (const d of this.shopDoors) if (Math.abs(d.x - x) + Math.abs(d.y - y) <= 1) return d.trade;
+    return null;
+  }
+
   update(st: HeroState): void {
     this.state = st;
     this.title.textContent = 'Wyrmhollow';
@@ -141,7 +157,8 @@ export class Hud {
     if (poi) {
       this.region.textContent = poiTitle(poi);
       const what = poi.trait && poi.kind !== 'capital' ? t().trait[poi.trait] : t().poi[poi.kind];
-      this.coords.textContent = `${what} · ${biome}`;
+      const shop = this.shopHere(st.x, st.y);
+      this.coords.textContent = shop ? `${t().near}: ${t().trade[shop]}` : `${what} · ${biome}`;
     } else {
       this.region.textContent = biome;
       const reg = regionAt(this.world, st.x, st.y);

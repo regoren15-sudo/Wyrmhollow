@@ -1,7 +1,7 @@
 import { NameGen } from './names';
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
-import { Biome, Deco, Paving, Poi, PoiKind, Region, Structure, StructureKind, VillageTrait, World, doorOf, isBlockingDeco, isWalkable as isWalkableTile, isWaterBiome } from './types';
+import { Biome, Deco, Paving, Poi, PoiKind, Region, Structure, StructureKind, Trade, VillageTrait, World, doorOf, isBlockingDeco, isWalkable as isWalkableTile, isWaterBiome } from './types';
 
 const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
 
@@ -829,23 +829,67 @@ class Features {
     const kx = cx - 6, ky = cy - 21;
     if (!this.room(kx - 4, ky - 2, 20, 15, L, 0)) return false;
     this.theme = `town|${this.regionOf(cx, cy)?.kind ?? ''}`;
-    this.clear(cx, cy, 4);
-    const poi = this.addPoi('capital', cx, cy, 18);
+    this.clear(cx, cy, 5);
+    const poi = this.addPoi('capital', cx, cy + 6, 24);
     this.fortress(kx, ky, L);
-    // a paved avenue from the castle gate to the square
-    for (let y = ky + 13; y <= cy; y++) for (let x = cx - 1; x <= cx; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
-    this.plaza(cx, cy, 3);
-    this.put('statue', cx, cy, 1, 1);
-    for (const [dx, dy] of [[-3, -1], [3, -1], [-2, 2], [2, 2], [-3, 1], [3, 1]]) if (this.fits(cx + dx, cy + dy, 1, 1, L) || this.w.paving[this.i(cx + dx, cy + dy)] === Paving.Plaza) { if (!this.w.solid[this.i(cx + dx, cy + dy)]) this.put('stall', cx + dx, cy + dy, 1, 1); }
-    for (const [k, bw, bh] of [['inn', 5, 3], ['smithy', 4, 3], ['shop', 4, 3], ['shop', 4, 3], ['chapel', 3, 4], ['inn', 5, 3]] as [StructureKind, number, number][]) this.building(k, cx, cy, bw, bh, L, 5, 12);
-    for (let k = 0; k < 14; k++) this.building('house', cx, cy, this.rnd() < 0.5 ? 4 : 3, this.rnd() < 0.5 ? 3 : 2, L, 5, 17);
-    this.squareProps(cx, cy, 3, L, 6);
+    // the castle avenue runs from the gate down through the square and on out of town
+    for (let y = ky + 13; y <= cy + 22; y++) for (let x = cx - 1; x <= cx; x++) if (this.fits(x, y, 1, 1, L)) { this.w.paving[this.i(x, y)] = Paving.Plaza; this.w.deco[this.i(x, y)] = Deco.None; }
+    this.plaza(cx, cy, 4);
+    this.put('fountain', cx - 1, cy, 2, 1);
+    // two cobbled market streets cross the avenue; shops line their north side, doors on the street
+    const streets = [cy + 9, cy + 18];
+    for (const sy of streets) for (let x = cx - 18; x <= cx + 18; x++) for (const y of [sy - 1, sy, sy + 1, sy + 2]) {
+      if (!this.inb(x, y)) continue;
+      if (this.w.deco[this.i(x, y)] !== Deco.Peak) this.w.deco[this.i(x, y)] = Deco.None; // keep the street clear of trees
+      if ((y === sy || y === sy + 1) && this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
+    }
+    // a town has few trees: clear the core so the streets read
+    for (let y = cy - 8; y <= cy + 22; y++) for (let x = cx - 18; x <= cx + 18; x++)
+      if (this.inb(x, y) && hash2(x, y, this.w.seed, 91) < 0.85 && this.w.deco[this.i(x, y)] !== Deco.Peak) this.w.deco[this.i(x, y)] = Deco.None;
+    // the square: the guild hall, the bank, the temple and the grand tavern face it
+    const civic: [Trade, StructureKind, number, number][] = [['guild', 'shop', 6, 3], ['bank', 'shop', 5, 3], ['tavern', 'inn', 5, 3], ['temple', 'chapel', 3, 4]];
+    const shops: Trade[] = this.shuffle(['general', 'armorer', 'weapons', 'alchemist', 'bakery', 'butcher', 'tailor', 'jeweler', 'books', 'herbalist', 'fletcher', 'general', 'bakery'] as Trade[]);
+    const place = (trade: Trade, kind: StructureKind, w: number, h: number, bx: number, by: number) => {
+      const door = this.placeAt(kind, bx, by, w, h, undefined, L);
+      if (!door) return false;
+      const st = this.w.structures[this.w.structures.length - 1];
+      // placeAt may have added a garden or graves after the building: find the building itself
+      const b = [...this.w.structures].reverse().find((q) => q.kind === kind && q.x === bx && q.y === by);
+      if (b) b.trade = trade; else st.trade = trade;
+      return true;
+    };
+    // civic buildings round the square (north-west, north-east, west, east)
+    const spots: [number, number][] = [[cx - 12, cy - 4], [cx + 6, cy - 4], [cx - 11, cy + 2], [cx + 7, cy + 1]];
+    civic.forEach(([t, k, w, h], i) => { const [x, y] = spots[i]; for (let dx = 0; dx < 3 && !place(t, k, w, h, x + (i % 2 ? dx : -dx), y); dx++); });
+    // shops along both streets, west and east of the avenue
+    for (const sy of streets)
+      for (const dir of [-1, 1]) {
+        let x = dir < 0 ? cx - 4 : cx + 3;
+        while (Math.abs(x - cx) < 18 && shops.length) {
+          const w = 3 + Math.floor(this.rnd() * 2), h = 3;
+          const bx = dir < 0 ? x - w + 1 : x;
+          if (place(shops[0], 'shop', w, h, bx, sy - h - 1)) { shops.shift(); x += dir * (w + 1); }
+          else x += dir;
+        }
+      }
+    // a smithy and stables out by the gate road, then townhouses all around
+    this.building('smithy', cx, cy, 4, 3, L, 9, 16);
+    for (let k = 0; k < 16; k++) this.building('house', cx, cy, this.rnd() < 0.5 ? 4 : 3, this.rnd() < 0.5 ? 3 : 2, L, 8, 20);
+    // market day on the square: stalls, a notice board, banners and lamps
+    for (const [dx, dy] of [[-3, -2], [3, -2], [-3, 2], [3, 2], [-2, 3], [2, 3], [-4, 0], [3, 0]]) {
+      const x = cx + dx, y = cy + dy;
+      if (this.w.paving[this.i(x, y)] === Paving.Plaza && !this.w.solid[this.i(x, y)]) this.put('stall', x, y, 1, 1);
+    }
+    for (const sy of streets) for (const x of [cx - 3, cx + 2]) if (this.fits(x, sy - 1, 1, 1, L)) this.put('lamp', x, sy - 1, 1, 1);
+    if (this.fits(cx + 2, cy - 5, 1, 1, L)) this.put('board', cx + 2, cy - 5, 1, 1);
+    this.squareProps(cx, cy, 4, L, 6);
     this.homesteads(L, 'market');
     this.footpaths(L);
-    this.fields(cx, cy, 19, 27, L, 6);
-    this.endpoints.set(poi.id, { x: cx, y: cy + 2 });
+    this.fields(cx, cy, 22, 30, L, 6);
+    this.endpoints.set(poi.id, { x: cx, y: cy + 22 });
     return true;
   }
+
 
   private castle(cx: number, cy: number): void {
     const L = this.lv(cx, cy);

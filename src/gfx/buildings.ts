@@ -1,4 +1,4 @@
-import { Structure } from '../world/types';
+import { Structure, Trade } from '../world/types';
 import { mulberry32 } from '../world/rng';
 import { PAL } from './palette';
 import { OUTLINE, Pix, RGB } from './pixel';
@@ -672,27 +672,102 @@ function smithy(r: Rnd, theme: Theme): Pix {
   return p;
 }
 
-function shop(r: Rnd, theme: Theme): Pix {
-  const s = randomSpec(r, theme, 4, 3);
-  Object.assign(s, { storeys: 1, porch: false, sign: 'bag', form: s.roof === 'flat' ? 'side' : 'cross' });
-  const p = house(r, s);
-  // a striped canvas awning sticking out over the shop front, with a scalloped edge and a shadow below
-  const stripe = pick(r, [[204, 56, 52], [66, 112, 210], [82, 132, 86], [220, 150, 40]] as RGB[]);
-  const y = p.h - 27, H2 = 6;
-  for (let x = 2; x < p.w - 2; x++) {
-    const on = Math.floor((x - 2) / 4) % 2 === 0;
-    const base: RGB = on ? stripe : [240, 234, 220];
-    for (let k = 0; k < H2; k++) p.set(x, y + k, k === 0 ? lt(base, 24) : k < 3 ? base : dk(base, 0.86));
-    // scallops: every stripe ends in a little rounded tongue
-    const sx = (x - 2) % 4;
-    if (sx === 1 || sx === 2) p.set(x, y + H2, dk(base, 0.86));
-    // shadow on the wall under the awning
-    for (let k = 1; k <= 3; k++) { const yy = y + H2 + k; const i = (yy * p.w + x) * 4; if (p.data[i + 3] && !(sx === 1 || sx === 2) || k > 1) p.set(x, yy, dk(pixel(p, x, yy), k === 1 ? 0.6 : 0.8)); }
+/** Little 7x7 pictures for hanging shop signs. */
+const SIGN_ICONS: Partial<Record<Trade, [string[], Record<string, RGB>]>> = {
+  general: [["..ttt..", ".t...t.", "bbbbbbb", "bBBBBBb", "bBBBBBb", "bBBBBBb", ".bbbbb."], { t: [110, 72, 44], b: [176, 128, 78], B: [206, 160, 100] }],
+  armorer: [["sSSSSSs", "sSRRRSs", "sSRYRSs", "sSRRRSs", ".sSSSs.", "..sSs..", "...s..."], { s: [110, 110, 124], S: [190, 192, 204], R: [170, 40, 46], Y: [240, 200, 70] }],
+  weapons: [["......s", ".....sS", "....sS.", "...sS..", "y.sS...", ".yd....", "y.y...."], { s: [150, 154, 166], S: [226, 230, 238], y: [200, 160, 60], d: [110, 72, 44] }],
+  alchemist: [["..ccc..", "...c...", "..gGg..", ".gGGGg.", "gGGlGGg", "gGGGGGg", ".ggggg."], { c: [176, 128, 78], g: [60, 150, 90], G: [110, 220, 140], l: [220, 255, 220] }],
+  bakery: [[".......", "..bbbb.", ".bBbBbb", "bBbBbBb", "bbbbbbb", ".ddddd.", "......."], { b: [196, 130, 60], B: [236, 186, 110], d: [140, 86, 40] }],
+  butcher: [["...k...", "..rrr..", ".rRRrr.", ".rRwRr.", ".rrRrr.", "..rrw..", "....ww."], { k: [60, 60, 70], r: [170, 50, 50], R: [214, 90, 80], w: [240, 230, 214] }],
+  tailor: [["s.....s", ".s...s.", "..s.s..", "...s...", "..s.s..", ".oo.oo.", ".oo.oo."], { s: [200, 204, 214], o: [170, 50, 60] }],
+  jeweler: [["...w...", "..wbw..", ".wbBbw.", "wbBBBbw", ".bBBBb.", "..bBb..", "...b..."], { w: [240, 250, 255], b: [70, 130, 220], B: [140, 200, 250] }],
+  books: [[".......", "rrr.bbb", "rRr.bBb", "rRr.bBb", "rRr.bBb", "rrrybbb", "...y..."], { r: [150, 40, 50], R: [214, 200, 170], b: [50, 70, 140], B: [214, 200, 170], y: [220, 180, 60] }],
+  herbalist: [["...g...", "..gGg..", ".gGgGg.", "gGg.gGg", ".g.g.g.", "...d...", "...d..."], { g: [60, 120, 60], G: [120, 190, 90], d: [110, 72, 44] }],
+  fletcher: [[".d.....", "d.s....", "d..s...", "d...s..", "d..s...", "d.s....", ".d....."], { d: [140, 96, 58], s: [220, 220, 200] }],
+  bank: [["..yyy..", ".yYYYy.", "yYyYyYy", "yYYyYYy", "yYyYyYy", ".yYYYy.", "..yyy.."], { y: [190, 140, 40], Y: [250, 214, 90] }],
+  guild: [["s.....s", ".s...s.", "..s.s..", "...Y...", "..s.s..", ".d...d.", "d.....d"], { s: [210, 214, 224], Y: [250, 200, 70], d: [110, 72, 44] }],
+};
+
+/** What is displayed in the shop window and stacked by the door. */
+const SHOP_LOOK: Partial<Record<Trade, { awning: RGB | null; goods: RGB[]; wall?: WallMat; roof?: RoofMat; tint?: RGB }>> = {
+  general: { awning: [204, 56, 52], goods: [[176, 128, 78], [230, 60, 60], [250, 200, 60], [120, 170, 90]] },
+  armorer: { awning: [80, 84, 100], goods: [[190, 192, 204], [150, 154, 166], [170, 40, 46]], wall: 'stone' },
+  weapons: { awning: [120, 40, 40], goods: [[226, 230, 238], [150, 154, 166], [110, 72, 44]], wall: 'stone' },
+  alchemist: { awning: [90, 50, 130], goods: [[110, 220, 140], [220, 90, 200], [90, 170, 240], [250, 220, 90]], roof: 'slate' },
+  bakery: { awning: [220, 150, 40], goods: [[236, 186, 110], [196, 130, 60], [250, 230, 190]] },
+  butcher: { awning: [170, 50, 50], goods: [[214, 90, 80], [240, 230, 214], [170, 50, 50]] },
+  tailor: { awning: [66, 112, 210], goods: [[200, 60, 80], [80, 120, 200], [230, 200, 90], [120, 170, 110], [240, 236, 226]] },
+  jeweler: { awning: null, goods: [[250, 214, 90], [140, 200, 250], [230, 80, 120], [240, 250, 255]], wall: 'stone', tint: [196, 188, 176] },
+  books: { awning: [60, 90, 70], goods: [[150, 40, 50], [50, 70, 140], [80, 120, 70], [214, 200, 170]], wall: 'timber' },
+  herbalist: { awning: [82, 132, 86], goods: [[120, 190, 90], [80, 140, 70], [200, 120, 200], [250, 220, 90]], wall: 'plank' },
+  fletcher: { awning: [140, 110, 60], goods: [[176, 128, 78], [220, 220, 200], [150, 40, 50]], wall: 'plank' },
+  bank: { awning: null, goods: [[250, 214, 90], [190, 140, 40]], wall: 'stone', roof: 'slate', tint: [206, 200, 190] },
+  guild: { awning: [150, 40, 46], goods: [[226, 230, 238], [250, 200, 70], [170, 40, 46]], wall: 'timber' },
+};
+
+function shopSign(p: Pix, sx: number, sy: number, trade: Trade): void {
+  const ic = SIGN_ICONS[trade];
+  // a bracket from the wall and a board hanging on two little chains
+  p.rect(sx, sy, sx + 11, sy, BEAM); p.rect(sx, sy, sx, sy + 2, BEAM);
+  p.set(sx + 3, sy + 1, [60, 56, 60]); p.set(sx + 9, sy + 1, [60, 56, 60]);
+  p.rect(sx + 2, sy + 2, sx + 10, sy + 10, [150, 104, 62]); p.rect(sx + 2, sy + 2, sx + 10, sy + 2, [196, 150, 96]);
+  p.rect(sx + 10, sy + 3, sx + 10, sy + 10, [110, 72, 44]); p.rect(sx + 2, sy + 10, sx + 10, sy + 10, [96, 62, 40]);
+  if (!ic) return;
+  const [rows, pal] = ic;
+  rows.forEach((row, y) => { for (let x = 0; x < row.length; x++) if (row[x] !== '.') p.set(sx + 3 + x, sy + 3 + y, pal[row[x]]); });
+}
+
+function shop(r: Rnd, theme: Theme, region: string, w: number, h: number, trade: Trade = 'general'): Pix {
+  const look = SHOP_LOOK[trade] ?? SHOP_LOOK.general!;
+  const s = randomSpec(r, theme, w, h, region);
+  const big = trade === 'guild' || trade === 'bank';
+  Object.assign(s, { storeys: big || r() < 0.5 ? 2 : 1, porch: false, form: s.roof === 'flat' ? 'side' : big ? 'cross' : pick(r, ['cross', 'side', 'hip'] as RoofForm[]), sign: undefined, lantern: true, flowers: !big });
+  if (look.wall) { s.wall = look.wall; s.wallTint = look.tint ?? pick(r, WALL_TINTS[look.wall]); }
+  if (look.roof && s.roof !== 'flat') { s.roof = look.roof; s.roofTint = pick(r, ROOF_TINTS[look.roof]); }
+  const W = w * 16;
+  const doorX = Math.round(W * (r() < 0.5 ? 0.3 : 0.7));
+  const p = house(r, s, doorX);
+  const H = p.h;
+  // a wide shop window on the other side of the door, full of the trade's goods
+  const wx0 = doorX < W / 2 ? doorX + 9 : 5, wx1 = doorX < W / 2 ? W - 6 : doorX - 9;
+  const wy0 = H - 16, wy1 = H - 7;
+  if (wx1 - wx0 >= 8) {
+    collect.windows.push([wx0, wy0, wx1 - wx0 + 1, wy1 - wy0 + 1]);
+    p.rect(wx0 - 1, wy0 - 1, wx1 + 1, wy1 + 1, [70, 48, 34]);
+    p.rect(wx0, wy0, wx1, wy1, [48, 44, 52]);
+    // two shelves with a few separate items on each, lit from the left
+    for (const shelf of [wy1, wy1 - 5]) {
+      p.rect(wx0, shelf, wx1, shelf, [96, 66, 44]);
+      for (let x = wx0 + 1; x <= wx1 - 2; x += 3 + (x % 2)) {
+        if (r() < 0.25) continue;
+        const g = pick(r, look.goods), tall = r() < 0.5 ? 2 : 1;
+        p.rect(x, shelf - tall, x + 1, shelf - 1, g); p.set(x, shelf - tall, lt(g, 30)); p.set(x + 1, shelf - 1, dk(g, 0.75));
+      }
+    }
+    p.rect(wx0, wy0, wx1, wy0, [130, 166, 200]); p.set(wx0 + 1, wy0 + 1, GLINT);
+    for (let x = wx0 + Math.floor((wx1 - wx0) / 2); x <= wx0 + Math.floor((wx1 - wx0) / 2); x++) p.rect(x, wy0, x, wy1, [70, 48, 34]);
+    p.rect(wx0 - 2, wy1 + 2, wx1 + 2, wy1 + 2, [176, 170, 160]);
   }
-  // supporting rods at both ends
-  for (const x of [2, p.w - 3]) p.rect(x, y + 1, x, y + H2 + 3, [70, 60, 60]);
-  // crates of goods under the awning
-  for (const cx of [5, p.w - 12]) { p.rect(cx, p.h - 7, cx + 6, p.h - 2, [176, 128, 78]); p.rect(cx, p.h - 7, cx + 6, p.h - 7, [210, 168, 110]); p.set(cx + 2, p.h - 8, [230, 70, 60]); p.set(cx + 4, p.h - 8, [250, 200, 60]); }
+  // an awning over the shop front
+  if (look.awning) {
+    const stripe = look.awning;
+    const y = H - 27, H2 = 5;
+    for (let x = 2; x < W - 2; x++) {
+      const on = Math.floor((x - 2) / 4) % 2 === 0;
+      const base: RGB = on ? stripe : [236, 228, 212];
+      for (let k = 0; k < H2; k++) p.set(x, y + k, k === 0 ? lt(base, 24) : k < 3 ? base : dk(base, 0.86));
+      const sx = (x - 2) % 4;
+      if (sx === 1 || sx === 2) p.set(x, y + H2, dk(base, 0.86));
+      for (let k = 2; k <= 3; k++) { const yy = y + H2 + k; if (p.alpha(x, yy)) p.set(x, yy, dk(pixel(p, x, yy), 0.8)); }
+    }
+    for (const x of [2, W - 3]) p.rect(x, y + 1, x, y + H2 + 3, [70, 60, 60]);
+  } else {
+    // stone-fronted business: pilasters and a gilded band
+    for (const x of [3, W - 5]) { p.rect(x, H - 28, x + 2, H - 3, [214, 208, 198]); p.rect(x + 2, H - 28, x + 2, H - 3, [150, 146, 140]); }
+    p.rect(3, H - 30, W - 4, H - 29, [220, 180, 70]);
+  }
+  shopSign(p, doorX < W / 2 ? doorX + 6 : doorX - 18, H - 38, trade);
   return p;
 }
 
@@ -1949,6 +2024,27 @@ function board(r: Rnd): Pix {
   return p.outlined();
 }
 
+/** Round stone fountain with a jet of water, for a town square. */
+function fountain(): Pix {
+  const W = 34, H = 30;
+  const p = new Pix(W, H);
+  const st: RGB[] = [[206, 200, 192], [168, 162, 158], [126, 122, 124]];
+  for (let y = 12; y < H; y++) for (let x = 0; x < W; x++) {
+    const nx = (x + 0.5 - W / 2) / (W / 2), ny = (y + 0.5 - 21) / 8.5;
+    if (nx * nx + ny * ny > 1) continue;
+    const inner = (nx / 0.82) ** 2 + ((y + 0.5 - 20) / 6.5) ** 2 <= 1;
+    if (inner) { p.set(x, y, (x + y) % 5 === 0 ? [120, 180, 230] : y < 17 ? [70, 130, 200] : [52, 104, 176]); continue; }
+    p.set(x, y, y > 25 ? st[2] : nx < -0.5 ? st[0] : nx > 0.5 ? st[2] : st[1]);
+  }
+  // central pillar and bowl
+  p.rect(15, 5, 18, 19, st[1]); p.rect(15, 5, 15, 19, st[0]); p.rect(18, 5, 18, 19, st[2]);
+  p.rect(11, 4, 22, 6, st[1]); p.rect(11, 4, 22, 4, st[0]);
+  // water jet falling both ways
+  for (let k = 0; k < 6; k++) { p.set(16, 3 - Math.min(3, k), [200, 230, 255]); p.set(10 - Math.floor(k / 2), 6 + k, [170, 214, 250]); p.set(23 + Math.floor(k / 2), 6 + k, [170, 214, 250]); }
+  p.set(17, 0, [240, 250, 255]);
+  return p.outlined();
+}
+
 function tombstone(r: Rnd): Pix {
   const p = new Pix(12, 16);
   const tone: RGB[] = [[170, 168, 176], [140, 138, 148], [104, 100, 112]];
@@ -1974,7 +2070,7 @@ export class BuildingSprites {
   }
 
   private key(s: Structure): string {
-    return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}:${s.form ?? ''}:${s.ruined ? 'R' : ''}`;
+    return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}:${s.form ?? ''}:${s.ruined ? 'R' : ''}:${s.trade ?? ''}`;
   }
 
   get(s: Structure): HTMLCanvasElement {
@@ -2002,7 +2098,8 @@ export class BuildingSprites {
         break;
       }
       case 'smithy': p = smithy(r, theme); break;
-      case 'shop': p = shop(r, theme); break;
+      case 'shop': p = shop(r, theme, region, s.w, s.h, s.trade); break;
+      case 'fountain': p = fountain(); break;
       case 'chapel': p = chapel(r, theme); break;
       case 'barn': p = barn(r, theme); break;
       case 'castle': p = bigCastle(r); break;
