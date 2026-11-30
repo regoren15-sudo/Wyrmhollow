@@ -200,13 +200,15 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
         return Deco.None;
       };
       const coastal = elevation[i] < SEA + 0.04;
+      // patches of meadow in bloom: lupins and flowering shrubs gather here
+      const bloom = clump.noise(x * 0.055 + 200, y * 0.055 - 60) + clump.noise(x * 0.17, y * 0.17 + 90) * 0.25;
       let dc: Deco = Deco.None;
       const u = hash2(x, y, seed, 3); // second roll for undergrowth
       switch (biome[i]) {
         case Biome.Forest: {
           const dense = wet.noise(x * 0.09, y * 0.09) > -0.3 && wild > -0.35;
           if (r < Math.min(0.85, ((dense ? 0.7 : 0.16) + grove * 0.08) * (wild > 0.3 ? 1.15 : 1))) dc = t < 0.42 ? (r2 < 0.15 ? Deco.Birch : Deco.Pine) : broadleaf();
-          else if (u < (rk === 'pinewood' ? 0.06 : 0.22) * dens) dc = Deco.Bush;
+          else if (u < (rk === 'pinewood' ? 0.06 : 0.22) * dens) dc = r2 < 0.08 ? Deco.FlowerBush : Deco.Bush;
           else if (u < (rk === 'pinewood' ? 0.4 : 0.36) * dens) dc = Deco.Fern;
           else if (rk === 'heath' && u < 0.5) dc = Deco.Heather;
           else if (u < 0.44 && grassy > 0) dc = Deco.TallGrass;
@@ -220,7 +222,8 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
           if (rk === 'heath' && u < (grassy > -0.1 ? 0.24 : 0.05)) dc = r < 0.03 ? Deco.Boulder : r < 0.08 ? Deco.Rock : Deco.Heather;
           else if (rk === 'fen' && r < 0.05 && grove > 0) dc = Deco.Willow;
           else if (r < (grove > 0.35 ? 0.34 : grove > 0.15 ? 0.07 : 0.006) * dens) dc = r2 < 0.06 ? Deco.BigOak : broadleaf();
-          else if (u < (grove > 0.05 ? 0.09 : 0.006) * dens) dc = Deco.Bush;
+          else if (bloom > 0.22 && u < 0.07 + (bloom - 0.22) * 0.5) dc = r2 < 0.6 ? Deco.Lupin : Deco.FlowerBush;
+          else if (u < (grove > 0.05 ? 0.09 : 0.006) * dens) dc = r2 < 0.18 ? Deco.FlowerBush : Deco.Bush;
           else if (u < (grassy > 0.25 ? 0.5 : 0.03) * Math.min(1.3, dens)) dc = Deco.TallGrass;
           else if (u > 0.997) dc = Deco.Stump;
           else dc = rocks(1);
@@ -244,6 +247,7 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
           break;
         case Biome.Hills:
           if (rk === 'heath' && u < 0.25) dc = Deco.Heather;
+          else if (bloom > 0.3 && u < 0.06) dc = Deco.Lupin;
           else if (r < (grove > 0.3 ? 0.22 : 0.008) * dens) dc = t < 0.45 ? Deco.Pine : broadleaf();
           else if (u < (grassy > 0.15 ? 0.42 : 0.02) * Math.min(1.3, dens)) dc = Deco.TallGrass;
           else if (u > 1 - (grove > 0.1 ? 0.12 : 0.008) * dens) dc = Deco.Bush;

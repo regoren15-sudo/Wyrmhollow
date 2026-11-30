@@ -15,6 +15,7 @@ const D_GROUND_FX = 1, D_SHADOW = 2, D_ACTOR = 10, D_AIR = 22, D_CLOUD = 25, D_W
 interface Flyer { s: Phaser.GameObjects.Sprite; vx: number; vy: number; t: number; turn: number }
 interface Leaf { s: Phaser.GameObjects.Sprite; vx: number; vy: number; age: number; life: number; phase: number }
 interface Rabbit { s: Phaser.GameObjects.Sprite; tx: number; ty: number; hops: number; busy: boolean; next: number }
+interface Deer { s: Phaser.GameObjects.Sprite; sh: Phaser.GameObjects.Image; tx: number; ty: number; busy: boolean; next: number; flee: number }
 interface Bird { s: Phaser.GameObjects.Sprite; sh: Phaser.GameObjects.Image; vx: number; vy: number }
 interface Cloud { img: Phaser.GameObjects.Image }
 interface Flake { s: Phaser.GameObjects.Image; vx: number; vy: number }
@@ -26,6 +27,8 @@ export class Ambient {
   private flyers: Flyer[] = [];
   private leaves: Leaf[] = [];
   private rabbits: Rabbit[] = [];
+  private deer: Deer[] = [];
+  private nextDeer = 3000;
   private birds: Bird[] = [];
   private clouds: Cloud[] = [];
   private flakes: Flake[] = [];
@@ -95,6 +98,7 @@ export class Ambient {
     this.updateFlyers(time, dt);
     this.updateLeaves(dt);
     this.updateRabbits(time);
+    this.updateDeer(time);
     this.updateBirds(time, dt);
     this.updateClouds(dt);
     this.updateSnow(dt);
@@ -285,6 +289,72 @@ export class Ambient {
         }
       }
     }
+  }
+
+  // ---------------------------------------------------------------- deer
+  /** A few deer graze in open country, wander a little and bolt when the hero comes close. */
+  private updateDeer(time: number): void {
+    const h = this.hero();
+    const hx = h.x / TILE, hy = h.y / TILE;
+    for (let attempt = 0; attempt < 6 && !this.deer.length && time > this.nextDeer; attempt++) {
+      if (attempt === 5) this.nextDeer = time + rnd(4000, 9000);
+      const { tx, ty } = this.randomTileInView(-16);
+      const b = biomeAt(this.world, tx, ty);
+      let quiet = true;
+      for (let dy = -4; dy <= 4 && quiet; dy++) for (let dx = -4; dx <= 4; dx++) if (this.world.paving[(ty + dy) * this.world.size + tx + dx]) { quiet = false; break; }
+      if (quiet && Math.hypot(tx - hx, ty - hy) > 6 && isWalkable(this.world, tx, ty) && (b === Biome.Grass || b === Biome.Forest || b === Biome.Hills)) {
+        const n = 1 + Math.floor(Math.random() * 3);
+        for (let k = 0; k < n; k++) {
+          const ox = tx + (k ? Math.floor(rnd(-2, 3)) : 0), oy = ty + (k ? Math.floor(rnd(-1, 2)) : 0);
+          if (!isWalkable(this.world, ox, oy)) continue;
+          const key = k === 0 && Math.random() < 0.7 ? 'deer-stag' : 'deer-doe';
+          const s = this.scene.add.sprite(ox * TILE + 8, oy * TILE + 8, key, Math.random() < 0.5 ? 1 : 0).setOrigin(0.5, 0.8).setDepth(D_ACTOR).setFlipX(Math.random() < 0.5).setAlpha(0);
+          const sh = this.scene.add.image(s.x, s.y + 1, 'footshadow').setDepth(5).setScale(1.6, 1).setAlpha(0);
+          this.scene.tweens.add({ targets: [s, sh], alpha: 1, duration: 700 });
+          this.deer.push({ s, sh, tx: ox, ty: oy, busy: false, next: time + rnd(800, 4000), flee: 0 });
+        }
+        this.nextDeer = time + rnd(15000, 30000); // after this herd leaves, a while before the next
+      }
+    }
+    for (let i = this.deer.length - 1; i >= 0; i--) {
+      const d = this.deer[i];
+      const gone = () => { this.scene.tweens.killTweensOf(d.s); this.scene.tweens.killTweensOf(d.sh); d.s.destroy(); d.sh.destroy(); this.deer.splice(i, 1); };
+      if (!d.s.active || this.outside(d.s.x, d.s.y, 120)) { gone(); continue; }
+      if (d.busy) continue;
+      // startled: the whole herd runs off
+      if (!d.flee && Math.hypot(d.tx - hx, d.ty - hy) < 4) for (const o of this.deer) o.flee = o.flee || 8;
+      if (d.flee) {
+        const ax = Math.sign(d.tx - hx) || 1, ay = Math.sign(d.ty - hy) || 1;
+        const steps: [number, number][] = Math.abs(d.tx - hx) > Math.abs(d.ty - hy) ? [[ax, 0], [0, ay], [0, -ay]] : [[0, ay], [ax, 0], [-ax, 0]];
+        const st = steps.find(([dx, dy]) => canStep(this.world, d.tx, d.ty, d.tx + dx, d.ty + dy));
+        d.flee--;
+        if (!st || d.flee <= 0) {
+          d.busy = true;
+          this.scene.tweens.add({ targets: [d.s, d.sh], alpha: 0, duration: 400, onComplete: () => { const k = this.deer.indexOf(d); if (k >= 0) { d.s.destroy(); d.sh.destroy(); this.deer.splice(k, 1); } } });
+          continue;
+        }
+        this.walkDeer(d, st[0], st[1], 150);
+      } else if (time > d.next) {
+        d.next = time + rnd(1500, 5000);
+        const roll = Math.random();
+        if (roll < 0.3) {
+          const [dx, dy] = pickOne([[1, 0], [-1, 0], [0, 1], [0, -1]]);
+          if (canStep(this.world, d.tx, d.ty, d.tx + dx, d.ty + dy)) this.walkDeer(d, dx, dy, 700);
+        } else d.s.setFrame(roll < 0.7 ? 1 : 0); // graze, or lift the head and look around
+      }
+    }
+  }
+
+  private walkDeer(d: Deer, dx: number, dy: number, ms: number): void {
+    d.busy = true;
+    d.tx += dx; d.ty += dy;
+    if (dx) d.s.setFlipX(dx < 0);
+    let f = 0;
+    this.scene.tweens.add({
+      targets: d.s, x: d.tx * TILE + 8, y: d.ty * TILE + 8, duration: ms,
+      onUpdate: (tw) => { if (!d.s.active) return; const nf = tw.progress < 0.5 ? 2 : 3; if (nf !== f) { f = nf; d.s.setFrame(nf); } d.sh.setPosition(d.s.x, d.s.y + 1); },
+      onComplete: () => { d.busy = false; if (d.s.active) { d.s.setFrame(0); d.sh.setPosition(d.s.x, d.s.y + 1); } },
+    });
   }
 
   private hop(r: Rabbit, dx: number, dy: number, ms: number): void {

@@ -119,3 +119,6 @@ Název: **Wyrmhollow** (česky Dračí sluj).
     vatra s kamením a rožněm, stany s ohněm uvnitř, stůl, sedátka, sušák kůží;
   - vesnice: mech na starých střechách, truhlíky v oknech, prapory a stánky na návsi, jemná dlažba, kamenná studna;
   - barevné doladění kamery (sytost, kontrast, vinětace).
+- Příroda podle reference luk: teplá žlutozelená tráva s kresbou stébel, trsy lupin a kvetoucí keře
+  v lučních skvrnách, mech na kamenech, světlejší koruny stromů, lekníny u břehů, jeleni a laně,
+  kteří se pasou, popocházejí a utečou, když se přiblížíš.

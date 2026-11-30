@@ -16,10 +16,12 @@ const ri = (r: Rnd, a: number, b: number) => a + Math.floor(r() * (b - a + 1));
 
 // ------------------------------------------------------------------ palettes
 const LEAVES: Tone[] = [
+  [[58, 96, 40], [102, 148, 52], [162, 198, 80]],   // sunny yellow-green
   [[41, 78, 49], [63, 115, 66], [97, 152, 86]],
   [[34, 65, 45], [52, 98, 61], [80, 131, 78]],
   [[56, 97, 55], [88, 141, 76], [136, 181, 103]],
   [[46, 84, 59], [68, 123, 86], [111, 167, 112]],
+  [[66, 104, 44], [116, 162, 58], [184, 212, 94]],  // fresh spring green
 ];
 const AUTUMN: Tone[] = [
   [[150, 60, 30], [212, 104, 40], [246, 164, 70]],
@@ -285,7 +287,7 @@ function cactus(r: Rnd): Pix {
 }
 
 // ------------------------------------------------------------------ rocks & ground details
-function rock(r: Rnd, tone: Tone, w: number, h: number): Pix {
+function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
   const p = new Pix(w, h);
   const lumps = w > 14 ? ri(r, 2, 3) : 1;
   for (let i = 0; i < lumps; i++) {
@@ -300,6 +302,62 @@ function rock(r: Rnd, tone: Tone, w: number, h: number): Pix {
   for (let i = 0; i < Math.max(1, w / 6); i++) {
     const x = ri(r, 2, w - 3), y = ri(r, 2, h - 3);
     if (p.alpha(x, y) && p.alpha(x + 1, y + 1)) { p.set(x, y, tone[0]); p.set(x + 1, y + 1, tone[0]); }
+  }
+  // a cap of moss on the top of grey and mossy stones
+  if (moss) {
+    const ph = r() * 10;
+    for (let x = 0; x < w; x++) {
+      let top = -1;
+      for (let y = 0; y < h; y++) if (p.alpha(x, y)) { top = y; break; }
+      if (top < 0) continue;
+      const depth = Math.round(1 + (Math.sin(x * 0.7 + ph) + 1) * (h > 10 ? 1.6 : 0.8));
+      for (let k = 0; k < depth; k++) if (p.alpha(x, top + k)) p.set(x, top + k, k === 0 ? (x < w / 2 ? [146, 180, 82] : [118, 152, 66]) : (x + k) % 3 ? [96, 128, 58] : [78, 108, 52]);
+      if (r() < 0.2 && p.alpha(x, top + depth + 1)) p.set(x, top + depth, [96, 128, 58]); // drips
+    }
+  }
+  return p.outlined();
+}
+
+/** Tall, slender spikes of purple (sometimes pink or white) lupins over a tuft of leaves. */
+function lupin(r: Rnd): Pix {
+  const W = ri(r, 11, 15), H = ri(r, 16, 20);
+  const p = new Pix(W, H);
+  const pal: RGB[][] = [[[104, 70, 160], [150, 106, 204], [200, 166, 240]], [[170, 76, 132], [212, 116, 172], [244, 176, 214]], [[190, 186, 204], [226, 222, 234], [252, 252, 254]]];
+  const [d, m, l] = pal[r() < 0.7 ? 0 : r() < 0.6 ? 1 : 2];
+  const leaf: RGB[] = [[62, 108, 48], [92, 142, 60], [130, 176, 74]];
+  const spikes = ri(r, 2, 4);
+  for (let k = 0; k < spikes; k++) {
+    const x = Math.round(1 + (k + 0.5) * ((W - 3) / spikes) + (r() - 0.5) * 1.5);
+    const top = ri(r, 0, Math.round(H * 0.3)), bot = H - 5 - ri(r, 0, 2);
+    for (let y = top; y <= bot; y++) {
+      const t = (y - top) / Math.max(1, bot - top);
+      const wide = t > 0.15 && t < 0.85;
+      // florets: lit on the left, shaded on the right, little gaps between rows
+      if ((y - top) % 2 === 0) { p.set(x, y, l); if (wide) p.set(x + 1, y, m); }
+      else { p.set(x, y, m); if (wide) p.set(x + 1, y, d); }
+    }
+    for (let y = bot + 1; y < H - 2; y++) p.set(x, y, leaf[0]); // stalk
+  }
+  // palm-shaped leaves at the foot
+  for (let x = 0; x < W; x++) {
+    const hgt = 2 + ((x * 5) % 3);
+    for (let k = 0; k < hgt; k++) p.set(x, H - 1 - k, k === hgt - 1 ? leaf[2] : (x + k) % 2 ? leaf[1] : leaf[0]);
+  }
+  return p.outlined([40, 44, 36]);
+}
+
+/** A low round shrub covered in blossom: yellow broom, white elder, orange... */
+function flowerBush(r: Rnd): Pix {
+  const W = ri(r, 13, 17), H = ri(r, 10, 13);
+  const p = new Pix(W, H);
+  clumpCrown(p, W / 2, H * 0.55, W / 2 - 0.5, H * 0.45, LEAVES[0], r, 2.5, 3.5);
+  const pal: [RGB, RGB][] = [[[250, 214, 70], [220, 160, 40]], [[248, 246, 236], [210, 206, 200]], [[250, 150, 60], [214, 100, 40]], [[230, 60, 60], [170, 40, 40]]];
+  const [l, d] = pal[Math.floor(r() * pal.length)];
+  for (let i = 0; i < W * 1.4; i++) {
+    const x = ri(r, 1, W - 2), y = ri(r, 0, H - 3);
+    if (!p.alpha(x, y)) continue;
+    p.set(x, y, l);
+    if (r() < 0.5 && p.alpha(x + 1, y + 1)) p.set(x + 1, y + 1, d);
   }
   return p.outlined();
 }
@@ -528,6 +586,8 @@ export class NatureSprites {
   private grass: HTMLCanvasElement[];
   private dryGrass: HTMLCanvasElement[];
   private heather: HTMLCanvasElement[];
+  private lupins: HTMLCanvasElement[];
+  private flowerBushes: HTMLCanvasElement[];
   private misc: { stump: HTMLCanvasElement; log: HTMLCanvasElement; bones: HTMLCanvasElement };
   /** mountains[sizeClass][palette][variant] */
   private mountains: HTMLCanvasElement[][][];
@@ -556,9 +616,9 @@ export class NatureSprites {
     this.cacti = variants(5, 11, (r) => cactus(r));
     Object.entries(ROCKS).forEach(([name, tone], k) => {
       this.rocks.set(name, {
-        small: variants(3, 20 + k, (r) => rock(r, tone, ri(r, 7, 9), ri(r, 5, 7))),
-        mid: variants(4, 30 + k, (r) => rock(r, tone, ri(r, 11, 14), ri(r, 8, 10))),
-        big: variants(3, 40 + k, (r) => rock(r, tone, ri(r, 18, 24), ri(r, 13, 17))),
+        small: variants(3, 20 + k, (r) => rock(r, tone, ri(r, 7, 9), ri(r, 5, 7), name === 'moss')),
+        mid: variants(4, 30 + k, (r, i) => rock(r, tone, ri(r, 11, 14), ri(r, 8, 10), (name === 'grey' && i % 2 === 0) || name === 'moss')),
+        big: variants(4, 40 + k, (r, i) => rock(r, tone, ri(r, 18, 24), ri(r, 13, 17), (name === 'grey' && i % 3 !== 2) || name === 'moss')),
         pebbles: variants(3, 50 + k, (r) => pebbles(r, tone)),
       });
     });
@@ -567,6 +627,8 @@ export class NatureSprites {
     this.grass = variants(8, 14, (r) => tallGrass(r, false));
     this.dryGrass = variants(6, 15, (r) => tallGrass(r, true));
     this.heather = variants(6, 16, (r) => heather(r));
+    this.lupins = variants(8, 17, (r) => lupin(r));
+    this.flowerBushes = variants(8, 18, (r) => flowerBush(r));
     this.misc = { stump: stump().toCanvas(), log: log().toCanvas(), bones: bones().toCanvas() };
     const sizes: [number, number, number, number, number][] = [
       // [wMin, wMax, hRatioMin, hRatioMax, snow]
@@ -636,6 +698,8 @@ export class NatureSprites {
       case Deco.Log: return flat(this.misc.log, -2, true);
       case Deco.Bones: return flat(this.misc.bones, -3);
       case Deco.Heather: return flat(one(this.heather), -2);
+      case Deco.Lupin: return flat(one(this.lupins), -2);
+      case Deco.FlowerBush: return flat(one(this.flowerBushes), -1, true);
       case Deco.Crag: {
         const pi = biome === Biome.Mountain ? MOUNTAIN_PALS.indexOf(mountainPal(tx, ty, seed)) : biome === Biome.Desert || biome === Biome.Sand ? 1 : 0;
         const all = this.crags[pi][elevation > 0.88 || biome === Biome.Snow ? 1 : 0];

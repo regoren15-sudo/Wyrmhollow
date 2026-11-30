@@ -56,6 +56,56 @@ export function buildCritters(): FrameSet[] {
   ], { F, f, e: F, t: [250, 250, 250] }, true);
   sets.push(rabbit('rabbit-brown', [176, 132, 92], [140, 100, 70]), rabbit('rabbit-grey', [160, 156, 164], [120, 116, 128]), rabbit('rabbit-white', [244, 244, 250], [200, 204, 220]));
 
+  // deer (facing right): standing, grazing, two walking steps. Stags carry antlers.
+  const deer = (key: string, antlers: boolean, B: RGB, b: RGB, L: RGB) => {
+    const A = (row: string) => (antlers ? row : row.replace(/a/g, '.'));
+    const head = [
+      A(".................a.a.."),
+      A("................aa.aa."),
+      A(".................aaa.."),
+      "...............eHHe...",
+      "................HHHH..",
+      "................HoHHH.",
+      "................HHHHHn",
+      "...............BBH....",
+      "..............BBB.....",
+    ];
+    const body = [
+      ".wLLLLLLLLLLLBBB......",
+      "wwBBBBBBBBBBBBBB......",
+      "wwBBBBBBBBBBBBBB......",
+      ".BBBBBBBBBBBBBBb......",
+      "..bbbbbBBBBbbbbb......",
+    ];
+    const blank = "......................";
+    const grazeBody = [
+      ".wLLLLLLLLLLLLL.......",
+      "wwBBBBBBBBBBBBBBB.....",
+      "wwBBBBBBBBBBBBBBBB....",
+      ".BBBBBBBBBBBBBbbBB....",
+      A("..bbbbbBBBBbbbbb.BHa.."),
+    ];
+    const grazeLegs = [
+      "..gg.g.......gg.gHHe..",
+      "..g..g.......g..gHoHH.",
+      "..g..g.......g..g.HHHn",
+      "..g..g.......g..g.....",
+      "..k..k.......k..k.....",
+    ];
+    const legs = {
+      stand: ["..gg.g.......gg.g.....", "..g..g.......g..g.....", "..g..g.......g..g.....", "..g..g.......g..g.....", "..k..k.......k..k....."],
+      a: ["..g.g........g.g......", "..g..g......g...g.....", "..g...g.....g....g....", "..g...g....g.....g....", "..k...k....k.....k...."],
+      b: ["...gg.........gg......", "...gg.........gg......", "..g..g.......g..g.....", ".g....g.....g....g....", ".k....k.....k....k...."],
+    };
+    return frames(key, [
+      [...head, ...body, ...legs.stand],
+      [...Array(9).fill(blank), ...grazeBody, ...grazeLegs],
+      [...head, ...body, ...legs.a],
+      [...head, ...body, ...legs.b],
+    ], { a: [226, 210, 176], H: B, B, b, L, w: [246, 242, 232], e: b, o: [20, 16, 20], n: [40, 30, 28], g: b, k: [34, 26, 24] }, true);
+  };
+  sets.push(deer('deer-stag', true, [150, 96, 56], [104, 66, 40], [182, 126, 78]), deer('deer-doe', false, [178, 124, 76], [128, 86, 54], [206, 156, 104]));
+
   sets.push(frames('leaf-green', [["gG", "G."], [".G", "gG"]], { g: [77, 122, 69], G: [126, 171, 96] }));
   sets.push(frames('leaf-autumn', [["oO", "O."], [".O", "oO"]], { o: [200, 90, 40], O: [246, 170, 70] }));
   sets.push(frames('leaf-birch', [["yY", "Y."], [".Y", "yY"]], { y: [157, 174, 84], Y: [220, 220, 110] }));

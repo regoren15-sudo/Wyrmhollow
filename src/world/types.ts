@@ -40,6 +40,10 @@ export const enum Deco {
   Crag = 23,
   /** Low purple heather, typical for heaths. */
   Heather = 24,
+  /** Tall purple flower spikes in meadows. */
+  Lupin = 25,
+  /** A low shrub covered in blossom. */
+  FlowerBush = 26,
 }
 
 export const BIOME_COUNT = 12;

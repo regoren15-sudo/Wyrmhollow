@@ -25,14 +25,21 @@ function baseLandColor(b: number, gx: number, gy: number, seed: number): RGB {
   const odd = (gx + gy) & 1;
   const h = hash2(gx, gy, seed, 3);
   switch (b) {
-    case Biome.Grass:
-      if (n > 1.0 || (n > 0.65 && !odd)) return PAL.g2;
-      if (n < -1.25 || (n < -0.95 && odd)) return [77, 126, 74];
-      return PAL.g1;
-    case Biome.Forest:
-      if (n > 1.0 || (n > 0.65 && !odd)) return [90, 141, 79];
-      if (n < -1.1 || (n < -0.8 && odd)) return [56, 97, 60];
-      return [71, 120, 69];
+    case Biome.Grass: {
+      // warm, sunny meadow grass drawn as short blades: a dark stalk with a lit tip above it
+      const blade = hash2(gx, gy + 1, seed, 41) < 0.075, tip = hash2(gx, gy + 2, seed, 41) < 0.075;
+      let c: RGB = n > 1.0 || (n > 0.65 && !odd) ? [126, 170, 70] : n < -1.25 || (n < -0.95 && odd) ? [86, 132, 60] : [106, 152, 64];
+      if (blade) c = [c[0] * 0.78, c[1] * 0.82, c[2] * 0.8];
+      else if (tip) c = [Math.min(255, c[0] + 26), Math.min(255, c[1] + 22), c[2] + 6];
+      return c;
+    }
+    case Biome.Forest: {
+      const blade = hash2(gx, gy + 1, seed, 41) < 0.06, tip = hash2(gx, gy + 2, seed, 41) < 0.06;
+      let c: RGB = n > 1.0 || (n > 0.65 && !odd) ? [96, 140, 66] : n < -1.1 || (n < -0.8 && odd) ? [60, 98, 52] : [78, 120, 58];
+      if (blade) c = [c[0] * 0.8, c[1] * 0.82, c[2] * 0.82];
+      else if (tip) c = [c[0] + 20, c[1] + 18, c[2] + 4];
+      return c;
+    }
     case Biome.Hills:
       if (h < 0.04) return PAL.r2;
       if (n > 0.9 || (n > 0.55 && !odd)) return [168, 164, 110];
@@ -852,6 +859,21 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
             setW(X + a + 1, Y + c - 1, PAL.w2);
           }
           if (H(40) < 0.3) setW(X + 2 + Math.floor(H(41) * 12), Y + 2 + Math.floor(H(42) * 12), PAL.w3);
+          // water lilies in quiet water near the bank
+          let bank = false;
+          for (let dy = -2; dy <= 2 && !bank; dy++) for (let dx = -2; dx <= 2; dx++) if (!isWet(biomeAt(w, tx + dx, ty + dy))) { bank = true; break; }
+          if (bank && b !== Biome.Deep && H(43) < 0.35) {
+            const n = 1 + Math.floor(H(44) * 3);
+            for (let k = 0; k < n; k++) {
+              const cx = X + 3 + Math.floor(H(45 + k) * 10), cy = Y + 3 + Math.floor(H(48 + k) * 10);
+              for (let yy = -2; yy <= 2; yy++) for (let xx = -3; xx <= 3; xx++) {
+                if ((xx / 3.4) ** 2 + (yy / 2.2) ** 2 > 1) continue;
+                if (xx > 0 && yy === 0) continue; // the notch
+                setW(cx + xx, cy + yy, yy === 2 || xx === 3 ? [46, 96, 58] : yy < 0 && xx < 0 ? [126, 176, 84] : [88, 142, 66]);
+              }
+              if (H(52 + k) < 0.35) { setW(cx - 1, cy - 1, [250, 190, 214]); setW(cx, cy - 1, [236, 150, 186]); setW(cx - 1, cy - 2, [255, 240, 246]); }
+            }
+          }
         } else {
           for (let k = 0; k < 3; k++) {
             const sx = X + 1 + k * 5 + Math.floor(H(50 + k) * 2), sy = Y + 3 + Math.floor(H(60 + k) * 8);
@@ -1069,7 +1091,7 @@ export function renderOverview(w: World): HTMLCanvasElement {
   const p = new Pix(w.size, w.size);
   const C: Record<number, RGB> = {
     [Biome.Deep]: [30, 54, 116], [Biome.Water]: [44, 90, 172], [Biome.River]: [74, 136, 214], [Biome.Ford]: [74, 136, 214],
-    [Biome.Sand]: [226, 200, 136], [Biome.Grass]: [114, 166, 93], [Biome.Forest]: [62, 112, 66], [Biome.Swamp]: [86, 97, 70],
+    [Biome.Sand]: [226, 200, 136], [Biome.Grass]: [118, 164, 72], [Biome.Forest]: [66, 112, 56], [Biome.Swamp]: [86, 97, 70],
     [Biome.Desert]: [228, 196, 126], [Biome.Hills]: [150, 146, 100], [Biome.Snow]: [236, 242, 250], [Biome.Mountain]: [104, 94, 106],
   };
   for (let y = 0; y < w.size; y++)
