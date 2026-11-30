@@ -44,6 +44,14 @@ const ROCKS: Record<string, Tone> = {
   snow: [[96, 104, 128], [160, 170, 190], [236, 242, 250]],
   dark: [[66, 62, 76], [108, 102, 114], [152, 146, 152]],
 };
+/** What grows or lies against the foot of a half-buried stone, per rock tone. */
+const GROUND: Record<string, RGB[]> = {
+  grey: [[72, 112, 52], [98, 140, 62], [84, 126, 58]],
+  moss: [[60, 98, 50], [84, 124, 58], [70, 110, 54]],
+  sand: [[212, 180, 118], [196, 162, 104], [226, 196, 134]],
+  snow: [[236, 242, 250], [200, 212, 232], [246, 250, 255]],
+  dark: [[96, 92, 100], [118, 112, 118], [82, 78, 88]],
+};
 export interface MountainPal { light: RGB; mid: RGB; dark: RGB; hi: RGB; crack: RGB; snowL: RGB; snowD: RGB }
 export const MOUNTAIN_PALS: MountainPal[] = [
   { light: [150, 140, 146], mid: [112, 102, 112], dark: [70, 62, 78], hi: [186, 176, 172], crack: [46, 40, 54], snowL: [240, 246, 252], snowD: [182, 198, 226] },
@@ -324,7 +332,7 @@ function cactus(r: Rnd): Pix {
  * that meet at a peak up and to the left. Each facet is lit by how much it faces the light
  * (top-left), so the stone reads as a solid chunk rather than a smooth ball.
  */
-function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
+function rockBody(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
   const p = new Pix(w, h);
   const cx = w / 2 + (r() - 0.5) * w * 0.06, cy = h * 0.55;
   const rx = w / 2 - 0.3, ry = h * 0.6;
@@ -414,8 +422,45 @@ function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
       if (r() < 0.2 && p.alpha(x, top + depth + 1)) p.set(x, top + depth, [96, 128, 58]); // drips
     }
   }
-  return p.outlined();
+  return p;
 }
+
+/** A loose stone or boulder sitting on the ground. */
+function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
+  return rockBody(r, tone, w, h, moss).outlined();
+}
+
+/**
+ * A stone half sunk into the ground: only the upper part of a bigger boulder shows, cut along an
+ * uneven line with grass (or sand, snow...) growing against it.
+ */
+function sunkRock(r: Rnd, tone: Tone, w: number, h: number, moss: boolean, ground: RGB[]): Pix {
+  const full = rockBody(r, tone, w, Math.round(h * 1.7), moss);
+  const p = new Pix(w, h);
+  const cut: number[] = [];
+  for (let x = 0; x < w; x++) cut.push(h - 1 - Math.round((Math.sin(x * 0.9 + r() * 2) + 1) * 0.8));
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      if (y > cut[x]) continue;
+      const i = (y * w + x) * 4;
+      if (!full.data[i + 3]) continue;
+      let c: RGB = [full.data[i], full.data[i + 1], full.data[i + 2]];
+      if (y >= cut[x] - 1) c = [c[0] * 0.72, c[1] * 0.72, c[2] * 0.76]; // damp, dark where it meets the soil
+      p.set(x, y, c);
+    }
+  const o = p.outlined();
+  // soil and tufts lapping over the bottom edge (drawn after the outline so it hides it)
+  for (let x = 0; x < o.w; x++) {
+    let bottom = -1;
+    for (let y = o.h - 1; y >= 0; y--) if (o.alpha(x, y)) { bottom = y; break; }
+    if (bottom < 0) continue;
+    o.set(x, bottom, ground[(x * 7) % ground.length]);
+    if (r() < 0.45) o.set(x, bottom - 1, ground[(x * 3 + 1) % ground.length]);
+    if (r() < 0.15) o.set(x, bottom - 2, ground[0]);
+  }
+  return o;
+}
+
 
 /** Tall, slender spikes of purple (sometimes pink or white) lupins over a tuft of leaves. */
 function lupin(r: Rnd): Pix {
@@ -618,48 +663,45 @@ export function mountainPal(tx: number, ty: number, seed: number): MountainPal {
  * A rock outcrop in 3/4 view: two or three tapered, faceted spires with a lit left face,
  * a shaded right face split by a ridge, cracks, strata and a jagged lit top.
  */
+/**
+ * A rock outcrop: several broken blocks piled together - a tall slab at the back, lower chunks
+ * leaning against it, a few half-buried stones in front - all faceted and lit from the top-left.
+ */
 function crag(r: Rnd, pal: MountainPal, w: number, h: number, snow: boolean): Pix {
   const p = new Pix(w, h);
-  const blocks = ri(r, 2, 3);
-  type Blk = { cx: number; base: number; top: number; bw: number; tw: number; lean: number; ridge: number };
-  const list: Blk[] = [];
-  for (let i = 0; i < blocks; i++) {
-    const main = i === 0;
-    const bw = main ? w * (0.36 + r() * 0.08) : w * (0.2 + r() * 0.1);
-    const cx = main ? w / 2 + ri(r, -2, 2) : r() < 0.5 ? bw + 1 + r() * 3 : w - bw - 2 - r() * 3;
-    const top = main ? ri(r, 0, 3) : Math.round(h * (0.3 + r() * 0.3));
-    list.push({ cx, base: h - 1 - (main ? 0 : ri(r, 0, 2)), top, bw, tw: bw * (0.35 + r() * 0.3), lean: (r() - 0.5) * 4, ridge: (r() - 0.35) * 0.5 });
-  }
-  // back (taller) blocks first, front blocks over them
-  list.sort((a, b) => a.top - b.top);
-  for (const k of list) {
-    const H = k.base - k.top;
-    const jag = Array.from({ length: w }, () => ri(r, 0, 2));
-    const crackX = new Set<number>([Math.round(k.cx + ri(r, -3, 3)), Math.round(k.cx + ri(r, -4, 4))]);
-    for (let y = k.top; y <= k.base; y++) {
-      const t = (y - k.top) / Math.max(1, H);
-      const half = k.tw + (k.bw - k.tw) * t;
-      const cx = k.cx + k.lean * (1 - t);
-      const ridgeX = cx + k.ridge * half;
-      for (let x = Math.floor(cx - half); x <= Math.ceil(cx + half); x++) {
-        if (x < 0 || x >= w) continue;
-        if (y < k.top + jag[x]) continue; // jagged crest
-        const capRows = y - (k.top + jag[x]);
-        let c: RGB;
-        if (capRows < 3 && t < 0.35) c = snow ? (capRows < 2 ? pal.snowL : pal.snowD) : capRows === 0 ? pal.hi : pal.light;
-        else if (x < ridgeX - 1) c = (x + y) % 2 && x > ridgeX - 3 ? pal.mid : pal.light;
-        else if (x <= ridgeX) c = pal.mid;
-        else c = x > cx + half - 2 ? pal.crack : pal.dark;
-        if (crackX.has(x) && y > k.top + 4 && (y + x) % 3 !== 0) c = x < ridgeX ? pal.mid : pal.crack;
-        if ((y - k.top) % 6 === 5 && x < ridgeX && r() < 0.7) c = pal.hi; // strata
-        if (snow && t < 0.5 && x < ridgeX && (x * 5 + y * 3) % 11 === 0) c = pal.snowL;
-        if (y > k.base - 2) c = x < ridgeX ? pal.mid : pal.crack;
-        p.set(x, y, c);
-      }
+  const tone: Tone = [pal.dark, pal.mid, pal.light];
+  const paste = (q: Pix, ox: number, oy: number) => {
+    for (let y = 0; y < q.h; y++) for (let x = 0; x < q.w; x++) {
+      const i = (y * q.w + x) * 4;
+      if (q.data[i + 3]) p.set(ox + x, oy + y, [q.data[i], q.data[i + 1], q.data[i + 2]]);
     }
+  };
+  // back slab: tall but blunt, never a sharp spire
+  const bw = Math.round(w * (0.5 + r() * 0.15)), bh = Math.round(h * (0.8 + r() * 0.15));
+  const bx = Math.round((w - bw) / 2 + (r() - 0.5) * w * 0.2);
+  const parts: [Pix, number, number][] = [[rockBody(r, tone, bw, bh), bx, h - bh]];
+  // side chunks, lower and wider
+  for (const side of [-1, 1]) {
+    if (r() < 0.25) continue;
+    const cw = Math.round(w * (0.35 + r() * 0.15)), ch = Math.round(h * (0.4 + r() * 0.2));
+    const cx = side < 0 ? ri(r, 0, 2) : w - cw - ri(r, 0, 2);
+    parts.push([rockBody(r, tone, cw, ch), cx, h - ch]);
   }
-  // a few loose stones at the foot
-  for (let i = 0; i < 3; i++) { const x = ri(r, 1, w - 3), y = h - 1; if (!p.alpha(x, y)) { p.set(x, y, pal.mid); p.set(x + 1, y, pal.dark); } }
+  // small stones in front
+  for (let k = 0; k < ri(r, 1, 3); k++) {
+    const sw = ri(r, 5, Math.max(6, Math.round(w * 0.3))), sh = Math.max(3, Math.round(sw * 0.55));
+    parts.push([rockBody(r, tone, sw, sh), ri(r, 0, w - sw), h - sh]);
+  }
+  for (const [q, x, y] of parts) paste(q, x, y);
+  // snow caps the upward-facing surfaces; strata lines across the big slab
+  for (let x = 0; x < w; x++) {
+    let top = -1;
+    for (let y = 0; y < h; y++) if (p.alpha(x, y)) { top = y; break; }
+    if (top < 0) continue;
+    if (snow) { const d = 1 + ((x * 5) % 3); for (let k = 0; k < d; k++) p.set(x, top + k, k === d - 1 ? pal.snowD : pal.snowL); }
+  }
+  for (let y = h - bh + 4; y < h - 3; y += ri(r, 4, 6))
+    for (let x = bx + 1; x < bx + bw - 1; x++) if (p.alpha(x, y) && r() < 0.6) { const i = (y * w + x) * 4; p.set(x, y, [p.data[i] * 0.82, p.data[i + 1] * 0.82, p.data[i + 2] * 0.86]); }
   return p.outlined();
 }
 
@@ -719,9 +761,9 @@ export class NatureSprites {
     this.cacti = variants(5, 11, (r) => cactus(r));
     Object.entries(ROCKS).forEach(([name, tone], k) => {
       this.rocks.set(name, {
-        small: variants(3, 20 + k, (r) => rock(r, tone, ri(r, 7, 9), ri(r, 5, 7), name === 'moss')),
-        mid: variants(4, 30 + k, (r, i) => rock(r, tone, ri(r, 11, 14), ri(r, 8, 10), (name === 'grey' && i % 2 === 0) || name === 'moss')),
-        big: variants(4, 40 + k, (r, i) => rock(r, tone, ri(r, 18, 24), ri(r, 13, 17), (name === 'grey' && i % 3 !== 2) || name === 'moss')),
+        small: variants(6, 20 + k, (r, i) => i % 2 ? sunkRock(r, tone, ri(r, 8, 10), ri(r, 4, 5), name === 'moss', GROUND[name]) : rock(r, tone, ri(r, 7, 9), ri(r, 5, 7), name === 'moss')),
+        mid: variants(6, 30 + k, (r, i) => i % 2 ? sunkRock(r, tone, ri(r, 12, 16), ri(r, 6, 8), name !== 'sand' && name !== 'snow', GROUND[name]) : rock(r, tone, ri(r, 11, 14), ri(r, 8, 10), (name === 'grey' && i % 4 === 0) || name === 'moss')),
+        big: variants(6, 40 + k, (r, i) => i % 3 === 2 ? sunkRock(r, tone, ri(r, 20, 26), ri(r, 10, 13), name !== 'sand' && name !== 'snow', GROUND[name]) : rock(r, tone, ri(r, 18, 24), ri(r, 13, 17), (name === 'grey' && i % 3 !== 2) || name === 'moss')),
         pebbles: variants(3, 50 + k, (r) => pebbles(r, tone)),
       });
     });
@@ -741,7 +783,7 @@ export class NatureSprites {
     ];
     this.crags = MOUNTAIN_PALS.map((pal, pi) => [false, true].map((snow) =>
       variants(9, 200 + pi * 2 + (snow ? 1 : 0), (r, i) => {
-        const size = [[16, 18], [20, 26], [24, 32], [30, 40], [36, 48]][i % 5];
+        const size = [[18, 14], [22, 20], [28, 24], [34, 30], [40, 34]][i % 5];
         return crag(r, pal, size[0] + ri(r, -1, 2), size[1] + ri(r, -2, 3), snow);
       })));
     this.mountains = sizes.map(([a, b, hr0, hr1, snow], cls) =>

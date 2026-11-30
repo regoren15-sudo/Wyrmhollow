@@ -256,7 +256,7 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
         case Biome.Mountain:
           // rugged high ground: crags in clusters, boulders and scree
           // crags stand in groups with open snow or scree between them
-          if (r < (rocky > 0.45 ? 0.16 : rocky > 0.25 ? 0.05 : 0.004)) dc = Deco.Crag;
+          if (r < (rocky > 0.45 ? 0.08 : rocky > 0.25 ? 0.03 : 0.004)) dc = Deco.Crag;
           else if (u < (rocky > 0.3 ? 0.1 : 0.008)) dc = Deco.Boulder;
           else if (u > 1 - (rocky > 0.1 ? 0.2 : 0.03)) dc = Deco.SmallRock;
           break;

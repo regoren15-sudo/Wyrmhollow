@@ -526,17 +526,33 @@ class Features {
       const a = this.rnd() * Math.PI * 2, r = rMin + this.rnd() * (rMax - rMin);
       const fw = 4 + Math.floor(this.rnd() * 4), fh = 3 + Math.floor(this.rnd() * 3);
       const x = Math.round(cx + Math.cos(a) * r - fw / 2), y = Math.round(cy + Math.sin(a) * r * 0.85 - fh / 2);
-      const fenced = this.rnd() < 0.35;
+      const fenced = this.rnd() < 0.3;
       // fields may lie on a neighbouring terrace too
       const FL = this.inb(x, y, 3) ? this.lv(x, y) : L;
-      if (Math.abs(FL - L) > 1 || !this.room(x, y - (fenced ? 1 : 0), fw, fh + (fenced ? 1 : 0), FL, 1)) continue;
+      // a fenced field gets a fence on all four sides, so it needs a tile of room all round
+      const m = fenced ? 1 : 0;
+      if (Math.abs(FL - L) > 1 || !this.room(x - m, y - m, fw + 2 * m, fh + 2 * m, FL, 1)) continue;
       let ok = true;
       for (let yy = y; yy < y + fh && ok; yy++) for (let xx = x; xx < x + fw; xx++) if (![Biome.Grass, Biome.Forest, Biome.Hills].includes(this.b(xx, yy))) ok = false;
       if (!ok) continue;
-      for (let yy = y; yy < y + fh; yy++) for (let xx = x; xx < x + fw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Field; this.w.deco[this.i(xx, yy)] = Deco.None; }
-      if (fenced) this.put('fence', x, y - 1, fw, 1, true, 0);
-      if (this.rnd() < 0.4 && this.fits(x + fw, y + fh - 1, 1, 1, FL)) this.put(this.rnd() < 0.7 ? 'hay' : 'wheelbarrow', x + fw, y + fh - 1, 1, 1);
-      if (this.rnd() < 0.35) this.put('scarecrow', x + Math.floor(fw / 2), y + Math.floor(fh / 2), 1, 1);
+      // open fields are ragged: rows start and end a little differently, corners bitten off
+      const cells: Pt[] = [];
+      for (let yy = y; yy < y + fh; yy++) {
+        const a0 = fenced ? 0 : Math.floor(this.rnd() * 2), a1 = fenced ? 0 : Math.floor(this.rnd() * 2);
+        const corner = !fenced && (yy === y || yy === y + fh - 1);
+        for (let xx = x + a0 + (corner && this.rnd() < 0.5 ? 1 : 0); xx < x + fw - a1; xx++) cells.push({ x: xx, y: yy });
+      }
+      for (const c of cells) { this.w.paving[this.i(c.x, c.y)] = Paving.Field; this.w.deco[this.i(c.x, c.y)] = Deco.None; }
+      if (fenced) {
+        this.put('fence', x - 1, y - 1, fw + 2, 1, true, 0);
+        // the bottom fence has a gap for a gate
+        const gx = x + Math.floor(this.rnd() * fw);
+        if (gx - (x - 1) > 0) this.put('fence', x - 1, y + fh, gx - (x - 1), 1, true, 0);
+        if (x + fw - gx > 0) this.put('fence', gx + 1, y + fh, x + fw - gx, 1, true, 0);
+        this.put('fencev', x - 1, y, 1, fh, true, 0);
+        this.put('fencev', x + fw, y, 1, fh, true, 0);
+      } else if (this.rnd() < 0.4 && this.fits(x + fw, y + fh - 1, 1, 1, FL)) this.put(this.rnd() < 0.7 ? 'hay' : 'wheelbarrow', x + fw, y + fh - 1, 1, 1);
+      if (this.rnd() < 0.35) { const c = cells[Math.floor(cells.length / 2)]; this.put('scarecrow', c.x, c.y, 1, 1); }
       made++;
     }
   }

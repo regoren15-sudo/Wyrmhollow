@@ -624,13 +624,23 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
       if (pv === Paving.Field || pv === Paving.Garden) {
         const garden = pv === Paving.Garden;
         // each field block grows something else: wheat, barley, greens, flax, or lies fallow
-        const kindF = Math.floor(hash2(tx >> 2, ty >> 2, seed, 600) * 5);
-        const CROPS: [RGB, RGB][] = [[[226, 190, 90], [180, 140, 60]], [[214, 204, 130], [170, 160, 96]], [[112, 161, 86], [76, 118, 65]], [[150, 150, 200], [104, 120, 80]], [[124, 86, 54], [104, 70, 46]]];
+        const kindF = Math.floor(hash2(tx >> 3, ty >> 3, seed, 600) * 5);
+        const CROPS: [RGB, RGB][] = [[[214, 182, 92], [172, 136, 64]], [[204, 194, 128], [162, 152, 94]], [[108, 152, 80], [74, 112, 62]], [[146, 146, 192], [100, 116, 78]], [[124, 88, 58], [104, 72, 48]]];
         const wheat = kindF < 2;
         const [crop, cropD] = CROPS[kindF];
+        const vertical = hash2(tx >> 3, ty >> 3, seed, 601) < 0.45; // furrows run one way or the other
+        const isF = (x: number, y: number) => pavingAt(w, x, y) === pv;
         for (let yy = 0; yy < 16; yy++)
           for (let xx = 0; xx < 16; xx++) {
             const gx = tx * TILE + xx, gy = ty * TILE + yy;
+            // soft, irregular outline: blend of the neighbouring tile centres plus noise
+            const fx = gx / TILE - 0.5, fy = gy / TILE - 0.5;
+            const x0 = Math.floor(fx), y0 = Math.floor(fy);
+            let u = fx - x0, v = fy - y0;
+            u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+            const val = (isF(x0, y0) ? (1 - u) * (1 - v) : 0) + (isF(x0 + 1, y0) ? u * (1 - v) : 0) + (isF(x0, y0 + 1) ? (1 - u) * v : 0) + (isF(x0 + 1, y0 + 1) ? u * v : 0);
+            const edge = val + nz.noise(gx * 0.11 + 5, gy * 0.11) * 0.22;
+            if (edge < 0.5) continue; // the grass shows through: no hard rectangle
             let c: RGB = [124, 86, 54];
             if (garden) {
               // rows of cabbages and carrots
@@ -641,13 +651,18 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
                 c = carrot ? (ly === 1 ? [108, 160, 85] : ly === 2 ? [86, 132, 71] : [236, 130, 50]) : (lx === 1 && ly === 1 ? [164, 202, 134] : ly === 3 ? [85, 123, 77] : [126, 171, 104]);
               }
             } else {
-              if (gy % 4 === 0) c = [96, 64, 42];
-              else if (wheat) c = (xx + gy) % 3 === 0 ? cropD : gy % 4 === 3 && (xx * 7 + gy) % 5 === 0 ? [240, 216, 130] : crop;
-              else if (gy % 4 === 2) c = (xx + (gy >> 2)) % 3 === 0 ? cropD : crop;
-              else if (gy % 4 === 1 && (xx + (gy >> 2)) % 3 === 1) c = crop;
+              // furrows follow the land a little instead of ruler-straight lines
+              const along = vertical ? gy : gx, across = vertical ? gx : gy;
+              const f = across + Math.round(Math.sin(along * 0.07 + (tx >> 3) * 1.7) * 1.4);
+              const k = ((f % 4) + 4) % 4;
+              const hsh = hash2(gx, gy, seed, 602);
+              if (k === 0) c = [92, 62, 42];
+              else if (wheat) c = hsh < 0.3 ? cropD : k === 3 && hsh > 0.85 ? [236, 212, 132] : crop;
+              else if (k === 2) c = hsh < 0.33 ? cropD : crop;
+              else if (k === 1 && hsh < 0.35) c = crop;
+              // a worn rim where the plough turned
+              if (edge < 0.62) c = hsh < 0.5 ? [112, 84, 56] : [128, 120, 70];
             }
-            const same = (dx: number, dy: number) => pavingAt(w, tx + dx, ty + dy) === pv;
-            if ((xx === 0 && !same(-1, 0)) || (xx === 15 && !same(1, 0)) || (yy === 15 && !same(0, 1))) c = [86, 60, 40];
             p.set(X + xx, Y + yy, c);
           }
         continue;
