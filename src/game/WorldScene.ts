@@ -7,6 +7,7 @@ import { findPath, Pt } from '../world/pathfind';
 import { Biome, World, biomeAt, canStep } from '../world/types';
 import { input, Dir } from './input';
 import { Ambient } from './Ambient';
+import type { FromWorker, ToWorker } from '../workers/world.worker';
 
 export interface HeroState { x: number; y: number; biome: number }
 
@@ -33,17 +34,27 @@ export class WorldScene extends Phaser.Scene {
   private keys!: Record<string, Phaser.Input.Keyboard.Key>;
   private onMove: (s: HeroState) => void = () => {};
   private ambient!: Ambient;
+  /** Background thread that paints chunks (null: paint here). */
+  private painter: Worker | null = null;
+  private pending = new Set<string>();
+  private onReady: () => void = () => {};
+  private ready = false;
 
   constructor() { super('world'); }
 
-  init(data: { world: World; onMove: (s: HeroState) => void }): void {
+  init(data: { world: World; painter: Worker | null; onMove: (s: HeroState) => void; onReady?: () => void }): void {
     this.world = data.world;
     this.onMove = data.onMove;
+    this.painter = data.painter;
+    this.onReady = data.onReady ?? (() => {});
+    this.painter?.addEventListener('message', (e: MessageEvent<FromWorker>) => {
+      if (e.data.type === 'chunk') this.chunkArrived(e.data.cx, e.data.cy, e.data.ground, e.data.over);
+    });
     this.tile = { ...data.world.start };
   }
 
   create(): void {
-    this.sprites = new NatureSprites();
+    if (!this.painter) this.sprites = new NatureSprites();
     const tex = this.textures.addCanvas('hero', buildHeroSheet())!;
     for (let i = 0; i < 12; i++) tex.add(i, 0, i * 16, 0, 16, 16);
     for (const d of Object.keys(DIR_ROW) as Dir[]) {
@@ -169,16 +180,31 @@ export class WorldScene extends Phaser.Scene {
   /** Keep chunks around the camera rendered; build at most a few per frame. */
   private updateChunks(all: boolean): void {
     const v = this.cameras.main.worldView;
-    const cx0 = Math.floor((v.x - CHUNK_PX / 2) / CHUNK_PX), cx1 = Math.floor((v.right + CHUNK_PX / 2) / CHUNK_PX);
-    const cy0 = Math.floor((v.y - CHUNK_PX / 2) / CHUNK_PX), cy1 = Math.floor((v.bottom + CHUNK_PX / 2) / CHUNK_PX);
+    // paint a full chunk ahead of the view so new ground is ready before you see it
+    const m = this.painter ? CHUNK_PX : CHUNK_PX / 2;
+    const cx0 = Math.floor((v.x - m) / CHUNK_PX), cx1 = Math.floor((v.right + m) / CHUNK_PX);
+    const cy0 = Math.floor((v.y - m) / CHUNK_PX), cy1 = Math.floor((v.bottom + m) / CHUNK_PX);
     const max = this.world.size / CHUNK - 1;
     const want: [number, number, number][] = [];
     const hx = this.hero.x / CHUNK_PX, hy = this.hero.y / CHUNK_PX;
     for (let cy = Math.max(0, cy0); cy <= Math.min(max, cy1); cy++)
-      for (let cx = Math.max(0, cx0); cx <= Math.min(max, cx1); cx++)
-        if (!this.chunks.has(`${cx},${cy}`)) want.push([cx, cy, (cx + 0.5 - hx) ** 2 + (cy + 0.5 - hy) ** 2]);
+      for (let cx = Math.max(0, cx0); cx <= Math.min(max, cx1); cx++) {
+        const k = `${cx},${cy}`;
+        if (!this.chunks.has(k) && !this.pending.has(k)) want.push([cx, cy, (cx + 0.5 - hx) ** 2 + (cy + 0.5 - hy) ** 2]);
+      }
     want.sort((a, b) => a[2] - b[2]);
-    for (const [cx, cy] of want.slice(0, all ? want.length : 1)) this.loadChunk(cx, cy);
+    if (this.painter) {
+      for (const [cx, cy] of want.slice(0, Math.max(0, 6 - this.pending.size))) {
+        this.pending.add(`${cx},${cy}`);
+        this.painter.postMessage({ type: 'chunk', cx, cy } satisfies ToWorker);
+      }
+    } else {
+      for (const [cx, cy] of want.slice(0, all ? want.length : 1)) {
+        const imgs = renderChunk(this.world, this.sprites, this.buildings, cx, cy);
+        this.addChunk(cx, cy, imgs.ground, imgs.over);
+      }
+    }
+    if (!this.ready && !this.pending.size && !want.length) { this.ready = true; this.onReady(); }
 
     for (const [key, ch] of this.chunks) {
       const [cx, cy] = key.split(',').map(Number);
@@ -190,11 +216,24 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  private loadChunk(cx: number, cy: number): void {
-    const imgs = renderChunk(this.world, this.sprites, this.buildings, cx, cy);
+  private chunkArrived(cx: number, cy: number, ground: ImageBitmap, over: ImageBitmap): void {
+    const k = `${cx},${cy}`;
+    this.pending.delete(k);
+    if (this.chunks.has(k)) { ground.close(); over.close(); return; }
+    const toCanvas = (b: ImageBitmap) => {
+      const c = document.createElement('canvas');
+      c.width = b.width; c.height = b.height;
+      c.getContext('2d')!.drawImage(b, 0, 0);
+      b.close();
+      return c;
+    };
+    this.addChunk(cx, cy, toCanvas(ground), toCanvas(over));
+  }
+
+  private addChunk(cx: number, cy: number, groundC: HTMLCanvasElement, overC: HTMLCanvasElement): void {
     const gk = `cg-${cx}-${cy}`, ok = `co-${cx}-${cy}`;
-    this.textures.addCanvas(gk, imgs.ground);
-    this.textures.addCanvas(ok, imgs.over);
+    this.textures.addCanvas(gk, groundC);
+    this.textures.addCanvas(ok, overC);
     const ground = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, gk).setOrigin(0).setDepth(0);
     const over = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, ok).setOrigin(0).setDepth(20);
     this.chunks.set(`${cx},${cy}`, { ground, over, keys: [gk, ok] });

@@ -2,7 +2,7 @@ import { Noise2D } from '../world/noise';
 import { hash2 } from '../world/rng';
 import { Biome, Deco, Paving, Structure, World, biomeAt, decoAt, isWaterBiome, levelAt, pavingAt, rampAt } from '../world/types';
 import { BuildingSprites } from './buildings';
-import { OUTLINE, Pix, RGB } from './pixel';
+import { OUTLINE, Pix, RGB, makeCanvas } from './pixel';
 import { NatureSprites } from './nature';
 import { PAL } from './palette';
 
@@ -19,7 +19,7 @@ function texNoise(seed: number): Noise2D {
   return nz;
 }
 
-function landColor(b: number, gx: number, gy: number, seed: number): RGB {
+function baseLandColor(b: number, gx: number, gy: number, seed: number): RGB {
   const nz = texNoise(seed);
   const n = (nz.noise(gx * 0.05, gy * 0.05) * 1.3 + nz.noise(gx * 0.14 + 50, gy * 0.14) * 0.6) * 1.6;
   const odd = (gx + gy) & 1;
@@ -64,6 +64,21 @@ function landColor(b: number, gx: number, gy: number, seed: number): RGB {
     }
   }
   return PAL.g1;
+}
+
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+const bayer = (x: number, y: number) => BAYER[(y & 3) * 4 + (x & 3)];
+
+/** Land colour plus large, dithered patches of drier and lusher ground so textures never repeat. */
+function landColor(b: number, gx: number, gy: number, seed: number): RGB {
+  const c = baseLandColor(b, gx, gy, seed);
+  if (b !== Biome.Grass && b !== Biome.Forest && b !== Biome.Hills && b !== Biome.Swamp && b !== Biome.Desert) return c;
+  const nz = texNoise(seed);
+  const m = nz.noise(gx * 0.011 + 300, gy * 0.011 - 120) * 1.7 + nz.noise(gx * 0.03 - 70, gy * 0.03) * 0.5;
+  // quantise into steps with ordered dithering: patches stay pixel-art crisp
+  const d = Math.max(-2, Math.min(2, Math.floor(m * 2 + bayer(gx, gy)))) / 2;
+  if (!d) return c;
+  return [c[0] + d * 16, c[1] + d * (d > 0 ? 6 : 10), c[2] - d * 7];
 }
 
 function waterColor(b: number, gx: number, gy: number): RGB {
@@ -311,32 +326,50 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
   };
   const isPlaza = (tx: number, ty: number) => pavingAt(w, tx, ty) === Paving.Plaza;
 
-  /** Dirt road / footpath: a disc in the tile centre plus strips towards connected neighbours. */
-  const dirt = (tx: number, ty: number, X: number, Y: number, path: boolean, skip?: (xx: number, yy: number) => boolean, only?: (dx: number, dy: number) => boolean) => {
-    const ok = (dx: number, dy: number) => connects(tx + dx, ty + dy) && (!only || only(dx, dy));
-    const R = ok(1, 0), L = ok(-1, 0), D = ok(0, 1), U = ok(0, -1);
-    const width = path ? 3 : 5;
-    for (let yy = 0; yy < 16; yy++)
-      for (let xx = 0; xx < 16; xx++) {
-        if (wetAt(X + xx, Y + yy) || (skip && skip(xx, yy))) continue;
-        const gx = tx * TILE + xx, gy = ty * TILE + yy;
-        const lx = xx + 0.5 - 8, ly = yy + 0.5 - 8;
-        let d = only ? Infinity : Math.hypot(lx, ly), along = false;
-        if (R && lx > 0 && Math.abs(ly) < d) { d = Math.abs(ly); along = true; }
-        if (L && lx < 0 && Math.abs(ly) < d) { d = Math.abs(ly); along = true; }
-        if (D && ly > 0 && Math.abs(lx) < d) { d = Math.abs(lx); along = true; }
-        if (U && ly < 0 && Math.abs(lx) < d) { d = Math.abs(lx); along = true; }
-        const edge = width + (hash2(gx >> 1, gy >> 1, seed, 610) - 0.5) * 1.6;
-        if (d > edge) continue;
-        let c: RGB = path ? PAL.d2 : PAL.d1;
-        const h = hash2(gx, gy, seed, 611);
-        if (d > edge - 1.1) c = path ? PAL.d1 : PAL.d0;
-        else if (!path && along && d > 1.4 && d < 2.6 && h < 0.75) c = [150, 104, 64]; // wheel ruts
-        else if (h < 0.05) c = path ? [222, 186, 132] : PAL.d2;
-        else if (h < 0.08) c = PAL.d0;
-        p.set(X + xx, Y + yy, c);
-      }
+  // ---- roads and footpaths as one smooth field: staircases of tiles become flowing curves,
+  // edges are ragged and dither into the grass
+  const roadish = (tx: number, ty: number) => { const v = pavingAt(w, tx, ty); return v === Paving.Road || v === Paving.Bridge || v === Paving.Plaza; };
+  const pathish = (tx: number, ty: number) => { const v = pavingAt(w, tx, ty); return v === Paving.Path || v === Paving.Road || v === Paving.Bridge || v === Paving.Plaza; };
+  const interp = (f: (tx: number, ty: number) => boolean, fx: number, fy: number) => {
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    let u = fx - x0, v = fy - y0;
+    u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+    return (f(x0, y0) ? (1 - u) * (1 - v) : 0) + (f(x0 + 1, y0) ? u * (1 - v) : 0) + (f(x0, y0 + 1) ? (1 - u) * v : 0) + (f(x0 + 1, y0 + 1) ? u * v : 0);
   };
+  for (let ty = ty0; ty < ty0 + CHUNK; ty++)
+    for (let tx = tx0; tx < tx0 + CHUNK; tx++) {
+      let near = false;
+      for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if (pathish(tx + dx, ty + dy)) { near = true; break; }
+      if (!near) continue;
+      const own = pavingAt(w, tx, ty);
+      if (own === Paving.Field || own === Paving.Garden || own === Paving.Bridge || own === Paving.Dock) continue;
+      const X = (tx - tx0) * TILE, Y = (ty - ty0) * TILE;
+      for (let yy = 0; yy < 16; yy++)
+        for (let xx = 0; xx < 16; xx++) {
+          if (wetAt(X + xx, Y + yy)) continue;
+          const gx = tx * TILE + xx, gy = ty * TILE + yy;
+          const wx = nz.noise(gx * 0.06, gy * 0.06 + 31) * 0.22, wy = nz.noise(gx * 0.06 - 17, gy * 0.06) * 0.22;
+          const fx = gx / TILE - 0.5 + wx, fy = gy / TILE - 0.5 + wy;
+          const ragged = nz.noise(gx * 0.35, gy * 0.35) * 0.07;
+          const vr = interp(roadish, fx, fy), vp = interp(pathish, fx, fy);
+          const tR = 0.4 + ragged, tP = 0.58 + ragged;
+          let c: RGB | null = null;
+          const h = hash2(gx, gy, seed, 611);
+          const patch = nz.noise(gx * 0.12 + 90, gy * 0.12);
+          if (vr > tR) {
+            if (vr < tR + 0.07) c = bayer(gx, gy) < 0.5 ? PAL.d0 : null; // dithered edge
+            else if (vr < tR + 0.12) c = PAL.d0;
+            else {
+              c = patch > 0.35 ? [184, 134, 84] : patch < -0.35 ? [156, 108, 66] : PAL.d1;
+              if (h < 0.04) c = PAL.d2; else if (h < 0.07) c = PAL.d0; else if (h < 0.075) c = [150, 146, 140];
+            }
+          } else if (vp > tP) {
+            if (vp < tP + 0.07) c = bayer(gx, gy) < 0.5 ? PAL.d1 : null;
+            else c = h < 0.05 ? [222, 186, 132] : h < 0.08 ? PAL.d1 : patch > 0.3 ? [214, 172, 116] : PAL.d2;
+          }
+          if (c) p.set(X + xx, Y + yy, c);
+        }
+    }
 
   for (let ty = ty0; ty < ty0 + CHUNK; ty++)
     for (let tx = tx0; tx < tx0 + CHUNK; tx++) {
@@ -381,10 +414,8 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
           let u = fx - x0, v = fy - y0;
           u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
           const val = (isPlaza(x0, y0) ? (1 - u) * (1 - v) : 0) + (isPlaza(x0 + 1, y0) ? u * (1 - v) : 0) + (isPlaza(x0, y0 + 1) ? (1 - u) * v : 0) + (isPlaza(x0 + 1, y0 + 1) ? u * v : 0);
-          return val + nz.noise(gx * 0.18, gy * 0.18) * 0.16 > 0.42;
+          return val + nz.noise(gx * 0.13, gy * 0.13) * 0.24 > 0.52;
         };
-        // dirt underneath where roads and paths arrive
-        dirt(tx, ty, X, Y, false, inside, (dx, dy) => !isPlaza(tx + dx, ty + dy));
         for (let yy = 0; yy < 16; yy++)
           for (let xx = 0; xx < 16; xx++) {
             if (!inside(xx, yy)) continue;
@@ -429,7 +460,6 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
         continue;
       }
 
-      dirt(tx, ty, X, Y, pv === Paving.Path);
     }
 }
 
@@ -466,8 +496,16 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
         const c = waterColor(b, gx, gy);
         d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
       } else {
+        // soft, dithered blend into a neighbouring biome a few pixels away
+        let bb = b;
+        for (let k = 1; k <= 4 && bb === b; k++) {
+          const o = fb(x + k, y), o2 = fb(x - k, y), o3 = fb(x, y + k), o4 = fb(x, y - k);
+          const other = o !== b && !isWet(o) ? o : o2 !== b && !isWet(o2) ? o2 : o3 !== b && !isWet(o3) ? o3 : o4 !== b && !isWet(o4) ? o4 : b;
+          if (other !== b && bayer(gx, gy) < (5 - k) / 11) bb = other;
+          if (other !== b) break;
+        }
         // higher steps are a touch lighter, so height reads even away from the cliffs
-        const c = landColor(b, gx, gy, seed), f = 0.93 + lv(x, y) * 0.035;
+        const c = landColor(bb, gx, gy, seed), f = 0.93 + lv(x, y) * 0.035;
         d[i] = c[0] * f; d[i + 1] = c[1] * f; d[i + 2] = c[2] * f;
       }
       d[i + 3] = 255;
@@ -532,22 +570,49 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
       // (mountain cliffs come later with the terrain-height work; peaks are sprites)
       if (b === Biome.Mountain || pavingAt(w, tx, ty)) continue;
 
-      // grass tufts & flowers
-      if (b === Biome.Grass || b === Biome.Forest || b === Biome.Hills) {
+      // grass tufts, clover, pebbles, leaf litter, flower patches
+      if (b === Biome.Grass || b === Biome.Forest || b === Biome.Hills || b === Biome.Swamp) {
+        const nz = texNoise(seed);
+        const lush = nz.noise(tx * 0.21 + 7, ty * 0.21) + 0.6;
         const dark: RGB = b === Biome.Hills ? [110, 120, 70] : PAL.g0;
         const lite: RGB = b === Biome.Hills ? [190, 190, 120] : PAL.g3;
-        for (let k = 0; k < 3; k++) {
-          if (H(70 + k) > (b === Biome.Hills ? 0.3 : 0.55)) continue;
-          const a = Math.floor(H(80 + k) * 12) + 2, c = Math.floor(H(90 + k) * 11) + 3;
-          setL(X + a, Y + c, dark); setL(X + a + 2, Y + c, dark); setL(X + a + 1, Y + c + 1, dark);
-          setL(X + a, Y + c - 1, lite); setL(X + a + 2, Y + c - 1, lite);
+        const n = Math.round(1 + lush * 3);
+        for (let k = 0; k < n; k++) {
+          const a = Math.floor(H(80 + k) * 13) + 1, c = Math.floor(H(90 + k) * 12) + 3;
+          const kind = H(70 + k);
+          if (kind < 0.4) { // small v tuft
+            setL(X + a, Y + c, dark); setL(X + a + 2, Y + c, dark); setL(X + a + 1, Y + c + 1, dark);
+            setL(X + a, Y + c - 1, lite); setL(X + a + 2, Y + c - 1, lite);
+          } else if (kind < 0.7) { // taller three-blade tuft
+            for (let yy = 0; yy < 4; yy++) { setL(X + a, Y + c - yy, yy > 2 ? lite : dark); if (yy < 3) setL(X + a + 2, Y + c - yy, yy > 1 ? lite : dark); }
+            setL(X + a + 1, Y + c - 1, dark); setL(X + a + 1, Y + c - 2, lite);
+          } else if (kind < 0.82 && b !== Biome.Hills) { // clover
+            setL(X + a, Y + c, [96, 184, 86]); setL(X + a + 1, Y + c, [80, 166, 76]); setL(X + a, Y + c + 1, [80, 166, 76]);
+          } else if (kind < 0.88) { // pebble
+            setL(X + a, Y + c, [150, 146, 138]); setL(X + a + 1, Y + c, [120, 116, 112]);
+          } else if (b === Biome.Forest) { // fallen leaves and twigs
+            setL(X + a, Y + c, [120, 92, 50]); setL(X + a + 1, Y + c + 1, [150, 110, 60]);
+          }
         }
-        if (b === Biome.Grass && H(100) < 0.2 && decoAt(w, tx, ty) === Deco.None) {
+        // flower meadows: dense patches of one or two colours
+        const fl = nz.noise(tx * 0.11 + 500, ty * 0.11 - 40);
+        if (b === Biome.Grass && decoAt(w, tx, ty) === Deco.None && fl > 0.15) {
+          const cols: RGB[] = [[250, 220, 90], [240, 110, 140], [250, 250, 250], [150, 140, 240], [250, 150, 60]];
+          const base = Math.floor(hash2(tx >> 3, ty >> 3, seed, 104) * cols.length);
+          const count = Math.round((fl - 0.15) * 14);
+          for (let k = 0; k < count; k++) {
+            const a = Math.floor(H(110 + k) * 13) + 1, c = Math.floor(H(130 + k) * 13) + 2;
+            const fc = cols[(base + (H(150 + k) < 0.25 ? 1 : 0)) % cols.length];
+            setL(X + a, Y + c + 1, [56, 130, 60]);
+            setL(X + a, Y + c, fc);
+            if (H(170 + k) < 0.4) { setL(X + a - 1, Y + c, fc); setL(X + a + 1, Y + c, fc); setL(X + a, Y + c - 1, fc); }
+          }
+        } else if (b === Biome.Grass && H(100) < 0.12 && decoAt(w, tx, ty) === Deco.None) {
           const a = Math.floor(H(101) * 10) + 3, c = Math.floor(H(102) * 10) + 3;
           const cols: RGB[] = [[250, 220, 90], [240, 110, 140], [250, 250, 250], [150, 140, 240]];
           const fc = cols[Math.floor(H(103) * 4)];
           for (const [u, v] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) setL(X + a + u, Y + c + v, fc);
-          setL(X + a, Y + c, fc[0] === 250 && fc[1] === 220 ? [230, 120, 40] : [250, 200, 60]);
+          setL(X + a, Y + c, [250, 200, 60]);
         }
       }
       if (decoAt(w, tx, ty) === Deco.Reeds)
@@ -561,47 +626,90 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
 
   drawCliffs(p, w, ox, oy, fb, lv);
 
-  const ground = p.toCanvas();
-  const over = document.createElement('canvas');
-  over.width = over.height = CHUNK_PX;
-  const g = ground.getContext('2d')!, o = over.getContext('2d')!;
-  g.imageSmoothingEnabled = false; o.imageSmoothingEnabled = false;
-
   // ---- objects (including ones anchored just outside the chunk that reach into it)
-  type Obj = { img: HTMLCanvasElement; x: number; y: number; top: number; shadow: boolean };
+  type Shadow = 'tree' | 'small' | 'building' | 'none';
+  type Obj = { img: HTMLCanvasElement; x: number; y: number; top: number; shadow: Shadow; foot?: number };
   const objs: Obj[] = [];
+  const SMALL = new Set<number>([Deco.Rock, Deco.Bush, Deco.Stump, Deco.Log, Deco.Boulder, Deco.Cactus, Deco.Mushrooms, Deco.SmallRock]);
   for (let ty = ty0 - 1; ty < ty0 + CHUNK + 4; ty++)
     for (let tx = tx0 - 3; tx < tx0 + CHUNK + 3; tx++) {
       const d = decoAt(w, tx, ty);
       if (d === Deco.None || d === Deco.Reeds) continue;
-      const pk = sprites.pick(d, biomeAt(w, tx, ty), w.elevation[ty * w.size + tx] ?? 0, tx, ty, seed);
+      const bio = biomeAt(w, tx, ty);
+      const pk = sprites.pick(d, bio, w.elevation[ty * w.size + tx] ?? 0, tx, ty, seed);
       if (!pk) continue;
       const img = pk.img;
       const jx = Math.floor(hash2(tx, ty, seed, 201) * 7) - 3;
       const jy = d === Deco.Peak ? 0 : pk.tall ? Math.floor(hash2(tx, ty, seed, 202) * 4) - 2 : Math.floor(hash2(tx, ty, seed, 202) * 3) - 1;
       const bottom = ty * TILE + TILE + pk.dy;
-      objs.push({
-        img,
-        x: tx * TILE + 8 - (img.width >> 1) + jx - ox,
-        y: bottom + jy - img.height - oy,
-        top: ty * TILE - oy,
-        shadow: pk.shadow,
-      });
+      const shadow: Shadow = d === Deco.Peak || d === Deco.TallGrass || d === Deco.Fern ? 'none' : SMALL.has(d) ? 'small' : 'tree';
+      objs.push({ img, x: tx * TILE + 8 - (img.width >> 1) + jx - ox, y: bottom + jy - img.height - oy, top: ty * TILE - oy, shadow });
+      // dense woods: a second, smaller tree peeks out behind many forest trees
+      if (bio === Biome.Forest && shadow === 'tree' && hash2(tx, ty, seed, 205) < 0.55) {
+        const pk2 = sprites.pick(d, bio, 0, tx + 991, ty + 377, seed);
+        if (pk2) {
+          const side = hash2(tx, ty, seed, 206) < 0.5 ? -1 : 1;
+          const img2 = pk2.img;
+          const b2 = bottom - 5 - Math.floor(hash2(tx, ty, seed, 207) * 4);
+          objs.push({ img: img2, x: tx * TILE + 8 + side * 6 - (img2.width >> 1) - ox, y: b2 - img2.height - oy, top: ty * TILE - oy, shadow: 'none' });
+        }
+      }
     }
+  const BUILDING = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'ruins', 'well', 'statue', 'stall', 'tent', 'stable', 'sawmill', 'mine']);
   for (const st of structuresNear(w, cx, cy)) {
     const img = buildings.get(st);
     const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
+    const shadow: Shadow = BUILDING.has(st.kind) ? 'building' : st.kind === 'fence' || st.kind === 'boat' || st.kind === 'cave' ? 'none' : 'small';
     objs.push({
       img,
       x: Math.round((st.x + st.w / 2) * TILE - img.width / 2) - ox,
       y: (st.y + st.h) * TILE + dy - img.height - oy,
       top: st.y * TILE - oy,
-      shadow: false,
+      shadow,
+      foot: st.h * TILE,
     });
   }
+
+  // ---- shadows (light comes from the upper left, so shadows fall right and down)
+  const shade = new Uint8Array(CHUNK_PX * CHUNK_PX);
+  const mark = (x: number, y: number, v: number) => {
+    x |= 0; y |= 0;
+    if (x < 0 || y < 0 || x >= CHUNK_PX || y >= CHUNK_PX) return;
+    const i = y * CHUNK_PX + x;
+    if (shade[i] < v) shade[i] = v;
+  };
+  for (const ob of objs) {
+    const W = ob.img.width, bottom = ob.y + ob.img.height;
+    if (ob.shadow === 'tree' || ob.shadow === 'small') {
+      const rx = Math.max(3, W * (ob.shadow === 'tree' ? 0.48 : 0.5)), ry = Math.max(2, ob.shadow === 'tree' ? W * 0.2 : 2.5);
+      const ex = ob.x + W / 2 + (ob.shadow === 'tree' ? 3 : 1), ey = bottom - (ob.shadow === 'tree' ? 2 : 1);
+      for (let y = Math.floor(ey - ry); y <= ey + ry; y++)
+        for (let x = Math.floor(ex - rx); x <= ex + rx; x++) {
+          const d = ((x - ex) / rx) ** 2 + ((y - ey) / ry) ** 2;
+          if (d <= 0.55) mark(x, y, 2); else if (d <= 1 && bayer(x + ox, y + oy) < 0.5) mark(x, y, 1);
+        }
+    } else if (ob.shadow === 'building') {
+      const foot = ob.foot ?? 32, right = ob.x + W - 1;
+      // a slanted band on the east side and a short strip along the base
+      for (let y = bottom - foot + 6; y <= bottom + 3; y++) {
+        const reach = 5 + Math.round((y - (bottom - foot)) * 0.12);
+        for (let k = 0; k < reach; k++) mark(right + k, y, k < reach - 2 ? 2 : bayer(right + k + ox, y + oy) < 0.5 ? 1 : 0);
+      }
+      for (let y = bottom; y <= bottom + 3; y++) for (let x = ob.x + 3; x <= right; x++) mark(x, y, y < bottom + 2 ? 2 : bayer(x + ox, y + oy) < 0.5 ? 1 : 0);
+    }
+  }
+  for (let i = 0; i < shade.length; i++) {
+    if (!shade[i]) continue;
+    const f = shade[i] === 2 ? 0.7 : 0.84, j = i * 4;
+    p.data[j] *= f; p.data[j + 1] *= f; p.data[j + 2] *= f * 1.06;
+  }
+
+  const ground = p.toCanvas();
+  const over = makeCanvas(CHUNK_PX, CHUNK_PX);
+  const g = ground.getContext('2d')!, o = over.getContext('2d')!;
+  g.imageSmoothingEnabled = false; o.imageSmoothingEnabled = false;
+
   objs.sort((a, b) => a.y + a.img.height - (b.y + b.img.height) || a.x - b.x);
-  for (const ob of objs)
-    if (ob.shadow) g.drawImage(sprites.shadow, ob.x + (ob.img.width >> 1) - 7, ob.y + ob.img.height - 4);
   for (const ob of objs) {
     const top = Math.max(0, Math.min(CHUNK_PX, ob.top));
     if (top < CHUNK_PX) {

@@ -7,6 +7,7 @@ import { renderOverview } from './gfx/terrain';
 import { generateWorld } from './world/generator';
 import { seedFromString } from './world/rng';
 import type { World } from './world/types';
+import type { FromWorker, ToWorker } from './workers/world.worker';
 
 async function boot(): Promise<void> {
   const params = new URLSearchParams(location.search);
@@ -26,12 +27,18 @@ async function boot(): Promise<void> {
     u.searchParams.set('seed', String(seed));
     history.replaceState(null, '', u);
   }
+  // the world is generated (and later painted) in a background thread
+  let painter: Worker | null = null;
   const world = await new Promise<World>((resolve) => {
     try {
-      const worker = new Worker(new URL('./world/worker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (e: MessageEvent<World>) => { resolve(e.data); worker.terminate(); };
-      worker.onerror = () => resolve(generateWorld(seed)); // fall back to the main thread
-      worker.postMessage({ seed });
+      const worker = new Worker(new URL('./workers/world.worker.ts', import.meta.url), { type: 'module' });
+      const onMsg = (e: MessageEvent<FromWorker>) => {
+        if (e.data.type === 'world') { painter = worker; resolve(e.data.world); }
+        if (e.data.type === 'nochunks') painter = null; // no OffscreenCanvas: paint on the main thread
+      };
+      worker.addEventListener('message', onMsg);
+      worker.onerror = () => { painter = null; resolve(generateWorld(seed)); };
+      worker.postMessage({ type: 'gen', seed } satisfies ToWorker);
     } catch {
       resolve(generateWorld(seed));
     }
@@ -52,9 +59,11 @@ async function boot(): Promise<void> {
     scene: [],
     callbacks: {
       postBoot: (game) => {
-        game.scene.add('world', WorldScene, true, { world, onMove: (s: Parameters<Hud['update']>[0]) => hud.update(s) });
-        clearInterval(spin);
-        loading.remove();
+        game.scene.add('world', WorldScene, true, {
+          world, painter,
+          onMove: (s: Parameters<Hud['update']>[0]) => hud.update(s),
+          onReady: () => { clearInterval(spin); loading.remove(); },
+        });
       },
     },
   });

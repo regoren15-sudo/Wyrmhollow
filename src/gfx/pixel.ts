@@ -4,6 +4,17 @@ export type RGB = readonly [number, number, number];
 
 export const OUTLINE: RGB = [20, 16, 28];
 
+/**
+ * A 2D canvas that also works inside a Web Worker (OffscreenCanvas there). Typed as
+ * HTMLCanvasElement because only the API both share is used (getContext('2d'), drawImage...).
+ */
+export function makeCanvas(w: number, h: number): HTMLCanvasElement {
+  if (typeof document === 'undefined') return new OffscreenCanvas(w, h) as unknown as HTMLCanvasElement;
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  return c;
+}
+
 export class Pix {
   readonly data: Uint8ClampedArray<ArrayBuffer>;
   constructor(readonly w: number, readonly h: number) {
@@ -80,8 +91,7 @@ export class Pix {
   }
 
   toCanvas(): HTMLCanvasElement {
-    const c = document.createElement('canvas');
-    c.width = this.w; c.height = this.h;
+    const c = makeCanvas(this.w, this.h);
     c.getContext('2d')!.putImageData(new ImageData(this.data, this.w, this.h), 0, 0);
     return c;
   }

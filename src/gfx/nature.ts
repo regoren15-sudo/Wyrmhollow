@@ -77,9 +77,10 @@ function broadleaf(r: Rnd, leaf: Tone, opts: { w?: number; h?: number; fruit?: R
     q.ball(bx, by, rx, ry, ...leaf);
     for (let i = 0; i < q.data.length; i += 4) if (q.data[i + 3]) p.data.set(q.data.subarray(i, i + 4), i);
   }
-  for (let i = 0; i < 4; i++) {
-    const x = ri(r, 2, w - 4), y = ri(r, 2, Math.round(canopyH * 0.5));
-    if (p.alpha(x, y)) p.set(x, y, lighten(leaf[2], 45));
+  leafTexture(p, leaf, r, canopyH);
+  for (let i = 0; i < 3 + w / 6; i++) {
+    const x = ri(r, 2, w - 4), y = ri(r, 2, Math.round(canopyH * 0.45));
+    if (p.alpha(x, y)) { p.set(x, y, lighten(leaf[2], 45)); if (r() < 0.5) p.set(x + 1, y, lighten(leaf[2], 25)); }
   }
   if (opts.fruit)
     for (let i = 0; i < 6; i++) {
@@ -87,6 +88,28 @@ function broadleaf(r: Rnd, leaf: Tone, opts: { w?: number; h?: number; fruit?: R
       if (p.alpha(x, y)) p.set(x, y, opts.fruit);
     }
   return p.outlined();
+}
+
+/** Break up flat leaf colours: little clumps of light and shadow, darker towards the bottom. */
+function leafTexture(p: Pix, leaf: Tone, r: Rnd, canopyH: number): void {
+  const key = (c: RGB) => c.join(',');
+  const tones = new Map(leaf.map((c, i) => [key(c), i]));
+  const seed = Math.floor(r() * 1000);
+  for (let y = 0; y < canopyH && y < p.h; y++)
+    for (let x = 0; x < p.w; x++) {
+      const i = (y * p.w + x) * 4;
+      if (!p.data[i + 3]) continue;
+      const t = tones.get(`${p.data[i]},${p.data[i + 1]},${p.data[i + 2]}`);
+      if (t === undefined) continue;
+      const h = ((x * 73 + y * 151 + seed * 7) % 97) / 97;
+      // leaf clusters: 2x2-ish blobs of a neighbouring tone
+      const blob = (((x >> 1) * 31 + (y >> 1) * 17 + seed) % 11) / 11;
+      if (blob < 0.16 && t > 0) p.set(x, y, leaf[t - 1]);
+      else if (blob > 0.9 && t < 2 && y < canopyH * 0.7) p.set(x, y, leaf[t + 1]);
+      else if (h < 0.05) p.set(x, y, leaf[0]);
+      // shade the underside of the crown
+      if (y > canopyH * 0.78 && t === 2) p.set(x, y, leaf[1]);
+    }
 }
 
 function birch(r: Rnd): Pix {
@@ -149,8 +172,8 @@ function palm(r: Rnd): Pix {
 
 function pine(r: Rnd, snow: boolean): Pix {
   const tone = PINES[ri(r, 0, PINES.length - 1)];
-  const layers = ri(r, 3, 5);
-  const w = ri(r, 12, 16);
+  const layers = ri(r, 3, 7);
+  const w = Math.min(24, ri(r, 11, 14) + layers * 1.5) | 0;
   const h = 4 + layers * 5 + ri(r, 0, 2);
   const p = new Pix(w, h);
   const hw = w / 2;
@@ -164,6 +187,7 @@ function pine(r: Rnd, snow: boolean): Pix {
         if (Math.abs(dx) > ww) continue;
         let c = dx < -1 ? tone[2] : dx < 2 ? tone[1] : tone[0];
         if (y === bot - 1 && x % 2) c = tone[0];
+        else if (((x * 37 + y * 11) % 13) === 0) c = dx < 0 ? tone[1] : tone[0];
         if (snow && y < top + 3 && dx < 1.5) c = y === top || (x + y) % 2 ? PAL.sn1 : PAL.sn2;
         p.set(x, y, c);
       }
@@ -307,14 +331,21 @@ function fern(r: Rnd): Pix {
 }
 
 function tallGrass(r: Rnd, dry: boolean): Pix {
-  const p = new Pix(12, 9);
-  const a: RGB = dry ? [150, 136, 80] : [56, 130, 60], b: RGB = dry ? [200, 184, 110] : [110, 186, 84];
-  for (let i = 0; i < 6; i++) {
-    const x = ri(r, 1, 10), hh = ri(r, 4, 8);
-    for (let y = 0; y < hh; y++) p.set(x + (y > hh - 3 && i % 2 ? 1 : 0), 8 - y, y > hh - 3 ? b : a);
+  const W = ri(r, 12, 16), H = ri(r, 11, 15);
+  const p = new Pix(W, H);
+  const dark: RGB = dry ? [128, 116, 66] : [40, 104, 50], mid: RGB = dry ? [170, 154, 90] : [64, 140, 62], tip: RGB = dry ? [214, 198, 126] : [124, 196, 92];
+  const blades = ri(r, 9, 14);
+  for (let i = 0; i < blades; i++) {
+    const x0 = ri(r, 1, W - 2), hh = ri(r, Math.round(H * 0.45), H - 1);
+    const lean = r() < 0.5 ? -1 : 1, bend = ri(r, 2, 5);
+    for (let k = 0; k < hh; k++) {
+      const x = x0 + (k > hh - bend ? lean : 0) + (k > hh - 2 ? lean : 0);
+      p.set(x, H - 1 - k, k > hh - 3 ? tip : k < 3 ? dark : i % 3 === 0 ? dark : mid);
+    }
   }
-  if (dry && r() < 0.5) p.set(ri(r, 2, 9), 2, [190, 120, 200]);
-  return p.outlined();
+  // seed heads / tiny flowers
+  for (let i = 0; i < 3; i++) if (r() < (dry ? 0.7 : 0.35)) { const x = ri(r, 1, W - 2), y = ri(r, 1, Math.round(H * 0.4)); if (p.alpha(x, y)) p.set(x, y, dry ? [230, 214, 150] : r() < 0.5 ? [250, 240, 140] : [240, 160, 200]); }
+  return p;
 }
 
 function bones(): Pix {
@@ -414,14 +445,19 @@ export class NatureSprites {
   readonly shadow: HTMLCanvasElement;
 
   constructor() {
-    this.trees = variants(10, 1, (r, i) => broadleaf(r, LEAVES[i % LEAVES.length], i === 7 ? { fruit: [230, 60, 60] } : i === 8 ? { w: 12, h: 16 } : {}));
-    this.bigOaks = variants(4, 2, (r, i) => broadleaf(r, LEAVES[i % 2], { w: ri(r, 22, 26), h: ri(r, 26, 30), trunk: [100, 66, 40] }));
-    this.autumn = variants(6, 3, (r, i) => broadleaf(r, AUTUMN[i % AUTUMN.length]));
+    // four size classes so a forest is not a grid of identical crowns
+    const SIZES: [number, number][] = [[12, 15], [14, 18], [16, 20], [18, 22], [20, 25], [22, 27]];
+    this.trees = variants(18, 1, (r, i) => {
+      const [w, h] = SIZES[i % SIZES.length];
+      return broadleaf(r, LEAVES[i % LEAVES.length], { w: w + ri(r, -1, 1), h: h + ri(r, -1, 2), fruit: i % 9 === 7 ? [230, 60, 60] : undefined });
+    });
+    this.bigOaks = variants(5, 2, (r, i) => broadleaf(r, LEAVES[i % 2], { w: ri(r, 24, 32), h: ri(r, 28, 36), trunk: [100, 66, 40] }));
+    this.autumn = variants(9, 3, (r, i) => { const [w, h] = SIZES[(i * 2) % SIZES.length]; return broadleaf(r, AUTUMN[i % AUTUMN.length], { w, h }); });
     this.birches = variants(5, 4, (r) => birch(r));
     this.willows = variants(3, 5, (r) => willow(r));
     this.palms = variants(4, 6, (r) => palm(r));
-    this.pines = variants(8, 7, (r) => pine(r, false));
-    this.snowPines = variants(6, 8, (r) => pine(r, true));
+    this.pines = variants(14, 7, (r) => pine(r, false));
+    this.snowPines = variants(10, 8, (r) => pine(r, true));
     this.deadTrees = variants(4, 9, (r) => deadTree(r));
     const berries: (RGB | undefined)[] = [undefined, [230, 60, 70], [90, 110, 230], undefined, [250, 180, 220]];
     this.bushes = variants(8, 10, (r, i) => bush(r, LEAVES[i % LEAVES.length], berries[i % berries.length]));
@@ -436,8 +472,8 @@ export class NatureSprites {
     });
     this.mush = variants(4, 12, (r) => mushrooms(r));
     this.ferns = variants(3, 13, (r) => fern(r));
-    this.grass = variants(4, 14, (r) => tallGrass(r, false));
-    this.dryGrass = variants(4, 15, (r) => tallGrass(r, true));
+    this.grass = variants(8, 14, (r) => tallGrass(r, false));
+    this.dryGrass = variants(6, 15, (r) => tallGrass(r, true));
     this.misc = { stump: stump().toCanvas(), log: log().toCanvas(), bones: bones().toCanvas() };
     const sizes: [number, number, number, number, number][] = [
       // [wMin, wMax, hRatioMin, hRatioMax, snow]
