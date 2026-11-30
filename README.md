@@ -6,8 +6,8 @@ Svět je procedurálně generovaný kontinent, každé „semínko“ (seed) vyt
 **Hrát:** https://regoren15-sudo.github.io/Wyrmhollow/ (po zapnutí GitHub Pages, viz níže)
 
 ## Ovládání
-- PC: šipky / WASD, nebo klikni na místo na mapě. `M` otevře mapu světa.
-- Telefon: šipky na obrazovce, nebo klepni na místo na mapě. Klepnutí na minimapu otevře mapu světa.
+- PC: šipky / WASD (Shift = běh), nebo klikni na místo na mapě. `M` otevře mapu světa.
+- Telefon: šipky na obrazovce (tlačítko Běh), nebo klepni na místo na mapě. Klepnutí na minimapu otevře mapu světa.
 - Parametry v adrese: `?seed=123` (konkrétní svět), `?lang=en` / `?lang=cs`.
 
 ## Vývoj
@@ -24,6 +24,6 @@ npm run build    # produkční build do dist/
 - `src/game/`: Phaser scény (svět, pohyb, kamera).
 - `src/ui/`: HTML rozhraní (panel, minimapa, mapa světa, ovládací kříž).
 - `docs/navrh-hry.md`: návrh hry a etapy.
-- `navrhy/`: obrázky návrhů, `nastroje/`: pomocné skripty.
+- `navrhy/`: obrázky návrhů, `nastroje/`: pomocné skripty (`npx vite` + `/nastroje/gallery.html` = galerie všech budov).
 
 Font Pixelify Sans je pod licencí SIL Open Font License.

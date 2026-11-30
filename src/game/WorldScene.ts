@@ -14,7 +14,10 @@ interface LoadedChunk { ground: Phaser.GameObjects.Image; over: Phaser.GameObjec
 
 const DIRS: Record<Dir, Pt> = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, right: { x: 1, y: 0 }, left: { x: -1, y: 0 } };
 const DIR_ROW: Record<Dir, number> = { down: 0, up: 1, right: 2, left: 3 };
-const STEP_MS = 150;
+const STEP_MS = 125;
+const RUN_MS = 72;
+/** How many tiles should fit across the shorter side of the screen. */
+const TILES_ACROSS = 17;
 
 export class WorldScene extends Phaser.Scene {
   private world!: World;
@@ -60,7 +63,7 @@ export class WorldScene extends Phaser.Scene {
     this.scale.on('resize', () => this.applyZoom());
 
     const kb = this.input.keyboard!;
-    this.keys = kb.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D') as Record<string, Phaser.Input.Keyboard.Key>;
+    this.keys = kb.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D,SHIFT') as Record<string, Phaser.Input.Keyboard.Key>;
 
     // tap / click to walk there
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
@@ -78,8 +81,9 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private applyZoom(): void {
+    // the canvas is in device pixels: pick a whole-number zoom so every art pixel is the same size
     const { width, height } = this.scale.gameSize;
-    const zoom = Math.max(2, Math.min(6, Math.floor(Math.min(width, height) / (TILE * 15))));
+    const zoom = Math.max(2, Math.round(Math.min(width, height) / (TILE * TILES_ACROSS)));
     this.cameras.main.setZoom(zoom);
   }
 
@@ -148,7 +152,7 @@ export class WorldScene extends Phaser.Scene {
       targets: this.hero,
       x: nx * TILE + 8,
       y: ny * TILE + 8,
-      duration: slow ? STEP_MS * 1.5 : STEP_MS,
+      duration: (this.keys.SHIFT.isDown || input.run ? RUN_MS : STEP_MS) * (slow ? 1.5 : 1),
       onComplete: () => {
         this.tile = { x: nx, y: ny };
         this.moving = false;
@@ -174,7 +178,7 @@ export class WorldScene extends Phaser.Scene {
       for (let cx = Math.max(0, cx0); cx <= Math.min(max, cx1); cx++)
         if (!this.chunks.has(`${cx},${cy}`)) want.push([cx, cy, (cx + 0.5 - hx) ** 2 + (cy + 0.5 - hy) ** 2]);
     want.sort((a, b) => a[2] - b[2]);
-    for (const [cx, cy] of want.slice(0, all ? want.length : 2)) this.loadChunk(cx, cy);
+    for (const [cx, cy] of want.slice(0, all ? want.length : 1)) this.loadChunk(cx, cy);
 
     for (const [key, ch] of this.chunks) {
       const [cx, cy] = key.split(',').map(Number);

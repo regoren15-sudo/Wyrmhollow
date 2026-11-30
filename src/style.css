@@ -134,3 +134,13 @@ html, body {
 .legend canvas { image-rendering: pixelated; }
 .region.place { color: var(--gold); }
 .dialog { max-width: calc(100vw - 16px); }
+
+.runbtn {
+  position: absolute;
+  left: 184px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  font-size: 15px;
+  padding: 10px 14px;
+  touch-action: none;
+}
+.runbtn.on { background: #6a5a2a; color: var(--gold); box-shadow: inset 2px 2px 0 #8a7a3a, inset -2px -2px 0 #3a3018; }

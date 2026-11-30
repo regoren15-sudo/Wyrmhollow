@@ -81,6 +81,10 @@ export const enum Paving {
   Field = 3,
   Plaza = 4,
   Dock = 5,
+  /** Narrow footpath, e.g. from a door to the village square. */
+  Path = 6,
+  /** Small fenced vegetable garden. */
+  Garden = 7,
 }
 
 export type PoiKind = 'capital' | 'village' | 'port' | 'castle' | 'tower' | 'darktower' | 'ruins' | 'cave' | 'camp' | 'lighthouse';
@@ -98,7 +102,9 @@ export interface Poi {
 
 export type StructureKind =
   | 'house' | 'inn' | 'castle' | 'tower' | 'darktower' | 'ruins' | 'cave' | 'well' | 'windmill'
-  | 'lighthouse' | 'tent' | 'campfire' | 'stall' | 'sign' | 'fence' | 'boat';
+  | 'lighthouse' | 'tent' | 'campfire' | 'stall' | 'sign' | 'fence' | 'boat'
+  | 'smithy' | 'shop' | 'chapel' | 'barn' | 'statue'
+  | 'barrel' | 'crate' | 'hay' | 'woodpile' | 'bench' | 'lamp' | 'cart' | 'flowers';
 
 export interface Structure {
   kind: StructureKind;
@@ -108,6 +114,8 @@ export interface Structure {
   w: number;
   h: number;
   variant: number;
+  /** Building style of the settlement (meadow, forest, snow, desert, coast, town). */
+  theme?: string;
 }
 
 export function idx(w: World, x: number, y: number): number {

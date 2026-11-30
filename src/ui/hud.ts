@@ -34,6 +34,7 @@ export class Hud {
         <button data-dir="up">▲</button><button data-dir="left">◀</button>
         <button data-dir="right">▶</button><button data-dir="down">▼</button>
       </div>
+      <button class="btn runbtn" data-act="run"></button>
       <div class="hint"></div>
       <div class="overlay hidden">
         <div class="panel dialog">
@@ -57,6 +58,7 @@ export class Hud {
         const act = b.dataset.act;
         if (act === 'lang') { setLang(getLang() === 'cs' ? 'en' : 'cs'); this.texts(); }
         if (act === 'close') this.mapDlg.classList.add('hidden');
+        if (act === 'run') { input.run = !input.run; b.classList.toggle('on', input.run); }
         if (act === 'new') {
           const u = new URL(location.href);
           u.searchParams.set('seed', String(Math.floor(Math.random() * 1e9)));
@@ -76,7 +78,7 @@ export class Hud {
       b.addEventListener('pointerleave', off);
       b.addEventListener('pointercancel', off);
     });
-    if (!matchMedia('(pointer: coarse)').matches) this.root.querySelector('.dpad')!.classList.add('hidden');
+    if (!matchMedia('(pointer: coarse)').matches) { this.root.querySelector('.dpad')!.classList.add('hidden'); this.root.querySelector('.runbtn')!.classList.add('hidden'); }
     window.addEventListener('keydown', (e) => {
       if (e.key === 'm' || e.key === 'M') this.mapDlg.classList.contains('hidden') ? this.openMap() : this.mapDlg.classList.add('hidden');
       if (e.key === 'Escape') this.mapDlg.classList.add('hidden');
@@ -88,6 +90,7 @@ export class Hud {
     const s = t();
     this.root.querySelector<HTMLElement>('[data-act=lang]')!.textContent = getLang() === 'cs' ? 'EN' : 'CZ';
     this.root.querySelector<HTMLElement>('[data-act=close]')!.textContent = s.close;
+    this.root.querySelector<HTMLElement>('[data-act=run]')!.textContent = s.run;
     this.root.querySelector<HTMLElement>('[data-act=new]')!.textContent = s.newWorld;
     this.root.querySelector<HTMLElement>('.map-title')!.textContent = s.worldMap;
     this.root.querySelector<HTMLElement>('.seed')!.textContent = `${s.seed}: ${this.world.seed}`;

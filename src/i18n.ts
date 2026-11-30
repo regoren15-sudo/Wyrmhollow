@@ -10,7 +10,8 @@ const STRINGS = {
     newWorld: 'Nový svět',
     close: 'Zavřít',
     worldMap: 'Mapa světa',
-    hint: 'Šipky / WASD nebo klepni na mapu',
+    hint: 'Šipky / WASD (Shift = běh) nebo klepni na mapu',
+    run: 'Běh',
     poi: {
       capital: 'Hlavní město', village: 'Vesnice', port: 'Přístav', castle: 'Hrad', tower: 'Strážní věž',
       darktower: 'Věž temného mága', ruins: 'Ruiny', cave: 'Jeskyně', camp: 'Tábor banditů', lighthouse: 'Maják',
@@ -25,7 +26,8 @@ const STRINGS = {
     newWorld: 'New world',
     close: 'Close',
     worldMap: 'World map',
-    hint: 'Arrows / WASD or tap the map',
+    hint: 'Arrows / WASD (Shift = run) or tap the map',
+    run: 'Run',
     poi: {
       capital: 'Capital', village: 'Village', port: 'Harbour', castle: 'Castle', tower: 'Watchtower',
       darktower: 'Dark mage tower', ruins: 'Ruins', cave: 'Cave', camp: 'Bandit camp', lighthouse: 'Lighthouse',

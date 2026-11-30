@@ -3,7 +3,7 @@ import { hash2, mulberry32 } from './rng';
 import { buildFeatures } from './poi';
 import { Biome, Deco, World, canStep, isWalkable, isWaterBiome } from './types';
 
-export const DEFAULT_WORLD_SIZE = 512;
+export const DEFAULT_WORLD_SIZE = 768;
 
 // Elevation thresholds (0..1)
 const DEEP = 0.2;

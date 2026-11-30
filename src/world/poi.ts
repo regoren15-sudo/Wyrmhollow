@@ -3,6 +3,8 @@ import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
 import { Biome, Deco, Paving, Poi, PoiKind, Structure, StructureKind, World, isWaterBiome } from './types';
 
+const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
+
 /**
  * Places points of interest (settlements, castles, ruins, caves...) and links the settlements with roads.
  * Runs inside world generation, so it must stay deterministic: only the seeded rng / hashes are used.
@@ -29,6 +31,8 @@ class Features {
   private stamp!: Uint32Array;
   private search = 0;
   private wander!: Noise2D;
+  /** building style used by put() for the settlement being built */
+  private theme = 'meadow';
 
   constructor(private w: World, private addRamp: (a: number, b: number) => void) {
     this.size = w.size;
@@ -67,7 +71,7 @@ class Features {
   }
 
   private put(kind: StructureKind, x: number, y: number, wdt: number, hgt: number, solid = true, variant = Math.floor(this.rnd() * 8)): Structure {
-    const s: Structure = { kind, x, y, w: wdt, h: hgt, variant };
+    const s: Structure = { kind, x, y, w: wdt, h: hgt, variant, theme: this.theme };
     this.w.structures.push(s);
     for (let yy = y; yy < y + hgt; yy++)
       for (let xx = x; xx < x + wdt; xx++) {
@@ -112,7 +116,7 @@ class Features {
   run(): void {
     const c = this.size >> 1;
     // the start village sits near the middle of the continent
-    const startSpot = this.findNear(c, c, 5, [Biome.Grass, Biome.Forest]);
+    const startSpot = this.findNear(c, c, 4, [Biome.Grass, Biome.Forest]);
     if (!startSpot) return;
     this.computeMainland(startSpot);
     const start = this.village(startSpot.x, startSpot.y, 'village', true)!;
@@ -120,20 +124,20 @@ class Features {
 
     // capital: the best flat spot 50+ tiles away
     for (const p of this.candidates(6, 10)) {
-      if (Math.hypot(p.x - start.x, p.y - start.y) < 50 || Math.hypot(p.x - c, p.y - c) > this.size * 0.3) continue;
-      if (this.flat(p.x, p.y, 9, [Biome.Grass, Biome.Forest, Biome.Hills])) { this.capital(p.x, p.y); break; }
+      if (Math.hypot(p.x - start.x, p.y - start.y) < 70 || Math.hypot(p.x - c, p.y - c) > this.size * 0.32) continue;
+      if (this.flat(p.x, p.y, 6, [Biome.Grass, Biome.Forest, Biome.Hills]) && this.capital(p.x, p.y)) break;
     }
-    const villages = Math.round(this.size / 48);
+    const villages = Math.round(this.size / 52);
     for (const p of this.candidates(5, 20)) {
       if (this.w.pois.filter((q) => q.kind === 'village').length >= villages) break;
-      if (!this.farFromPois(p.x, p.y, 36)) continue;
-      if (this.flat(p.x, p.y, 6, [Biome.Grass, Biome.Forest, Biome.Hills, Biome.Sand, Biome.Desert, Biome.Snow])) this.village(p.x, p.y, 'village', false);
+      if (!this.farFromPois(p.x, p.y, 48)) continue;
+      if (this.flat(p.x, p.y, 3, [Biome.Grass, Biome.Forest, Biome.Hills, Biome.Sand, Biome.Desert, Biome.Snow])) this.village(p.x, p.y, 'village', false);
     }
     this.ports(3);
     for (const p of this.candidates(7, 30)) {
       if (this.w.pois.filter((q) => q.kind === 'castle').length >= Math.round(this.size / 150)) break;
-      if (!this.farFromPois(p.x, p.y, 45)) continue;
-      if (this.lv(p.x, p.y) >= 1 && this.flat(p.x, p.y, 4, [Biome.Grass, Biome.Hills, Biome.Forest, Biome.Snow])) this.castle(p.x, p.y);
+      if (!this.farFromPois(p.x, p.y, 55)) continue;
+      if (this.lv(p.x, p.y) >= 1 && this.flat(p.x, p.y, 3, [Biome.Grass, Biome.Hills, Biome.Forest, Biome.Snow])) this.castle(p.x, p.y);
     }
     this.wild();
     this.roads();
@@ -173,81 +177,202 @@ class Features {
   }
 
   // ------------------------------------------------------------------ settlements
-  private plaza(cx: number, cy: number, r: number): void {
-    for (let y = cy - r; y <= cy + r; y++) for (let x = cx - r; x <= cx + r; x++) this.w.paving[this.i(x, y)] = Paving.Plaza;
+  private themeAt(x: number, y: number, kind: PoiKind): string {
+    if (kind === 'capital') return 'town';
+    if (kind === 'port') return 'coast';
+    const bb = this.b(x, y);
+    if (bb === Biome.Snow) return 'snow';
+    if (bb === Biome.Desert || bb === Biome.Sand) return 'desert';
+    if (bb === Biome.Forest) return 'forest';
+    return 'meadow';
   }
 
-  private houses(cx: number, cy: number, slots: [number, number][], count: number, L: number): number {
-    const order = slots.map((s) => ({ s, k: this.rnd() })).sort((a, b) => a.k - b.k).map((o) => o.s);
-    let made = 0;
-    for (const [dx, dy] of order) {
-      if (made >= count) break;
-      const x = cx + dx, y = cy + dy;
-      if (!this.fits(x, y, 2, 2, L) || !this.fits(x, y + 2, 2, 1, L)) continue; // keep the doorstep free
-      this.put('house', x, y, 2, 2);
-      made++;
+  /** Round village square (the renderer softens its outline further). */
+  private plaza(cx: number, cy: number, r: number): void {
+    for (let y = cy - r; y <= cy + r; y++)
+      for (let x = cx - r; x <= cx + r; x++)
+        if ((x - cx) ** 2 + (y - cy) ** 2 <= (r + 0.5) ** 2 && this.fits(x, y, 1, 1, this.lv(cx, cy))) {
+          this.w.paving[this.i(x, y)] = Paving.Plaza;
+          this.w.deco[this.i(x, y)] = Deco.None;
+        }
+  }
+
+  /** Free, same-level ground for a footprint plus a ring of `m` free tiles around it. */
+  private room(x: number, y: number, wdt: number, hgt: number, L: number, m: number): boolean {
+    for (let yy = y - m; yy < y + hgt + m; yy++)
+      for (let xx = x - m; xx < x + wdt + m; xx++) {
+        if (!this.inb(xx, yy, 3)) return false;
+        const i = this.i(xx, yy);
+        const inside = xx >= x && xx < x + wdt && yy >= y && yy < y + hgt;
+        if (this.w.solid[i]) return false;
+        if (inside && !this.fits(xx, yy, 1, 1, L)) return false;
+        if (!inside && (this.w.level[i] !== L || isWaterBiome(this.w.biome[i]))) return false;
+      }
+    return true;
+  }
+
+  /**
+   * Place a building somewhere around the square: a free spot with a margin, a free doorstep
+   * and two clear tiles in front. Returns the door tile.
+   */
+  private building(kind: StructureKind, cx: number, cy: number, wdt: number, hgt: number, L: number, dMin: number, dMax: number): Pt | null {
+    for (let tries = 0; tries < 70; tries++) {
+      const a = this.rnd() * Math.PI * 2, d = dMin + this.rnd() * (dMax - dMin);
+      const bx = Math.round(cx + Math.cos(a) * d - wdt / 2), by = Math.round(cy + Math.sin(a) * d * 0.85 - hgt / 2);
+      if (!this.room(bx, by, wdt, hgt, L, 1)) continue;
+      const door = { x: bx + Math.floor(wdt / 2), y: by + hgt };
+      if (!this.fits(door.x, door.y, 1, 2, L) && this.w.paving[this.i(door.x, door.y)] !== Paving.Plaza) continue;
+      this.put(kind, bx, by, wdt, hgt);
+      this.doors.push(door);
+      // a few things leaning against the front wall
+      for (const sx of [bx - 1, bx + wdt]) {
+        if (this.rnd() < 0.45 && this.fits(sx, by + hgt - 1, 1, 1, L)) {
+          const k = pick(this.rnd, ['barrel', 'crate', 'woodpile', 'barrel', 'flowers', 'bench'] as StructureKind[]);
+          this.put(k, sx, by + hgt - 1, 1, 1, k !== 'flowers');
+        }
+      }
+      // sometimes a fenced vegetable garden beside the house
+      if (kind === 'house' && this.rnd() < 0.35) {
+        const gw = 3, gh = 2, gx = this.rnd() < 0.5 ? bx - gw - 1 : bx + wdt + 1, gy = by + hgt - gh;
+        if (this.room(gx, gy - 1, gw, gh + 1, L, 0)) {
+          for (let yy = gy; yy < gy + gh; yy++) for (let xx = gx; xx < gx + gw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Garden; this.w.deco[this.i(xx, yy)] = Deco.None; }
+          this.put('fence', gx, gy - 1, gw, 1);
+        }
+      }
+      return door;
     }
-    return made;
+    return null;
+  }
+
+  private doors: Pt[] = [];
+
+  /** Footpaths from every door to the square, a road or another path. */
+  private footpaths(L: number): void {
+    const R = 22;
+    for (const d of this.doors) {
+      const key = (x: number, y: number) => (y - d.y + R) * (2 * R + 1) + (x - d.x + R);
+      const came = new Map<number, number>();
+      const q: Pt[] = [d];
+      came.set(key(d.x, d.y), -1);
+      let goal: Pt | null = null;
+      while (q.length && !goal) {
+        const c = q.shift()!;
+        for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) {
+          const nx = c.x + dx, ny = c.y + dy;
+          if (Math.abs(nx - d.x) > R || Math.abs(ny - d.y) > R || !this.inb(nx, ny, 2) || came.has(key(nx, ny))) continue;
+          const i = this.i(nx, ny);
+          const pv = this.w.paving[i];
+          if (pv === Paving.Plaza || pv === Paving.Path || pv === Paving.Road) { came.set(key(nx, ny), key(c.x, c.y)); goal = { x: nx, y: ny }; break; }
+          if (this.w.solid[i] || pv || this.w.level[i] !== L || isWaterBiome(this.w.biome[i]) || this.w.biome[i] === Biome.Mountain) continue;
+          came.set(key(nx, ny), key(c.x, c.y));
+          q.push({ x: nx, y: ny });
+        }
+      }
+      if (!goal) continue;
+      for (let k = came.get(key(goal.x, goal.y))!; k !== -1 && k !== undefined; k = came.get(k)!) {
+        const x = (k % (2 * R + 1)) - R + d.x, y = Math.floor(k / (2 * R + 1)) - R + d.y;
+        const i = this.i(x, y);
+        if (!this.w.paving[i]) { this.w.paving[i] = Paving.Path; this.w.deco[i] = Deco.None; }
+      }
+    }
+    this.doors = [];
   }
 
   private fields(cx: number, cy: number, r: number, L: number, n: number): void {
-    const spots: [number, number][] = [[r + 1, -2], [-r - 5, -2], [-2, r + 1], [-2, -r - 4], [r + 1, 2], [-r - 5, 2]];
     let made = 0;
-    for (const [dx, dy] of spots.sort(() => this.rnd() - 0.5)) {
-      if (made >= n) break;
-      const x = cx + dx, y = cy + dy, fw = 4, fh = 3;
-      if (!this.fits(x - 1, y - 1, fw + 2, fh + 2, L)) continue;
+    for (let tries = 0; tries < 30 && made < n; tries++) {
+      const a = this.rnd() * Math.PI * 2;
+      const fw = 4 + Math.floor(this.rnd() * 3), fh = 3 + Math.floor(this.rnd() * 2);
+      const x = Math.round(cx + Math.cos(a) * r - fw / 2), y = Math.round(cy + Math.sin(a) * r * 0.85 - fh / 2);
+      if (!this.room(x, y - 1, fw, fh + 1, L, 1)) continue;
       let ok = true;
-      for (let yy = y; yy < y + fh && ok; yy++) for (let xx = x; xx < x + fw; xx++) if (this.b(xx, yy) !== Biome.Grass && this.b(xx, yy) !== Biome.Forest && this.b(xx, yy) !== Biome.Hills) ok = false;
+      for (let yy = y; yy < y + fh && ok; yy++) for (let xx = x; xx < x + fw; xx++) if (![Biome.Grass, Biome.Forest, Biome.Hills].includes(this.b(xx, yy))) ok = false;
       if (!ok) continue;
       for (let yy = y; yy < y + fh; yy++) for (let xx = x; xx < x + fw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Field; this.w.deco[this.i(xx, yy)] = Deco.None; }
       this.put('fence', x, y - 1, fw, 1, true, 0);
+      if (this.rnd() < 0.5 && this.fits(x + fw, y + fh - 1, 1, 1, L)) this.put('hay', x + fw, y + fh - 1, 1, 1);
+      made++;
+    }
+  }
+
+  /** Lamps and benches on the rim of the square. */
+  private squareProps(cx: number, cy: number, r: number, L: number, n: number): void {
+    let made = 0;
+    for (let tries = 0; tries < 40 && made < n; tries++) {
+      const a = this.rnd() * Math.PI * 2;
+      const x = Math.round(cx + Math.cos(a) * (r + 1)), y = Math.round(cy + Math.sin(a) * (r + 1));
+      if (!this.room(x, y, 1, 1, L, 0) || this.w.paving[this.i(x, y)]) continue;
+      this.put(made % 2 ? 'bench' : 'lamp', x, y, 1, 1);
       made++;
     }
   }
 
   private village(cx: number, cy: number, kind: PoiKind, isStart: boolean): Poi | null {
     const L = this.lv(cx, cy);
-    this.clear(cx, cy, 7);
-    const poi = this.addPoi(kind, cx, cy, 7);
-    this.plaza(cx, cy, 1);
+    this.theme = this.themeAt(cx, cy, kind);
+    this.clear(cx, cy, 3);
+    const poi = this.addPoi(kind, cx, cy, 13);
+    this.plaza(cx, cy, 2);
     this.put('well', cx, cy, 1, 1);
-    const slots: [number, number][] = [[-4, -4], [2, -4], [-4, 2], [2, 2], [-1, -6], [-7, -1], [5, -1], [-1, 4], [-7, -5], [5, -5], [-7, 3], [5, 3]];
-    if (isStart) this.put('inn', cx + 2, cy - 4, 3, 2);
-    this.houses(cx, cy, slots, isStart ? 5 : 3 + Math.floor(this.rnd() * 4), L);
-    if (this.fits(cx - 2, cy + 2, 1, 1, L)) this.put('sign', cx - 2, cy + 2, 1, 1, true, 0);
-    this.fields(cx, cy, 7, L, kind === 'port' ? 0 : 1 + Math.floor(this.rnd() * 2));
-    if (this.rnd() < 0.35) {
-      for (const [dx, dy] of [[7, -7], [-9, -7], [7, 5], [-9, 5]])
-        if (this.fits(cx + dx, cy + dy, 2, 3, L)) { this.put('windmill', cx + dx, cy + dy + 1, 2, 2); break; }
+    const big: [StructureKind, number, number][] = [];
+    if (isStart || this.rnd() < 0.45) big.push(['inn', 5, 3]);
+    if (this.rnd() < 0.5) big.push(['smithy', 4, 3]);
+    if (this.rnd() < 0.4) big.push(['shop', 4, 3]);
+    if (this.rnd() < 0.35) big.push(['chapel', 3, 4]);
+    if (this.theme !== 'desert' && this.rnd() < 0.45) big.push(['barn', 5, 3]);
+    for (const [k, bw, bh] of big) this.building(k, cx, cy, bw, bh, L, 4, 9);
+    const houses = (isStart ? 6 : 4) + Math.floor(this.rnd() * 4);
+    for (let k = 0; k < houses; k++) {
+      const wide = this.rnd();
+      this.building('house', cx, cy, wide < 0.35 ? 3 : wide < 0.8 ? 4 : 5, this.rnd() < 0.5 ? 2 : 3, L, 4, 12);
+    }
+    this.squareProps(cx, cy, 2, L, 3);
+    if (this.fits(cx - 3, cy + 3, 1, 1, L)) this.put('sign', cx - 3, cy + 3, 1, 1, true, 0);
+    this.footpaths(L);
+    if (kind !== 'port') this.fields(cx, cy, 15, L, 1 + Math.floor(this.rnd() * 2));
+    if (this.theme === 'meadow' && this.rnd() < 0.5) {
+      for (let tries = 0; tries < 20; tries++) {
+        const a = this.rnd() * Math.PI * 2, x = Math.round(cx + Math.cos(a) * 15), y = Math.round(cy + Math.sin(a) * 13);
+        if (this.room(x, y, 2, 2, L, 1)) { this.put('windmill', x, y, 2, 2); break; }
+      }
     }
     this.endpoints.set(poi.id, { x: cx, y: cy + 1 });
     return poi;
   }
 
-  private capital(cx: number, cy: number): void {
+  private capital(cx: number, cy: number): boolean {
     const L = this.lv(cx, cy);
-    this.clear(cx, cy, 10);
-    const poi = this.addPoi('capital', cx, cy, 10);
-    this.plaza(cx, cy, 2);
-    this.put('well', cx, cy, 1, 1);
-    this.put('castle', cx - 2, cy - 8, 4, 3);
-    for (let y = cy - 5; y <= cy - 3; y++) this.w.paving[this.i(cx, y)] = Paving.Plaza;
-    this.w.paving[this.i(cx - 1, cy - 5)] = Paving.Plaza; this.w.paving[this.i(cx + 1, cy - 5)] = Paving.Plaza;
-    for (const [dx, dy] of [[-2, -2], [2, -2], [-2, 2], [2, 2]]) this.put('stall', cx + dx, cy + dy, 1, 1);
-    this.put('inn', cx + 4, cy - 1, 3, 2);
-    const slots: [number, number][] = [[-5, -4], [3, -5], [-6, -1], [-5, 3], [3, 4], [-1, 5], [6, 3], [-8, 3], [6, -4], [-8, -4], [-2, 8], [2, 8], [-9, 0], [8, 0]];
-    this.houses(cx, cy, slots, 10, L);
-    this.fields(cx, cy, 9, L, 2);
+    // the castle sits north of the town square
+    const kx = cx - 6, ky = cy - 15;
+    if (!this.room(kx, ky, 12, 8, L, 1)) return false;
+    this.theme = 'town';
+    this.clear(cx, cy, 4);
+    const poi = this.addPoi('capital', cx, cy, 18);
+    this.put('castle', kx, ky, 12, 8);
+    // a paved avenue from the castle gate to the square
+    for (let y = ky + 8; y <= cy; y++) for (let x = cx - 1; x <= cx; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
+    this.plaza(cx, cy, 3);
+    this.put('statue', cx, cy, 1, 1);
+    for (const [dx, dy] of [[-3, -1], [3, -1], [-2, 2], [2, 2], [-3, 1], [3, 1]]) if (this.fits(cx + dx, cy + dy, 1, 1, L) || this.w.paving[this.i(cx + dx, cy + dy)] === Paving.Plaza) { if (!this.w.solid[this.i(cx + dx, cy + dy)]) this.put('stall', cx + dx, cy + dy, 1, 1); }
+    for (const [k, bw, bh] of [['inn', 5, 3], ['smithy', 4, 3], ['shop', 4, 3], ['shop', 4, 3], ['chapel', 3, 4], ['inn', 5, 3]] as [StructureKind, number, number][]) this.building(k, cx, cy, bw, bh, L, 5, 12);
+    for (let k = 0; k < 14; k++) this.building('house', cx, cy, this.rnd() < 0.5 ? 4 : 3, this.rnd() < 0.5 ? 3 : 2, L, 5, 17);
+    this.squareProps(cx, cy, 3, L, 6);
+    this.footpaths(L);
+    this.fields(cx, cy, 21, L, 3);
     this.endpoints.set(poi.id, { x: cx, y: cy + 2 });
+    return true;
   }
 
   private castle(cx: number, cy: number): void {
-    this.clear(cx, cy, 5);
-    const poi = this.addPoi('castle', cx, cy, 5);
-    this.put('castle', cx - 2, cy - 2, 4, 3);
-    for (let y = cy + 1; y <= cy + 2; y++) for (let x = cx - 1; x <= cx + 1; x++) this.w.paving[this.i(x, y)] = Paving.Plaza;
-    this.endpoints.set(poi.id, { x: cx, y: cy + 2 });
+    const L = this.lv(cx, cy);
+    const kx = cx - 6, ky = cy - 6;
+    if (!this.room(kx, ky, 12, 8, L, 1) || !this.fits(cx - 1, cy + 2, 3, 2, L)) return;
+    this.theme = 'town';
+    this.clear(cx, cy, 8);
+    const poi = this.addPoi('castle', cx, cy, 9);
+    this.put('castle', kx, ky, 12, 8);
+    for (let y = cy + 2; y <= cy + 3; y++) for (let x = cx - 2; x <= cx + 1; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
+    this.endpoints.set(poi.id, { x: cx, y: cy + 3 });
   }
 
   private ports(n: number): void {
@@ -258,11 +383,11 @@ class Features {
       // need open sea right next to a flat bit of coast
       const dirs: [number, number][] = [[0, 1], [1, 0], [-1, 0], [0, -1]];
       for (const [dx, dy] of dirs) {
-        const cx = p.x - dx * 6, cy = p.y - dy * 6; // village centre inland
-        if (!this.flat(cx, cy, 4, [Biome.Grass, Biome.Sand, Biome.Forest, Biome.Hills])) continue;
+        const cx = p.x - dx * 7, cy = p.y - dy * 7; // village centre inland
+        if (!this.flat(cx, cy, 3, [Biome.Grass, Biome.Sand, Biome.Forest, Biome.Hills])) continue;
         // walk from the village towards the sea
         let sx = cx, sy = cy, shore: Pt | null = null;
-        for (let k = 0; k < 10; k++) {
+        for (let k = 0; k < 12; k++) {
           sx += dx; sy += dy;
           if (!this.inb(sx, sy, 3)) break;
           const bb = this.b(sx, sy);
@@ -278,8 +403,7 @@ class Features {
           len = k;
         }
         if (len < 3) continue;
-        const poi = this.village(cx, cy, 'port', false)!;
-        poi.radius = 9;
+        this.village(cx, cy, 'port', false);
         // road from the plaza to the shore, then a wooden dock
         let x = cx, y = cy + (dy === 0 ? 1 : 0);
         while (x !== shore.x || y !== shore.y) {
@@ -386,7 +510,8 @@ class Features {
     if (this.w.solid[i]) return -1;
     const pv = this.w.paving[i];
     if (pv === Paving.Road || pv === Paving.Plaza || pv === Paving.Bridge) return 0.35;
-    if (pv === Paving.Field || pv === Paving.Dock) return -1;
+    if (pv === Paving.Path) return 0.6;
+    if (pv === Paving.Field || pv === Paving.Dock || pv === Paving.Garden) return -1;
     switch (this.w.biome[i]) {
       case Biome.Deep: case Biome.Water: case Biome.Mountain: return -1;
       case Biome.River: case Biome.Ford: return 7;
@@ -431,7 +556,7 @@ class Features {
     this.stamp[s] = sid; this.g[s] = 0; this.came[s] = -1;
     push(0, s);
     let visits = 0;
-    while (heap.length && visits++ < 400000) {
+    while (heap.length && visits++ < 2500000) {
       const [, cur] = pop();
       if (cur === t) break;
       const cx = cur % this.size, cy = (cur / this.size) | 0;

@@ -99,15 +99,27 @@ function smoothField(w: World, get: (tx: number, ty: number) => number, gx0: num
       warpY[j * half + i] = nz.noise(x * 0.045, y * 0.045 - 13) * 0.34 + nz.noise(x * 0.16 + 9, y * 0.16) * 0.1;
     }
   const cand = [0, 0, 0, 0], wt = [0, 0, 0, 0];
+  // per tile: its value, and whether its whole 3x3 neighbourhood shares it (then no blending is needed)
+  const tx0 = Math.floor(gx0 / TILE), ty0 = Math.floor(gy0 / TILE);
+  const tn = Math.ceil((gx0 + size) / TILE) - tx0 + 1;
+  const tval = new Int16Array(tn * tn), tflat = new Uint8Array(tn * tn);
+  for (let j = 0; j < tn; j++)
+    for (let i = 0; i < tn; i++) {
+      const tx = tx0 + i, ty = ty0 + j, own = get(tx, ty);
+      tval[j * tn + i] = own;
+      let same = 1;
+      for (let dy = -1; dy <= 1 && same; dy++) for (let dx = -1; dx <= 1; dx++) if (get(tx + dx, ty + dy) !== own) { same = 0; break; }
+      tflat[j * tn + i] = same;
+    }
   for (let y = 0; y < size; y++) {
     const gy = gy0 + y;
+    const ty = Math.floor(gy / TILE), tj = (ty - ty0) * tn;
     for (let x = 0; x < size; x++) {
       const gx = gx0 + x;
-      const tx = Math.floor(gx / TILE), ty = Math.floor(gy / TILE);
-      const own = get(tx, ty);
-      // fast path: tile and all neighbours share the biome
-      if (get(tx - 1, ty) === own && get(tx + 1, ty) === own && get(tx, ty - 1) === own && get(tx, ty + 1) === own &&
-          get(tx - 1, ty - 1) === own && get(tx + 1, ty - 1) === own && get(tx - 1, ty + 1) === own && get(tx + 1, ty + 1) === own) {
+      const tx = Math.floor(gx / TILE);
+      const own = tval[tj + tx - tx0];
+      // fast path: tile and all neighbours share the value
+      if (tflat[tj + tx - tx0]) {
         out[y * size + x] = own;
         continue;
       }
@@ -161,8 +173,24 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
   // pass 1: which pixels are cliff faces, and how far below the edge they are (1..CLIFF_H)
   const face = new Uint8Array((N + 2) * N);
   const F = (x: number, y: number) => (x < -1 || x > N ? 0 : face[y * (N + 2) + x + 1]);
+  // tiles with no height change anywhere near them need no cliff work at all
+  const T = CHUNK + 2;
+  const busy = new Uint8Array(T * T);
+  const ctx0 = Math.floor(ox / TILE) - 1, cty0 = Math.floor(oy / TILE) - 1;
+  let any = false;
+  for (let j = 0; j < T; j++)
+    for (let i = 0; i < T; i++) {
+      const tx = ctx0 + i, ty = cty0 + j, L = levelAt(w, tx, ty);
+      let b = 0;
+      for (let dy = -2; dy <= 1 && !b; dy++) for (let dx = -1; dx <= 1; dx++) if (levelAt(w, tx + dx, ty + dy) !== L) { b = 1; break; }
+      busy[j * T + i] = b;
+      if (b) any = true;
+    }
+  if (!any) return;
+  const isBusy = (x: number, y: number) => busy[(((oy + y) >> 4) - cty0) * T + (((ox + x) >> 4) - ctx0)];
   for (let y = 0; y < N; y++)
     for (let x = -1; x <= N; x++) {
+      if (!isBusy(x, y)) continue;
       const L = lv(x, y);
       for (let k = 1; k <= CLIFF_H; k++) if (lv(x, y - k) > L) { face[y * (N + 2) + x + 1] = k; break; }
     }
@@ -172,6 +200,7 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
   };
   for (let y = 0; y < N; y++)
     for (let x = 0; x < N; x++) {
+      if (!isBusy(x, y)) continue;
       const gx = ox + x, gy = oy + y;
       const k = F(x, y);
       const L = lv(x, y);
@@ -275,55 +304,110 @@ const PLANK: RGB = [152, 102, 58], PLANK_D: RGB = [100, 62, 38], PLANK_L: RGB = 
 function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number, y: number) => boolean): void {
   const seed = w.seed;
   const tx0 = cx * CHUNK, ty0 = cy * CHUNK;
-  const roadLike = (tx: number, ty: number) => {
+  const nz = texNoise(seed);
+  const connects = (tx: number, ty: number) => {
     const v = pavingAt(w, tx, ty);
-    return v === Paving.Road || v === Paving.Plaza || v === Paving.Bridge || v === Paving.Dock;
+    return v === Paving.Road || v === Paving.Plaza || v === Paving.Bridge || v === Paving.Dock || v === Paving.Path;
   };
+  const isPlaza = (tx: number, ty: number) => pavingAt(w, tx, ty) === Paving.Plaza;
+
+  /** Dirt road / footpath: a disc in the tile centre plus strips towards connected neighbours. */
+  const dirt = (tx: number, ty: number, X: number, Y: number, path: boolean, skip?: (xx: number, yy: number) => boolean, only?: (dx: number, dy: number) => boolean) => {
+    const ok = (dx: number, dy: number) => connects(tx + dx, ty + dy) && (!only || only(dx, dy));
+    const R = ok(1, 0), L = ok(-1, 0), D = ok(0, 1), U = ok(0, -1);
+    const width = path ? 3 : 5;
+    for (let yy = 0; yy < 16; yy++)
+      for (let xx = 0; xx < 16; xx++) {
+        if (wetAt(X + xx, Y + yy) || (skip && skip(xx, yy))) continue;
+        const gx = tx * TILE + xx, gy = ty * TILE + yy;
+        const lx = xx + 0.5 - 8, ly = yy + 0.5 - 8;
+        let d = only ? Infinity : Math.hypot(lx, ly), along = false;
+        if (R && lx > 0 && Math.abs(ly) < d) { d = Math.abs(ly); along = true; }
+        if (L && lx < 0 && Math.abs(ly) < d) { d = Math.abs(ly); along = true; }
+        if (D && ly > 0 && Math.abs(lx) < d) { d = Math.abs(lx); along = true; }
+        if (U && ly < 0 && Math.abs(lx) < d) { d = Math.abs(lx); along = true; }
+        const edge = width + (hash2(gx >> 1, gy >> 1, seed, 610) - 0.5) * 1.6;
+        if (d > edge) continue;
+        let c: RGB = path ? PAL.d2 : PAL.d1;
+        const h = hash2(gx, gy, seed, 611);
+        if (d > edge - 1.1) c = path ? PAL.d1 : PAL.d0;
+        else if (!path && along && d > 1.4 && d < 2.6 && h < 0.75) c = [150, 104, 64]; // wheel ruts
+        else if (h < 0.05) c = path ? [222, 186, 132] : PAL.d2;
+        else if (h < 0.08) c = PAL.d0;
+        p.set(X + xx, Y + yy, c);
+      }
+  };
+
   for (let ty = ty0; ty < ty0 + CHUNK; ty++)
     for (let tx = tx0; tx < tx0 + CHUNK; tx++) {
       const pv = pavingAt(w, tx, ty);
       if (!pv) continue;
       const X = (tx - tx0) * TILE, Y = (ty - ty0) * TILE;
-      const R = roadLike(tx + 1, ty), L = roadLike(tx - 1, ty), D = roadLike(tx, ty + 1), U = roadLike(tx, ty - 1);
 
-      if (pv === Paving.Field) {
+      if (pv === Paving.Field || pv === Paving.Garden) {
+        const garden = pv === Paving.Garden;
         const wheat = hash2(tx >> 2, ty >> 2, seed, 600) < 0.5;
         const crop: RGB = wheat ? [226, 190, 90] : [96, 170, 70], cropD: RGB = wheat ? [180, 140, 60] : [60, 126, 56];
         for (let yy = 0; yy < 16; yy++)
           for (let xx = 0; xx < 16; xx++) {
-            const gy = ty * TILE + yy;
+            const gx = tx * TILE + xx, gy = ty * TILE + yy;
             let c: RGB = [124, 86, 54];
-            if (gy % 4 === 0) c = [96, 64, 42];
-            else if (gy % 4 === 2) c = (xx + (gy >> 2)) % 3 === 0 ? cropD : crop;
-            else if (gy % 4 === 1 && (xx + (gy >> 2)) % 3 === 1) c = crop;
-            if ((xx === 0 && pavingAt(w, tx - 1, ty) !== Paving.Field) || (xx === 15 && pavingAt(w, tx + 1, ty) !== Paving.Field) ||
-                (yy === 15 && pavingAt(w, tx, ty + 1) !== Paving.Field)) c = [86, 60, 40];
+            if (garden) {
+              // rows of cabbages and carrots
+              const row = Math.floor(gy / 5), lx = gx % 5, ly = gy % 5;
+              if (ly === 4) c = [100, 68, 44];
+              else if (lx >= 1 && lx <= 3 && ly >= 1 && ly <= 3) {
+                const carrot = row % 2 === 1;
+                c = carrot ? (ly === 1 ? [90, 170, 70] : ly === 2 ? [70, 140, 60] : [236, 130, 50]) : (lx === 1 && ly === 1 ? [150, 210, 120] : ly === 3 ? [70, 130, 70] : [110, 180, 90]);
+              }
+            } else {
+              if (gy % 4 === 0) c = [96, 64, 42];
+              else if (gy % 4 === 2) c = (xx + (gy >> 2)) % 3 === 0 ? cropD : crop;
+              else if (gy % 4 === 1 && (xx + (gy >> 2)) % 3 === 1) c = crop;
+            }
+            const same = (dx: number, dy: number) => pavingAt(w, tx + dx, ty + dy) === pv;
+            if ((xx === 0 && !same(-1, 0)) || (xx === 15 && !same(1, 0)) || (yy === 15 && !same(0, 1))) c = [86, 60, 40];
             p.set(X + xx, Y + yy, c);
           }
         continue;
       }
 
       if (pv === Paving.Plaza) {
+        // organic square: blend the four nearest tile centres, wobble the outline with noise
+        const inside = (xx: number, yy: number) => {
+          const gx = tx * TILE + xx, gy = ty * TILE + yy;
+          const fx = gx / TILE - 0.5, fy = gy / TILE - 0.5;
+          const x0 = Math.floor(fx), y0 = Math.floor(fy);
+          let u = fx - x0, v = fy - y0;
+          u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+          const val = (isPlaza(x0, y0) ? (1 - u) * (1 - v) : 0) + (isPlaza(x0 + 1, y0) ? u * (1 - v) : 0) + (isPlaza(x0, y0 + 1) ? (1 - u) * v : 0) + (isPlaza(x0 + 1, y0 + 1) ? u * v : 0);
+          return val + nz.noise(gx * 0.18, gy * 0.18) * 0.16 > 0.42;
+        };
+        // dirt underneath where roads and paths arrive
+        dirt(tx, ty, X, Y, false, inside, (dx, dy) => !isPlaza(tx + dx, ty + dy));
         for (let yy = 0; yy < 16; yy++)
           for (let xx = 0; xx < 16; xx++) {
+            if (!inside(xx, yy)) continue;
             const gx = tx * TILE + xx, gy = ty * TILE + yy;
-            // round off outside corners
-            const cxn = xx < 3 ? -1 : xx > 12 ? 1 : 0, cyn = yy < 3 ? -1 : yy > 12 ? 1 : 0;
-            if (cxn && cyn && !roadLike(tx + cxn, ty) && !roadLike(tx, ty + cyn)) {
-              const ex = cxn < 0 ? 3 - xx : xx - 12, ey = cyn < 0 ? 3 - yy : yy - 12;
-              if (ex + ey > 3) continue;
-            }
             const row = gy >> 2, off = (row & 1) * 3;
             const col = Math.floor((gx + off) / 6);
             let c = COBBLE[Math.floor(hash2(col, row, seed, 601) * COBBLE.length)];
             if ((gy & 3) === 3 || (gx + off) % 6 === 5) c = MORTAR;
             else if ((gy & 3) === 0 && (gx + off) % 6 === 0) c = [210, 204, 192];
+            // kerb stones along the outline
+            const edgeNear = (dx: number, dy: number) => {
+              const nx = xx + dx, ny = yy + dy;
+              if (nx >= 0 && ny >= 0 && nx < 16 && ny < 16) return !inside(nx, ny);
+              return !isPlaza(tx + Math.floor(nx / 16), ty + Math.floor(ny / 16)) && !inside(((nx % 16) + 16) % 16, ((ny % 16) + 16) % 16);
+            };
+            if (edgeNear(1, 0) || edgeNear(-1, 0) || edgeNear(0, 1) || edgeNear(0, -1)) c = [124, 116, 108];
             p.set(X + xx, Y + yy, c);
           }
         continue;
       }
 
       if (pv === Paving.Bridge || pv === Paving.Dock) {
+        const R = connects(tx + 1, ty), L = connects(tx - 1, ty), D = connects(tx, ty + 1), U = connects(tx, ty - 1);
         const horiz = (L || R) && !(U || D) ? true : (U || D) && !(L || R) ? false : !wetAt(X - 1, Y + 8) || !wetAt(X + 16, Y + 8);
         for (let a = 0; a < 16; a++)
           for (let b = 2; b <= 13; b++) {
@@ -345,28 +429,7 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
         continue;
       }
 
-      // dirt road: a disc in the tile centre plus strips towards connected neighbours
-      for (let yy = 0; yy < 16; yy++)
-        for (let xx = 0; xx < 16; xx++) {
-          if (wetAt(X + xx, Y + yy)) continue;
-          const gx = tx * TILE + xx, gy = ty * TILE + yy;
-          const lx = xx + 0.5 - 8, ly = yy + 0.5 - 8;
-          let d = Math.hypot(lx, ly);
-          if (R && lx > 0) d = Math.min(d, Math.abs(ly));
-          if (L && lx < 0) d = Math.min(d, Math.abs(ly));
-          if (D && ly > 0) d = Math.min(d, Math.abs(lx));
-          if (U && ly < 0) d = Math.min(d, Math.abs(lx));
-          const edge = 5 + (hash2(gx >> 1, gy >> 1, seed, 610) - 0.5) * 1.6;
-          if (d > edge) continue;
-          let c: RGB = PAL.d1;
-          if (d > edge - 1.1) c = PAL.d0;
-          else {
-            const h = hash2(gx, gy, seed, 611);
-            if (h < 0.05) c = PAL.d2;
-            else if (h < 0.08) c = PAL.d0;
-          }
-          p.set(X + xx, Y + yy, c);
-        }
+      dirt(tx, ty, X, Y, pv === Paving.Path);
     }
 }
 
@@ -398,12 +461,16 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
     for (let x = 0; x < CHUNK_PX; x++) {
       const gx = ox + x;
       const b = fb(x, y);
-      if (isWet(b)) p.set(x, y, waterColor(b, gx, gy));
-      else {
+      const i = (y * CHUNK_PX + x) * 4, d = p.data;
+      if (isWet(b)) {
+        const c = waterColor(b, gx, gy);
+        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2];
+      } else {
         // higher steps are a touch lighter, so height reads even away from the cliffs
         const c = landColor(b, gx, gy, seed), f = 0.93 + lv(x, y) * 0.035;
-        p.set(x, y, [c[0] * f, c[1] * f, c[2] * f]);
+        d[i] = c[0] * f; d[i + 1] = c[1] * f; d[i + 2] = c[2] * f;
       }
+      d[i + 3] = 255;
     }
   }
 
@@ -571,6 +638,8 @@ export function renderOverview(w: World): HTMLCanvasElement {
       else if (pv === Paving.Road || pv === Paving.Bridge || pv === Paving.Dock) c = [176, 120, 64];
       else if (pv === Paving.Plaza) c = [190, 182, 168];
       else if (pv === Paving.Field) c = [214, 180, 90];
+      else if (pv === Paving.Path) c = [200, 160, 110];
+      else if (pv === Paving.Garden) c = [130, 150, 70];
       p.set(x, y, cliff && !pv ? [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6] : pv || w.solid[i] ? c : [c[0] * f, c[1] * f, c[2] * f]);
     }
   return p.toCanvas();

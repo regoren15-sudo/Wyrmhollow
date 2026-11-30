@@ -110,7 +110,7 @@ describe('places and roads', () => {
   it('links every settlement to the start village along roads you can walk', () => {
     const onRoad = (x: number, y: number) => {
       const v = w.paving[y * w.size + x];
-      return v === Paving.Road || v === Paving.Plaza || v === Paving.Bridge || v === Paving.Dock;
+      return v === Paving.Road || v === Paving.Plaza || v === Paving.Bridge || v === Paving.Dock || v === Paving.Path;
     };
     const start = w.pois[0];
     const seen = new Set<number>([start.y * w.size + start.x + w.size]);
