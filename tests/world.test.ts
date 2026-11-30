@@ -78,14 +78,26 @@ describe('height steps', () => {
 describe('pathfinding', () => {
   it('finds a walkable route of adjacent steps', () => {
     const w = generateWorld(7, 256);
-    const goal = { x: w.start.x + 2, y: w.start.y + 2 };
+    // pick a tile a few steps away that is certainly reachable
+    const seen = new Map<number, number>([[w.start.y * w.size + w.start.x, 0]]);
+    const q = [w.start];
+    let goal = w.start;
+    while (q.length) {
+      const c = q.shift()!, d = seen.get(c.y * w.size + c.x)!;
+      if (d >= 8) { goal = c; break; }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const n = { x: c.x + dx, y: c.y + dy }, k = n.y * w.size + n.x;
+        if (seen.has(k) || !canStep(w, c.x, c.y, n.x, n.y)) continue;
+        seen.set(k, d + 1); q.push(n);
+      }
+    }
     const path = findPath(w, w.start, goal)!;
     expect(path).not.toBeNull();
     expect(path.at(-1)).toEqual(goal);
     let prev = w.start;
     for (const p of path) {
       expect(Math.abs(p.x - prev.x) + Math.abs(p.y - prev.y)).toBe(1);
-      expect(isWalkable(w, p.x, p.y)).toBe(true);
+      expect(canStep(w, prev.x, prev.y, p.x, p.y)).toBe(true);
       prev = p;
     }
   });

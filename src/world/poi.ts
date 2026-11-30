@@ -218,7 +218,7 @@ class Features {
       for (const sx of [bx - 1, bx + wdt]) {
         if (this.rnd() < 0.45 && this.fits(sx, by + hgt - 1, 1, 1, L)) {
           const k = pick(this.rnd, ['barrel', 'crate', 'woodpile', 'barrel', 'flowers', 'bench'] as StructureKind[]);
-          this.put(k, sx, by + hgt - 1, 1, 1, k !== 'flowers');
+          this.put(k, sx, by + hgt - 1, 1, 1);
         }
       }
       // sometimes a fenced vegetable garden beside the house
