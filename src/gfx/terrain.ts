@@ -1,9 +1,9 @@
 import { Noise2D } from '../world/noise';
 import { hash2 } from '../world/rng';
-import { Biome, Deco, Paving, Structure, World, biomeAt, decoAt, isWaterBiome, levelAt, pavingAt, rampAt } from '../world/types';
+import { Biome, Deco, Paving, RoadLine, Structure, World, biomeAt, decoAt, isWaterBiome, levelAt, pavingAt, rampAt } from '../world/types';
 import { BuildingSprites } from './buildings';
 import { OUTLINE, Pix, RGB, makeCanvas } from './pixel';
-import { NatureSprites } from './nature';
+import { NatureSprites, mountainPal } from './nature';
 import { PAL } from './palette';
 
 export const TILE = 16;
@@ -27,12 +27,12 @@ function baseLandColor(b: number, gx: number, gy: number, seed: number): RGB {
   switch (b) {
     case Biome.Grass:
       if (n > 1.0 || (n > 0.65 && !odd)) return PAL.g2;
-      if (n < -1.25 || (n < -0.95 && odd)) return [60, 134, 66];
+      if (n < -1.25 || (n < -0.95 && odd)) return [77, 126, 74];
       return PAL.g1;
     case Biome.Forest:
-      if (n > 1.0 || (n > 0.65 && !odd)) return [72, 150, 68];
-      if (n < -1.1 || (n < -0.8 && odd)) return [40, 104, 56];
-      return [54, 128, 62];
+      if (n > 1.0 || (n > 0.65 && !odd)) return [90, 141, 79];
+      if (n < -1.1 || (n < -0.8 && odd)) return [56, 97, 60];
+      return [71, 120, 69];
     case Biome.Hills:
       if (h < 0.04) return PAL.r2;
       if (n > 0.9 || (n > 0.55 && !odd)) return [168, 164, 110];
@@ -40,10 +40,10 @@ function baseLandColor(b: number, gx: number, gy: number, seed: number): RGB {
       return [146, 142, 98];
     case Biome.Swamp: {
       const m = Math.sin(gx * 0.11 + gy * 0.07) + Math.cos(gy * 0.13 - gx * 0.09 + Math.sin(gx * 0.05));
-      if (m < -1.2) return h < 0.08 ? [120, 160, 150] : [52, 80, 88];
+      if (m < -1.2) return h < 0.08 ? [133, 156, 146] : [52, 80, 88];
       if (m < -1.05) return [40, 60, 54];
-      if (n > 0.9 || (n > 0.6 && !odd)) return [92, 116, 70];
-      return n < -0.9 && odd ? [58, 80, 62] : [74, 98, 64];
+      if (n > 0.9 || (n > 0.6 && !odd)) return [100, 113, 76];
+      return n < -0.9 && odd ? [67, 78, 62] : [83, 95, 67];
     }
     case Biome.Desert: {
       const dune = Math.sin(gx * 0.22 + gy * 0.55 + Math.sin(gx * 0.05) * 3);
@@ -79,6 +79,26 @@ function landColor(b: number, gx: number, gy: number, seed: number): RGB {
   const d = Math.max(-2, Math.min(2, Math.floor(m * 2 + bayer(gx, gy)))) / 2;
   if (!d) return c;
   return [c[0] + d * 16, c[1] + d * (d > 0 ? 6 : 10), c[2] - d * 7];
+}
+
+/** Rocky mountain ground: strata cracks, scree, lichen low down and snowfields up high. */
+function mountainGround(gx: number, gy: number, level: number, seed: number): RGB {
+  const nz = texNoise(seed);
+  const m = mountainPal(gx >> 4, gy >> 4, seed);
+  const n = nz.noise(gx * 0.07, gy * 0.07) + nz.noise(gx * 0.22 + 13, gy * 0.22) * 0.5;
+  const snowN = nz.noise(gx * 0.035 - 50, gy * 0.035 + 20) + (level - 5.3) * 0.7;
+  if (snowN > bayer(gx, gy) * 0.4) {
+    if (n > 0.9) return m.light; // rock poking through the snow
+    return n < -0.5 || ((gx * 7 + gy * 3) % 29 === 0) ? PAL.sn2 : PAL.sn1;
+  }
+  const crack = Math.abs(nz.noise(gx * 0.045 + 77, gy * 0.13 - 5));
+  if (crack < 0.035) return m.crack;
+  if (crack < 0.06) return m.dark;
+  const h = hash2(gx, gy, seed, 520);
+  if (h < 0.025) return m.hi;               // scree
+  if (level <= 3 && nz.noise(gx * 0.1 + 300, gy * 0.1) > 0.45 && bayer(gx, gy) < 0.6) return [104, 118, 82]; // lichen and tufts
+  const t = n + bayer(gx, gy) * 0.3;
+  return t > 0.75 ? m.light : t < -0.45 ? m.dark : m.mid;
 }
 
 function waterColor(b: number, gx: number, gy: number): RGB {
@@ -185,8 +205,17 @@ function rockFor(b: number): RockTone {
  */
 function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y: number) => number, lv: (x: number, y: number) => number): void {
   const N = CHUNK_PX;
-  // pass 1: which pixels are cliff faces, and how far below the edge they are (1..CLIFF_H)
-  const face = new Uint8Array((N + 2) * N);
+  const MAXH = 22;
+  // mountain walls are much taller than the steps between meadows
+  const faceH = (top: number) => (top === Biome.Mountain ? 20 : CLIFF_H);
+  const sideW = (top: number) => (top === Biome.Mountain ? 8 : SIDE_W);
+  const rock = (top: number, gx: number, gy: number): RockTone => {
+    if (top !== Biome.Mountain) return rockFor(top);
+    const m = mountainPal(gx >> 4, gy >> 4, w.seed);
+    return { lip: m.hi, light: m.light, mid: m.mid, dark: m.dark, crack: m.crack };
+  };
+  // pass 1: which pixels are cliff faces, and how far below the edge they are
+  const face = new Uint8Array((N + 2) * N), fh = new Uint8Array((N + 2) * N);
   const F = (x: number, y: number) => (x < -1 || x > N ? 0 : face[y * (N + 2) + x + 1]);
   // tiles with no height change anywhere near them need no cliff work at all
   const T = CHUNK + 2;
@@ -197,7 +226,7 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
     for (let i = 0; i < T; i++) {
       const tx = ctx0 + i, ty = cty0 + j, L = levelAt(w, tx, ty);
       let b = 0;
-      for (let dy = -2; dy <= 1 && !b; dy++) for (let dx = -1; dx <= 1; dx++) if (levelAt(w, tx + dx, ty + dy) !== L) { b = 1; break; }
+      for (let dy = -3; dy <= 1 && !b; dy++) for (let dx = -1; dx <= 1; dx++) if (levelAt(w, tx + dx, ty + dy) !== L) { b = 1; break; }
       busy[j * T + i] = b;
       if (b) any = true;
     }
@@ -207,7 +236,12 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
     for (let x = -1; x <= N; x++) {
       if (!isBusy(x, y)) continue;
       const L = lv(x, y);
-      for (let k = 1; k <= CLIFF_H; k++) if (lv(x, y - k) > L) { face[y * (N + 2) + x + 1] = k; break; }
+      for (let k = 1; k <= MAXH; k++)
+        if (lv(x, y - k) > L) {
+          const hgt = faceH(fb(x, y - k));
+          if (k <= hgt) { face[y * (N + 2) + x + 1] = k; fh[y * (N + 2) + x + 1] = hgt; }
+          break;
+        }
     }
   const shadeTo = (x: number, y: number, f: number) => {
     const i = (y * N + x) * 4;
@@ -220,13 +254,14 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
       const k = F(x, y);
       const L = lv(x, y);
       if (k) {
+        const H = fh[y * (N + 2) + x + 1];
         const top = fb(x, y - k);
         const edgeRow = gy - k + 1;
         const stairs = rampAt(w, gx >> 4, (edgeRow + 6) >> 4) && levelAt(w, gx >> 4, (edgeRow + 6) >> 4) === L;
         if (isWet(top)) {
           // waterfall
           const streak = (gx * 7 + (gy >> 1)) % 5;
-          p.set(x, y, k === 1 ? PAL.w3 : k === CLIFF_H ? [255, 255, 255] : streak === 0 ? [255, 255, 255] : streak < 3 ? PAL.w3 : PAL.w2);
+          p.set(x, y, k === 1 ? PAL.w3 : k === H ? [255, 255, 255] : streak === 0 ? [255, 255, 255] : streak < 3 ? PAL.w3 : PAL.w2);
           continue;
         }
         if (stairs) {
@@ -237,56 +272,76 @@ function drawCliffs(p: Pix, w: World, ox: number, oy: number, fb: (x: number, y:
           p.set(x, y, c);
           continue;
         }
-        const t = rockFor(top);
+        const t = rock(top, gx, gy);
         const h = hash2(gx, gy, w.seed, 500);
         let c: RGB = t.mid;
-        const crackCol = hash2(gx, 0, w.seed, 501) < 0.18;
+        const crackCol = hash2(gx, 0, w.seed, 501) < (top === Biome.Mountain ? 0.26 : 0.18);
+        // big rock walls get ledges; shade darkens towards the foot
+        const ledge = top === Biome.Mountain && k > 3 && k < H - 3 && (k + (hash2(gx >> 2, 7, w.seed, 505) * 4 | 0)) % 7 === 0;
         if (k === 1) c = t.lip;
-        else if (k === CLIFF_H) c = OUTLINE;
-        else if (k === CLIFF_H - 1) c = t.dark;
+        else if (k === H) c = OUTLINE;
+        else if (k >= H - 1) c = t.dark;
+        else if (ledge) c = L + 1 >= 6 && hash2(gx, gy, w.seed, 506) < 0.6 ? PAL.sn1 : t.lip;
         else if (crackCol && k > 2) c = t.crack;
         else if ((gx + (k >> 1)) % 6 === 0) c = t.light;
-        else if (h < 0.12) c = t.dark;
+        else if (h < 0.12 || k > H * 0.7 && h < 0.4) c = t.dark;
         else if (h > 0.9) c = t.light;
         // grass / snow hanging over the lip
         if ((top === Biome.Grass || top === Biome.Forest || top === Biome.Swamp) && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 502) * 3))
           c = k === 1 ? PAL.g1 : PAL.g0;
-        if (top === Biome.Snow && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 503) * 2)) c = PAL.sn1;
+        if ((top === Biome.Snow || (top === Biome.Mountain && L + 1 >= 6)) && k <= 1 + Math.floor(hash2(gx, 1, w.seed, 503) * 3)) c = PAL.sn1;
         p.set(x, y, c);
         continue;
       }
-      // east/west walls: a narrow strip of rock on the lower side of the edge
+      // east/west walls: a strip of rock on the lower side of the edge
       let sideL = 0, sideR = 0;
-      for (let s = 1; s <= SIDE_W; s++) {
+      for (let s = 1; s <= 8; s++) {
         if (!sideL && lv(x - s, y) > L) sideL = s;
         if (!sideR && lv(x + s, y) > L) sideR = s;
       }
       const side = sideL && (!sideR || sideL <= sideR) ? sideL : sideR;
-      if (side && !isWet(fb(x, y))) {
-        const hiB = fb(sideL === side ? x - side : x + side, y);
-        const t = rockFor(hiB);
+      const hiB = side ? fb(sideL === side ? x - side : x + side, y) : 0;
+      const SW = side ? sideW(hiB) : 0;
+      if (side && side <= SW && !isWet(fb(x, y))) {
+        const t = rock(hiB, gx, gy);
         const lit = side === sideR; // wall facing west catches the light
-        const gx = ox + x, gy = oy + y;
         let c: RGB;
-        if (side === SIDE_W) c = OUTLINE;
-        else if (side === 1) c = (top => (top === Biome.Grass || top === Biome.Forest) && (gy & 3) === 0 ? PAL.g0 : lit ? t.lip : t.light)(hiB);
-        else if (side === SIDE_W - 1) c = lit ? t.mid : t.dark;
-        else c = lit ? t.light : t.mid;
-        if (side > 1 && side < SIDE_W && hash2(gx, gy, w.seed, 504) < 0.1) c = t.crack;
+        if (side === SW) c = OUTLINE;
+        else if (side === 1) c = (hiB === Biome.Grass || hiB === Biome.Forest) && (gy & 3) === 0 ? PAL.g0 : lit ? t.lip : t.light;
+        else if (side === SW - 1) c = lit ? t.mid : t.dark;
+        else c = lit ? (side < SW / 2 ? t.light : t.mid) : (side < SW / 2 ? t.mid : t.dark);
+        if (side > 1 && side < SW && hash2(gx, gy, w.seed, 504) < 0.1) c = t.crack;
         // stairs cut into a side wall
-        if (rampAt(w, gx >> 4, gy >> 4) && levelAt(w, gx >> 4, gy >> 4) === L && side < SIDE_W) c = (gy % 3 === 0) ? PAL.r0 : gy % 3 === 1 ? PAL.r3 : PAL.r2;
+        if (rampAt(w, gx >> 4, gy >> 4) && levelAt(w, gx >> 4, gy >> 4) === L && side < SW) c = (gy % 3 === 0) ? PAL.r0 : gy % 3 === 1 ? PAL.r3 : PAL.r2;
         p.set(x, y, c);
         continue;
       }
       // a higher wall to the west throws a short shadow eastwards
-      if (lv(x - SIDE_W - 1, y) > L || lv(x - SIDE_W - 2, y) > L) shadeTo(x, y, 0.8);
+      for (let s = 1; s <= 10; s++) if (lv(x - s, y) > L) { if (s > sideW(fb(x - s, y))) shadeTo(x, y, s - sideW(fb(x - s, y)) <= 2 ? 0.78 : 0.88); break; }
       // shadow cast below a face
-      if (lv(x, y - CLIFF_H - 1) > L || lv(x, y - CLIFF_H - 2) > L || lv(x, y - CLIFF_H - 3) > L) shadeTo(x, y, lv(x, y - CLIFF_H - 1) > L ? 0.66 : 0.8);
+      for (let k2 = 1; k2 <= MAXH + 4; k2++) if (lv(x, y - k2) > L) {
+        const hh = faceH(fb(x, y - k2));
+        if (k2 > hh && k2 <= hh + 4) shadeTo(x, y, k2 <= hh + 2 ? 0.66 : 0.8);
+        break;
+      }
       // outline next to higher ground or beside a face
       if (lv(x - 1, y) > L || lv(x + 1, y) > L || lv(x, y + 1) > L || F(x - 1, y) || F(x + 1, y)) p.set(x, y, OUTLINE);
       // light rim on the upper edge of a plateau
       else if (lv(x, y - 1) < L || lv(x - 1, y) < L || lv(x + 1, y) < L) shadeTo(x, y, 1.18);
     }
+}
+
+const alphaCache = new WeakMap<HTMLCanvasElement, Uint8Array>();
+/** Opaque mask of a sprite (cached), used to cast silhouette shadows. */
+function alphaOf(img: HTMLCanvasElement): Uint8Array {
+  let a = alphaCache.get(img);
+  if (!a) {
+    const d = img.getContext('2d')!.getImageData(0, 0, img.width, img.height).data;
+    a = new Uint8Array(img.width * img.height);
+    for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3] > 0 ? 1 : 0;
+    alphaCache.set(img, a);
+  }
+  return a;
 }
 
 // ------------------------------------------------------------------ man-made ground
@@ -316,6 +371,135 @@ const COBBLE: RGB[] = [[176, 168, 156], [160, 152, 142], [190, 182, 168], [168, 
 const MORTAR: RGB = [116, 108, 100];
 const PLANK: RGB = [152, 102, 58], PLANK_D: RGB = [100, 62, 38], PLANK_L: RGB = [206, 152, 92], POST: RGB = [110, 70, 40];
 
+// ------------------------------------------------------------------ roads as smooth curves
+
+interface Seg { ax: number; ay: number; bx: number; by: number; hwA: number; hwB: number; kind: number }
+const KIND: Record<RoadLine['kind'], number> = { road: 0, track: 1, path: 2 };
+const roadIndex = new WeakMap<World, Map<string, Seg[]>>();
+
+/** Chaikin corner cutting that keeps anchor points (bridges, ends) exactly in place. */
+function smoothLine(pts: [number, number][], anchor: boolean[], rounds: number): [number, number][] {
+  let p = pts, a = anchor;
+  for (let r = 0; r < rounds; r++) {
+    const np: [number, number][] = [p[0]], na: boolean[] = [true];
+    for (let i = 0; i < p.length - 1; i++) {
+      const [x0, y0] = p[i], [x1, y1] = p[i + 1];
+      if (a[i] && a[i + 1]) { np.push([x1, y1]); na.push(true); continue; }
+      if (!a[i] || i === 0) { np.push([x0 * 0.75 + x1 * 0.25, y0 * 0.75 + y1 * 0.25]); na.push(false); }
+      np.push([x0 * 0.25 + x1 * 0.75, y0 * 0.25 + y1 * 0.75]); na.push(false);
+      if (a[i + 1]) { np.push([x1, y1]); na.push(true); }
+    }
+    if (!a[p.length - 1]) { np.push(p[p.length - 1]); na.push(true); }
+    p = np; a = na;
+  }
+  return p;
+}
+
+function roadSegsNear(w: World, cx: number, cy: number): Seg[] {
+  let idx = roadIndex.get(w);
+  if (!idx) {
+    idx = new Map();
+    const nz = texNoise(w.seed);
+    for (const line of w.roads ?? []) {
+      const pts = line.pts.map(([x, y]) => [x * TILE + 8, y * TILE + 8] as [number, number]);
+      const anchor = line.pts.map(([x, y], i) => {
+        if (i === 0 || i === line.pts.length - 1) return true;
+        const near = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => { const v = pavingAt(w, x + dx, y + dy); return v === Paving.Bridge || v === Paving.Dock; });
+        return near;
+      });
+      const sm = smoothLine(pts, anchor, 3);
+      // gentle meander away from fixed points
+      let s = 0;
+      const out: [number, number, number][] = [];
+      for (let i = 0; i < sm.length; i++) {
+        const [x, y] = sm[i];
+        if (i) s += Math.hypot(x - sm[i - 1][0], y - sm[i - 1][1]);
+        const prev = sm[Math.max(0, i - 1)], next = sm[Math.min(sm.length - 1, i + 1)];
+        const dx = next[0] - prev[0], dy = next[1] - prev[1], l = Math.hypot(dx, dy) || 1;
+        const fixed = anchor.some((an, k) => an && Math.hypot(pts[k][0] - x, pts[k][1] - y) < 20);
+        const m = fixed ? 0 : nz.noise(s * 0.02 + line.pts[0][0], 3.7) * 3;
+        const base = line.kind === 'path' ? 3.4 : line.kind === 'track' ? 6.2 : 7.6;
+        const hw = base + nz.noise(s * 0.035, line.pts[0][1] * 0.1 + 9) * (line.kind === 'path' ? 1 : 2.2);
+        out.push([x - (dy / l) * m, y + (dx / l) * m, hw]);
+      }
+      for (let i = 0; i < out.length - 1; i++) {
+        const [ax, ay, hwA] = out[i], [bx, by, hwB] = out[i + 1];
+        const seg: Seg = { ax, ay, bx, by, hwA, hwB, kind: KIND[line.kind] };
+        const pad = Math.max(hwA, hwB) + 3;
+        const x0 = Math.floor((Math.min(ax, bx) - pad) / CHUNK_PX), x1 = Math.floor((Math.max(ax, bx) + pad) / CHUNK_PX);
+        const y0 = Math.floor((Math.min(ay, by) - pad) / CHUNK_PX), y1 = Math.floor((Math.max(ay, by) + pad) / CHUNK_PX);
+        for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) {
+          const k = `${xx},${yy}`;
+          if (!idx.has(k)) idx.set(k, []);
+          idx.get(k)!.push(seg);
+        }
+      }
+    }
+    roadIndex.set(w, idx);
+  }
+  return idx.get(`${cx},${cy}`) ?? [];
+}
+
+function drawRoads(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number, y: number) => boolean): void {
+  const segs = roadSegsNear(w, cx, cy);
+  if (!segs.length) return;
+  const N = CHUNK_PX, ox = cx * CHUNK_PX, oy = cy * CHUNK_PX;
+  const seed = w.seed, nz = texNoise(seed);
+  // per pixel: how far inside the nearest road we are (negative = inside), its distance, half width and kind
+  const m = new Float32Array(N * N).fill(99), dd = new Float32Array(N * N), hw = new Float32Array(N * N), kd = new Uint8Array(N * N);
+  for (const g of segs) {
+    const pad = Math.max(g.hwA, g.hwB) + 2;
+    const x0 = Math.max(0, Math.floor(Math.min(g.ax, g.bx) - pad - ox)), x1 = Math.min(N - 1, Math.ceil(Math.max(g.ax, g.bx) + pad - ox));
+    const y0 = Math.max(0, Math.floor(Math.min(g.ay, g.by) - pad - oy)), y1 = Math.min(N - 1, Math.ceil(Math.max(g.ay, g.by) + pad - oy));
+    const vx = g.bx - g.ax, vy = g.by - g.ay, l2 = vx * vx + vy * vy || 1;
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const px = x + ox + 0.5, py = y + oy + 0.5;
+        const t = Math.max(0, Math.min(1, ((px - g.ax) * vx + (py - g.ay) * vy) / l2));
+        const d = Math.hypot(px - (g.ax + vx * t), py - (g.ay + vy * t));
+        const h = g.hwA + (g.hwB - g.hwA) * t;
+        const v = d - h - (g.kind === 2 ? 0 : 0.6); // roads win over footpaths where they meet
+        const i = y * N + x;
+        if (v < m[i]) { m[i] = v; dd[i] = d; hw[i] = h; kd[i] = g.kind; }
+      }
+  }
+  const worn: RGB = [150, 142, 98];
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const i = y * N + x;
+      const v = m[i] + nz.noise((x + ox) * 0.3, (y + oy) * 0.3) * 0.9; // ragged edges
+      if (v > 1.6) continue;
+      const gx = x + ox, gy = y + oy;
+      const pv = pavingAt(w, gx >> 4, gy >> 4);
+      if (wetAt(x, y) || pv === Paving.Field || pv === Paving.Garden || pv === Paving.Pasture || pv === Paving.Rail || pv === Paving.Bridge || pv === Paving.Dock) continue;
+      const j = i * 4;
+      const cur: RGB = [p.data[j], p.data[j + 1], p.data[j + 2]];
+      const blend = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+      const h = hash2(gx, gy, seed, 611), b = bayer(gx, gy);
+      const kind = kd[i], d = dd[i], half = hw[i];
+      let c: RGB | null = null;
+      if (v > 0) {
+        // trampled fringe: grass worn thin, fading out
+        if (b < (1.6 - v) / 1.6 * 0.55) c = blend(cur, worn, 0.45);
+      } else if (kind === 2) {
+        // footpath: bare earth in the middle, trodden grass on the sides
+        if (d < half * 0.5 + (h < 0.3 ? 0.6 : 0)) c = h < 0.06 ? PAL.d1 : h < 0.09 ? [170, 160, 148] : PAL.d2;
+        else c = b < 0.6 ? blend(cur, worn, 0.6) : blend(cur, PAL.d2, 0.35);
+      } else {
+        const patch = nz.noise(gx * 0.08 + 90, gy * 0.08);
+        c = patch > 0.35 ? [176, 130, 84] : patch < -0.35 ? [150, 106, 68] : PAL.d1;
+        if (v > -1.1) c = b < 0.5 ? PAL.d0 : blend(cur, PAL.d0, 0.5);              // crumbly edge
+        else if (Math.abs(d - half * 0.48) < 0.75 && h < 0.85) c = [134, 94, 60];  // wheel ruts
+        else if (kind === 1 && d < half * 0.22) c = b < 0.65 ? [112, 140, 78] : [96, 124, 70]; // grass between the ruts
+        else if (h < 0.035) c = [196, 190, 176];                                 // pebbles
+        else if (h < 0.055) c = [118, 112, 104];
+        else if (h < 0.08) c = PAL.d2;
+        if (v > -1.6 && v <= -1.1 && h > 0.9) c = PAL.g1;                       // grass creeping in
+      }
+      if (c) p.set(x, y, c);
+    }
+}
+
 function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number, y: number) => boolean): void {
   const seed = w.seed;
   const tx0 = cx * CHUNK, ty0 = cy * CHUNK;
@@ -326,50 +510,7 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
   };
   const isPlaza = (tx: number, ty: number) => pavingAt(w, tx, ty) === Paving.Plaza;
 
-  // ---- roads and footpaths as one smooth field: staircases of tiles become flowing curves,
-  // edges are ragged and dither into the grass
-  const roadish = (tx: number, ty: number) => { const v = pavingAt(w, tx, ty); return v === Paving.Road || v === Paving.Bridge || v === Paving.Plaza; };
-  const pathish = (tx: number, ty: number) => { const v = pavingAt(w, tx, ty); return v === Paving.Path || v === Paving.Road || v === Paving.Bridge || v === Paving.Plaza; };
-  const interp = (f: (tx: number, ty: number) => boolean, fx: number, fy: number) => {
-    const x0 = Math.floor(fx), y0 = Math.floor(fy);
-    let u = fx - x0, v = fy - y0;
-    u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
-    return (f(x0, y0) ? (1 - u) * (1 - v) : 0) + (f(x0 + 1, y0) ? u * (1 - v) : 0) + (f(x0, y0 + 1) ? (1 - u) * v : 0) + (f(x0 + 1, y0 + 1) ? u * v : 0);
-  };
-  for (let ty = ty0; ty < ty0 + CHUNK; ty++)
-    for (let tx = tx0; tx < tx0 + CHUNK; tx++) {
-      let near = false;
-      for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) if (pathish(tx + dx, ty + dy)) { near = true; break; }
-      if (!near) continue;
-      const own = pavingAt(w, tx, ty);
-      if (own === Paving.Field || own === Paving.Garden || own === Paving.Bridge || own === Paving.Dock) continue;
-      const X = (tx - tx0) * TILE, Y = (ty - ty0) * TILE;
-      for (let yy = 0; yy < 16; yy++)
-        for (let xx = 0; xx < 16; xx++) {
-          if (wetAt(X + xx, Y + yy)) continue;
-          const gx = tx * TILE + xx, gy = ty * TILE + yy;
-          const wx = nz.noise(gx * 0.06, gy * 0.06 + 31) * 0.22, wy = nz.noise(gx * 0.06 - 17, gy * 0.06) * 0.22;
-          const fx = gx / TILE - 0.5 + wx, fy = gy / TILE - 0.5 + wy;
-          const ragged = nz.noise(gx * 0.35, gy * 0.35) * 0.07;
-          const vr = interp(roadish, fx, fy), vp = interp(pathish, fx, fy);
-          const tR = 0.4 + ragged, tP = 0.58 + ragged;
-          let c: RGB | null = null;
-          const h = hash2(gx, gy, seed, 611);
-          const patch = nz.noise(gx * 0.12 + 90, gy * 0.12);
-          if (vr > tR) {
-            if (vr < tR + 0.07) c = bayer(gx, gy) < 0.5 ? PAL.d0 : null; // dithered edge
-            else if (vr < tR + 0.12) c = PAL.d0;
-            else {
-              c = patch > 0.35 ? [184, 134, 84] : patch < -0.35 ? [156, 108, 66] : PAL.d1;
-              if (h < 0.04) c = PAL.d2; else if (h < 0.07) c = PAL.d0; else if (h < 0.075) c = [150, 146, 140];
-            }
-          } else if (vp > tP) {
-            if (vp < tP + 0.07) c = bayer(gx, gy) < 0.5 ? PAL.d1 : null;
-            else c = h < 0.05 ? [222, 186, 132] : h < 0.08 ? PAL.d1 : patch > 0.3 ? [214, 172, 116] : PAL.d2;
-          }
-          if (c) p.set(X + xx, Y + yy, c);
-        }
-    }
+  drawRoads(p, w, cx, cy, wetAt);
 
   for (let ty = ty0; ty < ty0 + CHUNK; ty++)
     for (let tx = tx0; tx < tx0 + CHUNK; tx++) {
@@ -380,7 +521,7 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
       if (pv === Paving.Field || pv === Paving.Garden) {
         const garden = pv === Paving.Garden;
         const wheat = hash2(tx >> 2, ty >> 2, seed, 600) < 0.5;
-        const crop: RGB = wheat ? [226, 190, 90] : [96, 170, 70], cropD: RGB = wheat ? [180, 140, 60] : [60, 126, 56];
+        const crop: RGB = wheat ? [226, 190, 90] : [112, 161, 86], cropD: RGB = wheat ? [180, 140, 60] : [76, 118, 65];
         for (let yy = 0; yy < 16; yy++)
           for (let xx = 0; xx < 16; xx++) {
             const gx = tx * TILE + xx, gy = ty * TILE + yy;
@@ -391,7 +532,7 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
               if (ly === 4) c = [100, 68, 44];
               else if (lx >= 1 && lx <= 3 && ly >= 1 && ly <= 3) {
                 const carrot = row % 2 === 1;
-                c = carrot ? (ly === 1 ? [90, 170, 70] : ly === 2 ? [70, 140, 60] : [236, 130, 50]) : (lx === 1 && ly === 1 ? [150, 210, 120] : ly === 3 ? [70, 130, 70] : [110, 180, 90]);
+                c = carrot ? (ly === 1 ? [108, 160, 85] : ly === 2 ? [86, 132, 71] : [236, 130, 50]) : (lx === 1 && ly === 1 ? [164, 202, 134] : ly === 3 ? [85, 123, 77] : [126, 171, 104]);
               }
             } else {
               if (gy % 4 === 0) c = [96, 64, 42];
@@ -443,9 +584,9 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
           for (let xx = 0; xx < 16; xx++) {
             const gx = tx * TILE + xx, gy = ty * TILE + yy;
             const n = nz.noise(gx * 0.2, gy * 0.2);
-            if (n > 0.35) p.set(X + xx, Y + yy, bayer(gx, gy) < (n - 0.35) * 3 ? PAL.d1 : [110, 150, 70]);
-            else if (n > 0.2 && bayer(gx, gy) < 0.3) p.set(X + xx, Y + yy, [96, 150, 70]);
-            else if (hash2(gx, gy, seed, 620) < 0.02) p.set(X + xx, Y + yy, [70, 120, 56]);
+            if (n > 0.35) p.set(X + xx, Y + yy, bayer(gx, gy) < (n - 0.35) * 3 ? PAL.d1 : [120, 144, 84]);
+            else if (n > 0.2 && bayer(gx, gy) < 0.3) p.set(X + xx, Y + yy, [109, 143, 82]);
+            else if (hash2(gx, gy, seed, 620) < 0.02) p.set(X + xx, Y + yy, [83, 114, 65]);
           }
         continue;
       }
@@ -532,7 +673,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
   const tx0 = cx * CHUNK, ty0 = cy * CHUNK;
 
   // ---- smooth biome field (with a margin so shorelines can look across chunk edges)
-  const M = 12;
+  const M = 28; // margin: tall mountain walls and their shadows look this far across chunk edges
   const SW = CHUNK_PX + M * 2;
   const field = smoothField(w, (x, y) => biomeAt(w, x, y), ox - M, oy - M, SW);
   const lfield = smoothField(w, (x, y) => levelAt(w, x, y), ox - M, oy - M, SW);
@@ -561,7 +702,8 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
           if (other !== b) break;
         }
         // higher steps are a touch lighter, so height reads even away from the cliffs
-        const c = landColor(bb, gx, gy, seed), f = 0.93 + lv(x, y) * 0.035;
+        const L0 = lv(x, y);
+        const c = bb === Biome.Mountain ? mountainGround(gx, gy, L0, seed) : landColor(bb, gx, gy, seed), f = 0.93 + Math.min(3, L0) * 0.035;
         d[i] = c[0] * f; d[i + 1] = c[1] * f; d[i + 2] = c[2] * f;
       }
       d[i + 3] = 255;
@@ -643,7 +785,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
             for (let yy = 0; yy < 4; yy++) { setL(X + a, Y + c - yy, yy > 2 ? lite : dark); if (yy < 3) setL(X + a + 2, Y + c - yy, yy > 1 ? lite : dark); }
             setL(X + a + 1, Y + c - 1, dark); setL(X + a + 1, Y + c - 2, lite);
           } else if (kind < 0.82 && b !== Biome.Hills) { // clover
-            setL(X + a, Y + c, [96, 184, 86]); setL(X + a + 1, Y + c, [80, 166, 76]); setL(X + a, Y + c + 1, [80, 166, 76]);
+            setL(X + a, Y + c, [115, 174, 100]); setL(X + a + 1, Y + c, [99, 156, 88]); setL(X + a, Y + c + 1, [99, 156, 88]);
           } else if (kind < 0.88) { // pebble
             setL(X + a, Y + c, [150, 146, 138]); setL(X + a + 1, Y + c, [120, 116, 112]);
           } else if (b === Biome.Forest) { // fallen leaves and twigs
@@ -659,7 +801,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
           for (let k = 0; k < count; k++) {
             const a = Math.floor(H(110 + k) * 13) + 1, c = Math.floor(H(130 + k) * 13) + 2;
             const fc = cols[(base + (H(150 + k) < 0.25 ? 1 : 0)) % cols.length];
-            setL(X + a, Y + c + 1, [56, 130, 60]);
+            setL(X + a, Y + c + 1, [73, 122, 68]);
             setL(X + a, Y + c, fc);
             if (H(170 + k) < 0.4) { setL(X + a - 1, Y + c, fc); setL(X + a + 1, Y + c, fc); setL(X + a, Y + c - 1, fc); }
           }
@@ -674,8 +816,8 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
       if (decoAt(w, tx, ty) === Deco.Reeds)
         for (let k = 0; k < 4; k++) {
           const a = X + 2 + Math.floor(H(110 + k) * 12), c = Y + 6 + Math.floor(H(120 + k) * 8);
-          for (let yy = 0; yy < 5; yy++) setL(a, c - yy, yy === 4 ? [150, 110, 60] : [58, 100, 50]);
-          setL(a + 1, c, [40, 70, 40]);
+          for (let yy = 0; yy < 5; yy++) setL(a, c - yy, yy === 4 ? [150, 110, 60] : [70, 95, 56]);
+          setL(a + 1, c, [50, 67, 42]);
         }
     }
   }
@@ -736,28 +878,32 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
   };
   for (const ob of objs) {
     const W = ob.img.width, bottom = ob.y + ob.img.height;
-    if (ob.shadow === 'tree' || ob.shadow === 'small') {
-      const rx = Math.max(3, W * (ob.shadow === 'tree' ? 0.48 : 0.5)), ry = Math.max(2, ob.shadow === 'tree' ? W * 0.2 : 2.5);
-      const ex = ob.x + W / 2 + (ob.shadow === 'tree' ? 3 : 1), ey = bottom - (ob.shadow === 'tree' ? 2 : 1);
+    if (ob.shadow === 'small') {
+      const rx = Math.max(3, W * 0.5), ry = 2.5;
+      const ex = ob.x + W / 2 + 1, ey = bottom - 1;
       for (let y = Math.floor(ey - ry); y <= ey + ry; y++)
         for (let x = Math.floor(ex - rx); x <= ex + rx; x++) {
           const d = ((x - ex) / rx) ** 2 + ((y - ey) / ry) ** 2;
           if (d <= 0.55) mark(x, y, 2); else if (d <= 1 && bayer(x + ox, y + oy) < 0.5) mark(x, y, 1);
         }
-    } else if (ob.shadow === 'building') {
-      const foot = ob.foot ?? 32, right = ob.x + W - 1;
-      // a slanted band on the east side and a short strip along the base
-      for (let y = bottom - foot + 6; y <= bottom + 3; y++) {
-        const reach = 5 + Math.round((y - (bottom - foot)) * 0.12);
-        for (let k = 0; k < reach; k++) mark(right + k, y, k < reach - 2 ? 2 : bayer(right + k + ox, y + oy) < 0.5 ? 1 : 0);
-      }
-      for (let y = bottom; y <= bottom + 3; y++) for (let x = ob.x + 3; x <= right; x++) mark(x, y, y < bottom + 2 ? 2 : bayer(x + ox, y + oy) < 0.5 ? 1 : 0);
+    } else if (ob.shadow === 'tree' || ob.shadow === 'building') {
+      // project the object's own silhouette onto the ground, away from the light (up-left)
+      const a = alphaOf(ob.img);
+      const k1 = ob.shadow === 'building' ? 0.5 : 0.55, k2 = ob.shadow === 'building' ? 0.28 : 0.3;
+      const H = ob.img.height;
+      for (let sy = 0; sy < H; sy += 1)
+        for (let sx = 0; sx < W; sx++) {
+          if (!a[sy * W + sx]) continue;
+          const up = H - 1 - sy; // height above the ground line
+          const x = ob.x + sx + up * k1, y = bottom - 1 + up * k2 - (ob.shadow === 'building' ? 0 : 2);
+          mark(x, y, 2); mark(x + 1, y, 2); mark(x, y + 1, 2);
+        }
     }
   }
   for (let i = 0; i < shade.length; i++) {
     if (!shade[i]) continue;
-    const f = shade[i] === 2 ? 0.7 : 0.84, j = i * 4;
-    p.data[j] *= f; p.data[j + 1] *= f; p.data[j + 2] *= f * 1.06;
+    const f = shade[i] === 2 ? 0.66 : 0.82, j = i * 4;
+    p.data[j] *= f * 0.97; p.data[j + 1] *= f; p.data[j + 2] *= Math.min(1, f * 1.12);
   }
 
   const ground = p.toCanvas();
@@ -786,7 +932,7 @@ export function renderOverview(w: World): HTMLCanvasElement {
   const p = new Pix(w.size, w.size);
   const C: Record<number, RGB> = {
     [Biome.Deep]: [30, 54, 116], [Biome.Water]: [44, 90, 172], [Biome.River]: [74, 136, 214], [Biome.Ford]: [74, 136, 214],
-    [Biome.Sand]: [226, 200, 136], [Biome.Grass]: [96, 176, 78], [Biome.Forest]: [44, 120, 60], [Biome.Swamp]: [78, 100, 66],
+    [Biome.Sand]: [226, 200, 136], [Biome.Grass]: [114, 166, 93], [Biome.Forest]: [62, 112, 66], [Biome.Swamp]: [86, 97, 70],
     [Biome.Desert]: [228, 196, 126], [Biome.Hills]: [150, 146, 100], [Biome.Snow]: [236, 242, 250], [Biome.Mountain]: [104, 94, 106],
   };
   for (let y = 0; y < w.size; y++)
@@ -803,8 +949,8 @@ export function renderOverview(w: World): HTMLCanvasElement {
       else if (pv === Paving.Plaza) c = [190, 182, 168];
       else if (pv === Paving.Field) c = [214, 180, 90];
       else if (pv === Paving.Path) c = [200, 160, 110];
-      else if (pv === Paving.Garden) c = [130, 150, 70];
-      else if (pv === Paving.Pasture) c = [120, 160, 80];
+      else if (pv === Paving.Garden) c = [136, 146, 85];
+      else if (pv === Paving.Pasture) c = [130, 154, 94];
       else if (pv === Paving.Rail) c = [110, 100, 100];
       p.set(x, y, cliff && !pv ? [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6] : pv || w.solid[i] ? c : [c[0] * f, c[1] * f, c[2] * f]);
     }

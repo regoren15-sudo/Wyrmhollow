@@ -259,11 +259,14 @@ class Features {
         }
       }
       if (!goal) continue;
+      const line: [number, number][] = [[goal.x, goal.y]];
       for (let k = came.get(key(goal.x, goal.y))!; k !== -1 && k !== undefined; k = came.get(k)!) {
         const x = (k % (2 * R + 1)) - R + d.x, y = Math.floor(k / (2 * R + 1)) - R + d.y;
         const i = this.i(x, y);
         if (!this.w.paving[i]) { this.w.paving[i] = Paving.Path; this.w.deco[i] = Deco.None; }
+        line.push([x, y]);
       }
+      if (line.length > 1) this.w.roads.push({ kind: 'path', pts: line });
     }
     this.doors = [];
   }
@@ -584,11 +587,14 @@ class Features {
         this.village(cx, cy, 'port', false);
         // road from the plaza to the shore, then a wooden dock
         let x = cx, y = cy + (dy === 0 ? 1 : 0);
+        const line: [number, number][] = [[x, y]];
         while (x !== shore.x || y !== shore.y) {
           if (x !== shore.x) x += Math.sign(shore.x - x); else y += Math.sign(shore.y - y);
           const i = this.i(x, y);
           if (!this.w.solid[i] && this.w.paving[i] === Paving.None) { this.w.paving[i] = Paving.Road; this.w.deco[i] = Deco.None; }
+          line.push([x, y]);
         }
+        this.w.roads.push({ kind: 'track', pts: line });
         for (let k = 1; k <= len; k++) this.w.paving[this.i(shore.x + dx * k, shore.y + dy * k)] = Paving.Dock;
         const bx = shore.x + dx * len + (dy !== 0 ? 1 : 0), by = shore.y + dy * len + (dx !== 0 ? 1 : 0);
         this.w.structures.push({ kind: 'boat', x: bx, y: by, w: 1, h: 1, variant: Math.floor(this.rnd() * 4) });
@@ -766,6 +772,8 @@ class Features {
   }
 
   private paveRoad(path: Pt[]): void {
+    // long roads between towns are proper roads; short links become grassy cart tracks now and then
+    this.w.roads.push({ kind: path.length < 60 && this.rnd() < 0.5 ? 'track' : 'road', pts: path.map((p) => [p.x, p.y]) });
     for (let k = 0; k < path.length; k++) {
       const { x, y } = path[k];
       const i = this.i(x, y);

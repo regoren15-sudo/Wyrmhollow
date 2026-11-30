@@ -56,9 +56,9 @@ export function buildCritters(): FrameSet[] {
   ], { F, f, e: F, t: [250, 250, 250] }, true);
   sets.push(rabbit('rabbit-brown', [176, 132, 92], [140, 100, 70]), rabbit('rabbit-grey', [160, 156, 164], [120, 116, 128]), rabbit('rabbit-white', [244, 244, 250], [200, 204, 220]));
 
-  sets.push(frames('leaf-green', [["gG", "G."], [".G", "gG"]], { g: [60, 130, 60], G: [110, 180, 80] }));
+  sets.push(frames('leaf-green', [["gG", "G."], [".G", "gG"]], { g: [77, 122, 69], G: [126, 171, 96] }));
   sets.push(frames('leaf-autumn', [["oO", "O."], [".O", "oO"]], { o: [200, 90, 40], O: [246, 170, 70] }));
-  sets.push(frames('leaf-birch', [["yY", "Y."], [".Y", "yY"]], { y: [150, 180, 60], Y: [220, 220, 110] }));
+  sets.push(frames('leaf-birch', [["yY", "Y."], [".Y", "yY"]], { y: [157, 174, 84], Y: [220, 220, 110] }));
   // flakes get a soft blue rim so they still read on white snow
   sets.push(frames('snow', [["W", "b"]], { W, b: [150, 170, 210] }));
   sets.push(frames('snowbig', [[".W.", "WWW", "bWb", ".b."]], { W, b: [150, 170, 210] }));

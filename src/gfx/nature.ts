@@ -16,10 +16,10 @@ const ri = (r: Rnd, a: number, b: number) => a + Math.floor(r() * (b - a + 1));
 
 // ------------------------------------------------------------------ palettes
 const LEAVES: Tone[] = [
-  [[26, 84, 48], [44, 124, 60], [78, 162, 74]],
-  [[20, 70, 46], [34, 106, 58], [62, 140, 70]],
-  [[40, 104, 50], [70, 150, 64], [120, 190, 86]],
-  [[30, 90, 60], [48, 132, 84], [92, 176, 104]],
+  [[41, 78, 49], [63, 115, 66], [97, 152, 86]],
+  [[34, 65, 45], [52, 98, 61], [80, 131, 78]],
+  [[56, 97, 55], [88, 141, 76], [136, 181, 103]],
+  [[46, 84, 59], [68, 123, 86], [111, 167, 112]],
 ];
 const AUTUMN: Tone[] = [
   [[150, 60, 30], [212, 104, 40], [246, 164, 70]],
@@ -27,13 +27,13 @@ const AUTUMN: Tone[] = [
   [[150, 110, 30], [214, 166, 50], [246, 214, 100]],
 ];
 const BIRCH_LEAF: Tone[] = [
-  [[60, 120, 50], [108, 170, 70], [170, 214, 110]],
-  [[70, 130, 40], [130, 184, 64], [196, 226, 120]],
+  [[75, 113, 59], [122, 162, 87], [180, 207, 129]],
+  [[84, 122, 54], [142, 176, 86], [204, 220, 141]],
 ];
 const PINES: Tone[] = [
-  [[18, 58, 44], [26, 80, 56], [40, 110, 70]],
-  [[16, 52, 52], [24, 76, 70], [40, 104, 88]],
-  [[24, 66, 40], [36, 92, 52], [60, 128, 66]],
+  [[30, 54, 41], [41, 75, 54], [57, 103, 71]],
+  [[16, 52, 52], [24, 76, 70], [57, 98, 84]],
+  [[36, 62, 40], [51, 86, 54], [76, 120, 73]],
 ];
 const ROCKS: Record<string, Tone> = {
   grey: [PAL.r0, PAL.r2, PAL.r3],
@@ -42,12 +42,12 @@ const ROCKS: Record<string, Tone> = {
   snow: [[96, 104, 128], [160, 170, 190], [236, 242, 250]],
   dark: [[46, 42, 54], [86, 80, 92], [126, 118, 126]],
 };
-interface MountainPal { light: RGB; mid: RGB; dark: RGB; hi: RGB; crack: RGB; snowL: RGB; snowD: RGB }
-const MOUNTAIN_PALS: MountainPal[] = [
+export interface MountainPal { light: RGB; mid: RGB; dark: RGB; hi: RGB; crack: RGB; snowL: RGB; snowD: RGB }
+export const MOUNTAIN_PALS: MountainPal[] = [
   { light: [150, 140, 146], mid: [112, 102, 112], dark: [70, 62, 78], hi: [186, 176, 172], crack: [46, 40, 54], snowL: [240, 246, 252], snowD: [182, 198, 226] },
   { light: [164, 136, 108], mid: [126, 100, 82], dark: [82, 64, 58], hi: [200, 174, 140], crack: [54, 40, 40], snowL: [246, 244, 240], snowD: [198, 196, 206] },
   { light: [140, 150, 170], mid: [100, 110, 134], dark: [60, 66, 92], hi: [184, 192, 210], crack: [38, 42, 62], snowL: [236, 244, 255], snowD: [170, 190, 226] },
-  { light: [130, 140, 96], mid: [100, 110, 78], dark: [64, 72, 60], hi: [164, 172, 116], crack: [44, 50, 44], snowL: [240, 246, 252], snowD: [182, 198, 226] },
+  { light: [118, 112, 116], mid: [84, 80, 88], dark: [52, 48, 58], hi: [150, 144, 146], crack: [32, 28, 38], snowL: [240, 246, 252], snowD: [182, 198, 226] },
 ];
 
 // ------------------------------------------------------------------ trees
@@ -113,7 +113,7 @@ function leafTexture(p: Pix, leaf: Tone, r: Rnd, canopyH: number): void {
 }
 
 function birch(r: Rnd): Pix {
-  const w = ri(r, 12, 14), h = ri(r, 22, 26);
+  const w = ri(r, 15, 19), h = ri(r, 30, 38);
   const p = new Pix(w, h);
   const leaf = BIRCH_LEAF[ri(r, 0, BIRCH_LEAF.length - 1)];
   const tx = Math.floor(w / 2) - 1;
@@ -132,9 +132,9 @@ function birch(r: Rnd): Pix {
 }
 
 function willow(r: Rnd): Pix {
-  const w = ri(r, 18, 22), h = ri(r, 20, 22);
+  const w = ri(r, 24, 30), h = ri(r, 28, 32);
   const p = new Pix(w, h);
-  const leaf: Tone = [[50, 96, 56], [84, 140, 74], [140, 186, 104]];
+  const leaf: Tone = [[63, 91, 59], [98, 133, 83], [151, 180, 118]];
   const cx = w / 2;
   p.rect(Math.floor(cx) - 1, 8, Math.floor(cx), h - 1, [92, 72, 56]);
   p.ball(cx, 7, w * 0.46, 6.5, ...leaf);
@@ -147,7 +147,7 @@ function willow(r: Rnd): Pix {
 }
 
 function palm(r: Rnd): Pix {
-  const w = 22, h = ri(r, 24, 28);
+  const w = 26, h = ri(r, 32, 38);
   const p = new Pix(w, h);
   const lean = r() < 0.5 ? -1 : 1;
   let x = 11;
@@ -161,8 +161,8 @@ function palm(r: Rnd): Pix {
   const frond = (dx: number, dy: number) => {
     for (let i = 0; i < 9; i++) {
       const px = Math.round(fx + dx * i), py = Math.round(fy + dy * i + (i * i) / 14);
-      p.set(px, py, [40, 120, 56]); p.set(px, py - 1, [88, 170, 70]);
-      if (i % 2) p.set(px, py + 1, [30, 90, 50]);
+      p.set(px, py, [59, 111, 62]); p.set(px, py - 1, [106, 160, 85]);
+      if (i % 2) p.set(px, py + 1, [46, 84, 52]);
     }
   };
   frond(-1, -0.4); frond(1, -0.4); frond(-1, 0.25); frond(1, 0.25); frond(-0.3, -0.7); frond(0.4, -0.65);
@@ -172,13 +172,13 @@ function palm(r: Rnd): Pix {
 
 function pine(r: Rnd, snow: boolean): Pix {
   const tone = PINES[ri(r, 0, PINES.length - 1)];
-  const layers = ri(r, 3, 7);
-  const w = Math.min(24, ri(r, 11, 14) + layers * 1.5) | 0;
-  const h = 4 + layers * 5 + ri(r, 0, 2);
+  const layers = ri(r, 4, 8);
+  const w = Math.min(30, ri(r, 14, 18) + layers * 1.6) | 0;
+  const h = 5 + layers * 6 + ri(r, 0, 3);
   const p = new Pix(w, h);
   const hw = w / 2;
   for (let l = 0; l < layers; l++) {
-    const top = l * 5, bot = top + 8;
+    const top = l * 6, bot = top + 9;
     const maxW = (hw - 1) * ((l + 1.6) / (layers + 0.6));
     for (let y = top; y < bot && y < h - 3; y++) {
       const ww = ((y - top + 1) / (bot - top)) * maxW + 0.5;
@@ -199,7 +199,7 @@ function pine(r: Rnd, snow: boolean): Pix {
 }
 
 function deadTree(r: Rnd): Pix {
-  const w = 13, h = ri(r, 14, 18);
+  const w = 15, h = ri(r, 20, 26);
   const p = new Pix(w, h);
   const bark: RGB = [92, 74, 60], barkL: RGB = [124, 104, 84];
   for (let y = 4; y < h; y++) { p.set(6, y, barkL); p.set(7, y, bark); }
@@ -232,14 +232,14 @@ function bush(r: Rnd, leaf: Tone, berry?: RGB): Pix {
 function cactus(r: Rnd): Pix {
   if (r() < 0.35) {
     const p = new Pix(10, 9);
-    p.ball(5, 5, 5, 4.5, [40, 100, 56], [70, 150, 70], [130, 200, 100]);
+    p.ball(5, 5, 5, 4.5, [55, 94, 59], [88, 141, 80], [146, 191, 116]);
     for (let x = 0; x < 10; x++) p.clear(x, 8);
     p.set(5, 0, [240, 110, 150]); p.set(4, 1, [240, 110, 150]); p.set(6, 1, [240, 110, 150]);
     return p.outlined();
   }
   const h = ri(r, 12, 16);
   const p = new Pix(10, h);
-  const G: RGB = [70, 150, 70], g: RGB = [130, 200, 100], d: RGB = [40, 100, 56];
+  const G: RGB = [88, 141, 80], g: RGB = [146, 191, 116], d: RGB = [55, 94, 59];
   for (let y = 1; y < h; y++) { p.set(3, y, G); p.set(4, y, g); p.set(5, y, G); p.set(6, y, d); }
   p.set(4, 0, G); p.set(5, 0, G);
   const armL = ri(r, 4, 7), armR = ri(r, 3, 6);
@@ -319,7 +319,7 @@ function log(): Pix {
 
 function fern(r: Rnd): Pix {
   const p = new Pix(13, 9);
-  const c1: RGB = [52, 128, 60], c2: RGB = [96, 170, 80];
+  const c1: RGB = [70, 120, 68], c2: RGB = [113, 161, 93];
   const frond = (dx: number) => {
     for (let i = 0; i < 6; i++) {
       const x = Math.round(6 + dx * i), y = 8 - i + (Math.abs(dx) > 0.9 ? Math.floor(i / 2) : 0);
@@ -333,7 +333,7 @@ function fern(r: Rnd): Pix {
 function tallGrass(r: Rnd, dry: boolean): Pix {
   const W = ri(r, 12, 16), H = ri(r, 11, 15);
   const p = new Pix(W, H);
-  const dark: RGB = dry ? [128, 116, 66] : [40, 104, 50], mid: RGB = dry ? [170, 154, 90] : [64, 140, 62], tip: RGB = dry ? [214, 198, 126] : [124, 196, 92];
+  const dark: RGB = dry ? [128, 116, 66] : [56, 97, 55], mid: RGB = dry ? [170, 154, 90] : [81, 131, 72], tip: RGB = dry ? [214, 198, 126] : [140, 187, 109];
   const blades = ri(r, 9, 14);
   for (let i = 0; i < blades; i++) {
     const x0 = ri(r, 1, W - 2), hh = ri(r, Math.round(H * 0.45), H - 1);
@@ -416,6 +416,60 @@ function mountain(r: Rnd, w: number, h: number, pal: MountainPal, snowAmt: numbe
   return p.outlined();
 }
 
+/** Rock colour family of a mountain region (shared by ground, cliffs and crags). */
+export function mountainPal(tx: number, ty: number, seed: number): MountainPal {
+  return MOUNTAIN_PALS[Math.floor(hash2(tx >> 5, ty >> 5, seed, 300) * MOUNTAIN_PALS.length)];
+}
+
+/**
+ * A rock outcrop in 3/4 view: two or three tapered, faceted spires with a lit left face,
+ * a shaded right face split by a ridge, cracks, strata and a jagged lit top.
+ */
+function crag(r: Rnd, pal: MountainPal, w: number, h: number, snow: boolean): Pix {
+  const p = new Pix(w, h);
+  const blocks = ri(r, 2, 3);
+  type Blk = { cx: number; base: number; top: number; bw: number; tw: number; lean: number; ridge: number };
+  const list: Blk[] = [];
+  for (let i = 0; i < blocks; i++) {
+    const main = i === 0;
+    const bw = main ? w * (0.36 + r() * 0.08) : w * (0.2 + r() * 0.1);
+    const cx = main ? w / 2 + ri(r, -2, 2) : r() < 0.5 ? bw + 1 + r() * 3 : w - bw - 2 - r() * 3;
+    const top = main ? ri(r, 0, 3) : Math.round(h * (0.3 + r() * 0.3));
+    list.push({ cx, base: h - 1 - (main ? 0 : ri(r, 0, 2)), top, bw, tw: bw * (0.35 + r() * 0.3), lean: (r() - 0.5) * 4, ridge: (r() - 0.35) * 0.5 });
+  }
+  // back (taller) blocks first, front blocks over them
+  list.sort((a, b) => a.top - b.top);
+  for (const k of list) {
+    const H = k.base - k.top;
+    const jag = Array.from({ length: w }, () => ri(r, 0, 2));
+    const crackX = new Set<number>([Math.round(k.cx + ri(r, -3, 3)), Math.round(k.cx + ri(r, -4, 4))]);
+    for (let y = k.top; y <= k.base; y++) {
+      const t = (y - k.top) / Math.max(1, H);
+      const half = k.tw + (k.bw - k.tw) * t;
+      const cx = k.cx + k.lean * (1 - t);
+      const ridgeX = cx + k.ridge * half;
+      for (let x = Math.floor(cx - half); x <= Math.ceil(cx + half); x++) {
+        if (x < 0 || x >= w) continue;
+        if (y < k.top + jag[x]) continue; // jagged crest
+        const capRows = y - (k.top + jag[x]);
+        let c: RGB;
+        if (capRows < 3 && t < 0.35) c = snow ? (capRows < 2 ? pal.snowL : pal.snowD) : capRows === 0 ? pal.hi : pal.light;
+        else if (x < ridgeX - 1) c = (x + y) % 2 && x > ridgeX - 3 ? pal.mid : pal.light;
+        else if (x <= ridgeX) c = pal.mid;
+        else c = x > cx + half - 2 ? pal.crack : pal.dark;
+        if (crackX.has(x) && y > k.top + 4 && (y + x) % 3 !== 0) c = x < ridgeX ? pal.mid : pal.crack;
+        if ((y - k.top) % 6 === 5 && x < ridgeX && r() < 0.7) c = pal.hi; // strata
+        if (snow && t < 0.5 && x < ridgeX && (x * 5 + y * 3) % 11 === 0) c = pal.snowL;
+        if (y > k.base - 2) c = x < ridgeX ? pal.mid : pal.crack;
+        p.set(x, y, c);
+      }
+    }
+  }
+  // a few loose stones at the foot
+  for (let i = 0; i < 3; i++) { const x = ri(r, 1, w - 3), y = h - 1; if (!p.alpha(x, y)) { p.set(x, y, pal.mid); p.set(x + 1, y, pal.dark); } }
+  return p.outlined();
+}
+
 // ------------------------------------------------------------------ registry
 export interface Pick { img: HTMLCanvasElement; shadow: boolean; dy: number; tall: boolean }
 
@@ -442,16 +496,19 @@ export class NatureSprites {
   private misc: { stump: HTMLCanvasElement; log: HTMLCanvasElement; bones: HTMLCanvasElement };
   /** mountains[sizeClass][palette][variant] */
   private mountains: HTMLCanvasElement[][][];
+  /** crags[palette][snow?1:0][variant] */
+  private crags: HTMLCanvasElement[][][];
   readonly shadow: HTMLCanvasElement;
 
   constructor() {
     // four size classes so a forest is not a grid of identical crowns
-    const SIZES: [number, number][] = [[12, 15], [14, 18], [16, 20], [18, 22], [20, 25], [22, 27]];
+    // trees are two to three times as tall as a person
+    const SIZES: [number, number][] = [[18, 24], [20, 28], [22, 30], [24, 33], [27, 37], [30, 41]];
     this.trees = variants(18, 1, (r, i) => {
       const [w, h] = SIZES[i % SIZES.length];
       return broadleaf(r, LEAVES[i % LEAVES.length], { w: w + ri(r, -1, 1), h: h + ri(r, -1, 2), fruit: i % 9 === 7 ? [230, 60, 60] : undefined });
     });
-    this.bigOaks = variants(5, 2, (r, i) => broadleaf(r, LEAVES[i % 2], { w: ri(r, 24, 32), h: ri(r, 28, 36), trunk: [100, 66, 40] }));
+    this.bigOaks = variants(5, 2, (r, i) => broadleaf(r, LEAVES[i % 2], { w: ri(r, 34, 42), h: ri(r, 42, 50), trunk: [100, 66, 40] }));
     this.autumn = variants(9, 3, (r, i) => { const [w, h] = SIZES[(i * 2) % SIZES.length]; return broadleaf(r, AUTUMN[i % AUTUMN.length], { w, h }); });
     this.birches = variants(5, 4, (r) => birch(r));
     this.willows = variants(3, 5, (r) => willow(r));
@@ -481,6 +538,11 @@ export class NatureSprites {
       [30, 42, 0.55, 0.75, 0.32],
       [40, 58, 0.6, 0.8, 0.42],
     ];
+    this.crags = MOUNTAIN_PALS.map((pal, pi) => [false, true].map((snow) =>
+      variants(9, 200 + pi * 2 + (snow ? 1 : 0), (r, i) => {
+        const size = [[16, 18], [20, 26], [24, 32], [30, 40], [36, 48]][i % 5];
+        return crag(r, pal, size[0] + ri(r, -1, 2), size[1] + ri(r, -2, 3), snow);
+      })));
     this.mountains = sizes.map(([a, b, hr0, hr1, snow], cls) =>
       MOUNTAIN_PALS.map((pal, pi) =>
         variants(8, 100 + cls * 10 + pi, (r) => {
@@ -537,6 +599,11 @@ export class NatureSprites {
       case Deco.Stump: return flat(this.misc.stump, -2, true);
       case Deco.Log: return flat(this.misc.log, -2, true);
       case Deco.Bones: return flat(this.misc.bones, -3);
+      case Deco.Crag: {
+        const pi = MOUNTAIN_PALS.indexOf(mountainPal(tx, ty, seed));
+        const list = this.crags[pi][elevation > 0.88 ? 1 : 0];
+        return { img: list[Math.floor(hash2(tx, ty, seed, 201) * list.length)], shadow: true, dy: 1, tall: true };
+      }
       case Deco.Peak: {
         const cls = elevation > 0.9 ? 2 : elevation > 0.8 ? (h < 0.5 ? 2 : 1) : elevation > 0.76 ? 1 : 0;
         // one palette per region so a whole range shares its rock colour

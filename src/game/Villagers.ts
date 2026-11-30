@@ -19,6 +19,7 @@ const ROW: Record<Dir, number> = { down: 0, up: 1, right: 2, left: 3 };
 
 interface Npc {
   s: Phaser.GameObjects.Sprite;
+  sh: Phaser.GameObjects.Image;
   key: string;
   tile: Pt;
   path: Pt[];
@@ -31,6 +32,7 @@ interface Npc {
 
 interface Animal {
   s: Phaser.GameObjects.Sprite;
+  sh: Phaser.GameObjects.Image;
   tile: Pt;
   area: Set<number>;
   wait: number;
@@ -151,7 +153,8 @@ export class Villagers {
       const s = this.scene.add.sprite(start.x * TILE + 8, start.y * TILE + 8, key, 0);
       s.setAlpha(0);
       this.scene.tweens.add({ targets: s, alpha: 1, duration: 600 });
-      t.npcs.push({ s, key, tile: { ...start }, path: [], moving: false, wait: r() * 3000, home, inside: false, facing: 'down' });
+      const sh = this.scene.add.image(s.x, s.y + 7, 'footshadow').setDepth(5);
+      t.npcs.push({ s, sh, key, tile: { ...start }, path: [], moving: false, wait: r() * 3000, home, inside: false, facing: 'down' });
     }
     this.spawnAnimals(t, r);
   }
@@ -192,7 +195,8 @@ export class Villagers {
   private addAnimal(t: Town, kind: AnimalKind, variant: number, tile: Pt, area: Set<number>, speed: number): void {
     const key = this.animalTexture(kind, variant);
     const s = this.scene.add.sprite(tile.x * TILE + 8, tile.y * TILE + 10, key, 0).setOrigin(0.5, 0.85).setFlipX(Math.random() < 0.5);
-    t.animals.push({ s, tile: { ...tile }, area, wait: Math.random() * 3000, moving: false, speed });
+    const sh = this.scene.add.image(s.x, s.y + 1, 'footshadow').setDepth(5).setScale(kind === 'chicken' ? 0.6 : 1.2, 1);
+    t.animals.push({ s, sh, tile: { ...tile }, area, wait: Math.random() * 3000, moving: false, speed });
   }
 
   private despawnTown(id: number): void {
@@ -200,6 +204,7 @@ export class Villagers {
     if (!t) return;
     // stop running tweens first: their callbacks would touch destroyed sprites
     for (const o of [...t.npcs.map((n) => n.s), ...t.animals.map((a) => a.s)]) { this.scene.tweens.killTweensOf(o); o.destroy(); }
+    for (const o of [...t.npcs.map((n) => n.sh), ...t.animals.map((a) => a.sh)]) o.destroy();
     this.towns.delete(id);
   }
 
@@ -222,6 +227,7 @@ export class Villagers {
 
   private updateNpc(t: Town, n: Npc, dtMs: number, goHome: boolean): void {
     n.s.setDepth(10 + n.s.y / 100000);
+    n.sh.setPosition(n.s.x + 1, n.s.y + 7).setAlpha(n.s.alpha);
     if (n.inside) {
       // come back out in the morning
       if (!goHome) { n.inside = false; this.scene.tweens.add({ targets: n.s, alpha: 1, duration: 500 }); n.wait = 500; }
@@ -270,6 +276,7 @@ export class Villagers {
 
   private updateAnimal(a: Animal, dtMs: number): void {
     a.s.setDepth(10 + a.s.y / 100000);
+    a.sh.setPosition(a.s.x + 1, a.s.y + 1);
     if (a.moving) return;
     a.wait -= dtMs;
     if (a.wait > 0) return;

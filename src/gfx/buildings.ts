@@ -37,19 +37,19 @@ const ROOF_TINTS: Record<RoofMat, RGB[]> = {
   thatch: [[196, 160, 86], [180, 146, 76], [206, 174, 100]],
   slate: [[86, 98, 128], [72, 82, 104], [100, 104, 120]],
   shingle: [[132, 90, 60], [112, 78, 54], [150, 104, 68]],
-  moss: [[92, 120, 70], [78, 108, 64]],
+  moss: [[101, 116, 77], [88, 104, 69]],
   flat: [[204, 170, 120]],
 };
 const WALL_TINTS: Record<WallMat, RGB[]> = {
   timber: [[236, 222, 190], [226, 210, 176], [240, 232, 214]],
   plank: [[168, 118, 74], [150, 104, 66], [186, 136, 88]],
-  painted: [[110, 150, 196], [214, 206, 188], [180, 90, 80], [120, 160, 120]],
+  painted: [[110, 150, 196], [214, 206, 188], [180, 90, 80], [132, 155, 124]],
   log: [[150, 104, 64], [134, 92, 58]],
   stone: [[170, 166, 160], [160, 152, 140], [182, 176, 168]],
   adobe: [[220, 184, 136], [208, 168, 120], [230, 200, 156]],
   brick: [[178, 92, 70], [160, 84, 66]],
 };
-const SHUTTERS: RGB[] = [[70, 110, 70], [70, 90, 150], [150, 60, 50], [120, 84, 50], [200, 170, 70]];
+const SHUTTERS: RGB[] = [[82, 105, 74], [70, 90, 150], [150, 60, 50], [120, 84, 50], [200, 170, 70]];
 const BEAM: RGB = [92, 60, 40];
 const GLASS: RGB = [108, 150, 196], GLASS_D: RGB = [70, 100, 146], GLINT: RGB = [236, 246, 255];
 
@@ -132,6 +132,8 @@ function drawWall(p: Pix, x0: number, x1: number, y0: number, y1: number, s: Spe
   // stone foundation
   if (s.wall !== 'stone' && s.wall !== 'brick' && s.wall !== 'log')
     for (let x = x0; x <= x1; x++) for (let y = y1 - 2; y <= y1; y++) p.set(x, y, (x + (y % 2) * 2) % 5 === 0 ? [96, 92, 100] : y === y1 - 2 ? [168, 164, 170] : [134, 130, 140]);
+  // the right-hand corner turns away from the light
+  for (let y = y0; y <= y1; y++) for (let k = 0; k < 4; k++) p.set(x1 - k, y, dk(pixel(p, x1 - k, y), 0.72 + k * 0.07));
   // soft shadow under the eaves
   for (let x = x0; x <= x1; x++) { p.set(x, y0, dk(pixel(p, x, y0), 0.6)); p.set(x, y0 + 1, dk(pixel(p, x, y0 + 1), 0.78)); }
 }
@@ -167,7 +169,7 @@ function roofColor(s: Spec, x: number, y: number, y0: number, y1: number, plane:
       if (ry % 3 === 2) c = dk(c, 0.7);
       else if ((x + off) % 5 === 0) c = dk(c, 0.82);
       else if ((x * 3 + row * 11) % 17 === 0) c = lt(c, 16);
-      if (s.roof === 'moss' && (x * 7 + y * 3) % 11 === 0) c = [70, 120, 60];
+      if (s.roof === 'moss' && (x * 7 + y * 3) % 11 === 0) c = [83, 114, 68];
       break;
     }
     case 'thatch': {
@@ -186,12 +188,23 @@ function roofColor(s: Spec, x: number, y: number, y0: number, y1: number, plane:
 
 /** Side-gable or hip roof: a slope facing the viewer, ridge on top. */
 function drawRoof(p: Pix, x0: number, x1: number, y0: number, y1: number, s: Spec): void {
-  const inset = s.form === 'hip' ? Math.round((y1 - y0) * 0.55) : 0;
+  const inset = s.form === 'hip' ? Math.round((y1 - y0) * 0.55) : s.form === 'side' && s.roof !== 'flat' ? Math.round((y1 - y0) * 0.5) : 0;
+  if (s.form === 'side' && s.roof !== 'flat') {
+    // gable ends seen at both sides of the roof: lit wall on the left, shaded on the right
+    for (let y = y0; y <= y1; y++) {
+      const cut = Math.round(inset * (1 - (y - y0) / Math.max(1, y1 - y0)));
+      for (let k = 0; k < cut; k++) {
+        p.set(x0 + 1 + k, y, s.wallTint);
+        p.set(x1 - 1 - k, y, dk(s.wallTint, 0.68));
+      }
+    }
+  }
   for (let y = y0; y <= y1; y++) {
     const t = (y - y0) / Math.max(1, y1 - y0);
     const a = x0 + Math.round(inset * (1 - t)), b = x1 - Math.round(inset * (1 - t));
     for (let x = a; x <= b; x++) {
       const plane = s.form === 'hip' && x < a + (y1 - y) * 0.6 ? -1 : s.form === 'hip' && x > b - (y1 - y) * 0.6 ? 1 : 0;
+      if (s.form === 'side' && (x === a || x === b)) { p.set(x, y, x === a ? lt(s.roofTint, 45) : dk(s.roofTint, 0.5)); continue; }
       p.set(x, y, roofColor(s, x, y, y0, y1, plane));
     }
     // bargeboards: light on the left, dark on the right
@@ -263,7 +276,7 @@ function window1(p: Pix, x: number, y: number, w: number, h: number, shutter: RG
 function flowerBox(p: Pix, x: number, y: number, w: number, r: Rnd): void {
   p.rect(x - 1, y, x + w, y + 1, [120, 78, 48]);
   const cols: RGB[] = [[240, 90, 110], [250, 210, 80], [250, 250, 250], [170, 120, 240]];
-  for (let k = 0; k < w; k++) p.set(x + k, y - 1, k % 2 ? [70, 150, 70] : pick(r, cols));
+  for (let k = 0; k < w; k++) p.set(x + k, y - 1, k % 2 ? [88, 141, 80] : pick(r, cols));
 }
 
 function door(p: Pix, x: number, yBottom: number, w: number, h: number, s: Spec): void {
@@ -312,7 +325,7 @@ function snowOnRoof(p: Pix, x0: number, x1: number, y0: number, y1: number, r: R
 // ------------------------------------------------------------------ house
 function house(r: Rnd, s: Spec): Pix {
   const W = s.w * 16;
-  const wallH = s.storeys === 2 ? 34 : 22;
+  const wallH = s.storeys === 2 ? 44 : 28;
   const roofH = s.roof === 'flat' ? 10 : Math.round(s.h * 16 * 0.72);
   const top = 6; // room for chimneys / spires
   const H = top + roofH + wallH - 2;
@@ -335,18 +348,19 @@ function house(r: Rnd, s: Spec): Pix {
   if (s.snow) snowOnRoof(p, 0, W - 1, top, top + roofH - 1, r);
 
   // door and windows
-  const doorW = s.sign === 'mug' ? 8 : 6, doorH = s.arched ? 12 : 11;
+  // doors sized for the 16px-tall people who use them
+  const doorW = s.sign === 'mug' ? 11 : 9, doorH = s.arched ? 17 : 16;
   const dx = Math.round(W / 2 - doorW / 2) + (s.w >= 4 ? pick(r, [-10, 0, 10]) : 0);
   const floorY = wy1 - 2;
   const slots: number[] = [];
-  for (let x = 6; x <= W - 12; x += 13) if (x + 8 < dx - 2 || x > dx + doorW + 3) slots.push(x);
-  const rowY = s.storeys === 2 ? [wy0 + 6, wy0 + 19] : [wy0 + 6];
+  for (let x = 6; x <= W - 13; x += 14) if (x + 9 < dx - 2 || x > dx + doorW + 3) slots.push(x);
+  const rowY = s.storeys === 2 ? [wy0 + 7, wy0 + 25] : [wy0 + 8];
   rowY.forEach((y, rowIdx) => {
-    const xs = rowIdx === 0 && s.storeys === 2 ? Array.from({ length: Math.floor((W - 12) / 13) }, (_, k) => 7 + k * 13) : slots;
+    const xs = rowIdx === 0 && s.storeys === 2 ? Array.from({ length: Math.floor((W - 12) / 14) }, (_, k) => 7 + k * 14) : slots;
     for (const x of xs) {
-      if (x + 7 > W - 3) continue;
-      window1(p, x + 1, y, 5, 5, s.shutter);
-      if (s.flowers && rowIdx === rowY.length - 1 && r() < 0.7) flowerBox(p, x + 1, y + 6, 5, r);
+      if (x + 8 > W - 4) continue;
+      window1(p, x + 1, y, 6, 7, s.shutter);
+      if (s.flowers && rowIdx === rowY.length - 1 && r() < 0.7) flowerBox(p, x + 1, y + 8, 6, r);
     }
   });
   door(p, dx, floorY, doorW, doorH, s);
@@ -359,7 +373,7 @@ function house(r: Rnd, s: Spec): Pix {
   if (s.lantern) { const lx = dx + doorW + (s.porch ? 4 : 2); p.rect(lx, floorY - 9, lx + 1, floorY - 8, [250, 210, 90]); p.set(lx, floorY - 10, [40, 36, 40]); }
   if (s.ivy) {
     const ix = r() < 0.5 ? 2 : W - 6;
-    for (let y = wy1 - 2; y > wy0 + ri(r, 2, 8); y--) for (let k = 0; k < 4; k++) if ((y * 3 + k * 5) % 4 !== 0) p.set(ix + k, y, (y + k) % 3 ? [70, 130, 60] : [110, 170, 80]);
+    for (let y = wy1 - 2; y > wy0 + ri(r, 2, 8); y--) for (let k = 0; k < 4; k++) if ((y * 3 + k * 5) % 4 !== 0) p.set(ix + k, y, (y + k) % 3 ? [85, 123, 69] : [124, 162, 94]);
   }
   if (s.sign) {
     const sx = dx + doorW + 4, sy = floorY - doorH - 2;
@@ -395,7 +409,7 @@ function shop(r: Rnd, theme: Theme): Pix {
   Object.assign(s, { storeys: 1, porch: false, sign: 'bag', form: s.roof === 'flat' ? 'side' : 'cross' });
   const p = house(r, s);
   // striped awning across the front
-  const stripe = pick(r, [[204, 56, 52], [66, 112, 210], [64, 140, 80], [220, 150, 40]] as RGB[]);
+  const stripe = pick(r, [[204, 56, 52], [66, 112, 210], [82, 132, 86], [220, 150, 40]] as RGB[]);
   const y = p.h - 19;
   for (let x = 3; x < p.w - 3; x++) for (let k = 0; k < 4; k++) p.set(x, y + k, Math.floor(x / 4) % 2 ? stripe : [244, 240, 230]);
   for (let x = 3; x < p.w - 3; x += 4) p.set(x + 1, y + 4, Math.floor(x / 4) % 2 ? stripe : [244, 240, 230]);
@@ -452,7 +466,7 @@ function barn(r: Rnd, theme: Theme): Pix {
 function bigCastle(r: Rnd): Pix {
   const W = 192, H = 200;
   const p = new Pix(W, H);
-  const roofT = pick(r, [[70, 92, 176], [168, 58, 56], [84, 74, 110], [64, 110, 96]] as RGB[]);
+  const roofT = pick(r, [[70, 92, 176], [168, 58, 56], [84, 74, 110], [78, 106, 93]] as RGB[]);
   const STONE: RGB = pick(r, [[168, 164, 176], [176, 166, 150], [156, 160, 170]] as RGB[]);
   const shadeC = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f * (f < 1 ? 1.04 : 1)];
 
@@ -625,7 +639,7 @@ function ruins(r: Rnd): Pix {
   const W = 46, H = 34;
   const p = new Pix(W, H);
   const S = { l: [196, 194, 200] as RGB, m: [160, 156, 166] as RGB, d: [118, 114, 128] as RGB, k: [88, 84, 100] as RGB };
-  const moss: RGB = [96, 140, 70];
+  const moss: RGB = [107, 134, 81];
   const wall = (x0: number, x1: number, h: number) => {
     for (let x = x0; x <= x1; x++) {
       const hh = h - ((x * 7 + h) % 5 === 0 ? ri(r, 2, 6) : 0);
@@ -675,7 +689,7 @@ function well(): Pix {
 function statue(): Pix {
   const p = new Pix(16, 30);
   p.rect(1, 22, 14, 29, [150, 146, 150]); p.rect(1, 22, 14, 23, [190, 186, 190]); p.rect(12, 22, 14, 29, [116, 112, 120]);
-  const b: RGB = [120, 150, 140], bl: RGB = [160, 196, 180], bd: RGB = [80, 110, 104];
+  const b: RGB = [131, 147, 137], bl: RGB = [172, 192, 178], bd: RGB = [80, 110, 104];
   p.rect(6, 2, 9, 6, b); p.set(6, 2, bl);
   p.rect(5, 7, 10, 16, b); p.rect(5, 7, 6, 16, bl); p.rect(9, 7, 10, 16, bd);
   p.rect(5, 17, 6, 21, b); p.rect(9, 17, 10, 21, bd);
@@ -727,7 +741,7 @@ function lighthouse(): Pix {
 }
 
 function tent(r: Rnd): Pix {
-  const tones: [RGB, RGB][] = [[[196, 170, 120], [150, 124, 84]], [[120, 140, 90], [84, 104, 64]], [[170, 90, 70], [120, 60, 50]]];
+  const tones: [RGB, RGB][] = [[[196, 170, 120], [150, 124, 84]], [[127, 137, 98], [92, 101, 69]], [[170, 90, 70], [120, 60, 50]]];
   const [l, d] = tones[ri(r, 0, 2)];
   const p = new Pix(24, 18);
   for (let y = 0; y < 18; y++) { const hw = 1 + y * 0.65; for (let x = Math.floor(12 - hw); x <= Math.ceil(11 + hw); x++) p.set(x, y, x < 12 ? l : d); }
@@ -758,7 +772,7 @@ function prop(kind: string, r: Rnd): Pix {
     case 'flowers': {
       const cols: RGB[] = [[240, 90, 110], [250, 210, 80], [250, 250, 250], [170, 120, 240], [250, 140, 60]];
       const p = new Pix(14, 7);
-      for (let i = 0; i < 9; i++) { const x = ri(r, 1, 12), y = ri(r, 0, 4); p.set(x, y + 1, [60, 130, 60]); p.set(x, y, pick(r, cols)); }
+      for (let i = 0; i < 9; i++) { const x = ri(r, 1, 12), y = ri(r, 0, 4); p.set(x, y + 1, [77, 122, 69]); p.set(x, y, pick(r, cols)); }
       p.rect(0, 5, 13, 6, [110, 76, 50]);
       return p.outlined();
     }
@@ -780,12 +794,12 @@ function campfire(): Pix {
 
 function stall(r: Rnd): Pix {
   const p = new Pix(16, 20);
-  const stripe = pick(r, [[204, 56, 52], [66, 112, 210], [64, 140, 80]] as RGB[]);
+  const stripe = pick(r, [[204, 56, 52], [66, 112, 210], [82, 132, 86]] as RGB[]);
   for (let x = 0; x < 16; x++) for (let y = 0; y < 5; y++) p.set(x, y, Math.floor(x / 3) % 2 ? stripe : [240, 236, 226]);
   for (let x = 0; x < 16; x += 3) p.set(x, 5, Math.floor(x / 3) % 2 ? stripe : [240, 236, 226]);
   p.rect(1, 5, 1, 19, WOOD.d); p.rect(14, 5, 14, 19, WOOD.d);
   p.rect(0, 12, 15, 14, [160, 110, 66]); p.rect(0, 14, 15, 14, WOOD.d);
-  const goods: RGB[] = [[230, 60, 60], [250, 200, 60], [120, 190, 80], [240, 140, 60]];
+  const goods: RGB[] = [[230, 60, 60], [250, 200, 60], [135, 181, 99], [240, 140, 60]];
   for (let x = 2; x < 14; x += 2) { p.set(x, 11, goods[(x / 2) % goods.length]); p.set(x + 1, 11, dk(goods[(x / 2) % goods.length])); }
   return p.outlined();
 }
@@ -949,7 +963,7 @@ function logPile(r: Rnd): Pix {
 }
 
 function scarecrow(r: Rnd): Pix {
-  const shirt = pick(r, [[180, 60, 50], [70, 110, 170], [110, 140, 70]] as RGB[]);
+  const shirt = pick(r, [[180, 60, 50], [70, 110, 170], [119, 135, 82]] as RGB[]);
   return strings([
     "...hhhh...",
     "..hhhhhh..",

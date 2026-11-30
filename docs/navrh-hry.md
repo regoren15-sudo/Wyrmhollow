@@ -69,4 +69,7 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   plynulé cesty a přechody, stromy v různých velikostech, shluky vegetace, stíny, nový hrad,
   typy vesnic (rybářská, hornická, zemědělská, dřevařská, trhová), obyvatelé a zvířata,
   den a noc s rozsvícenými okny, kouř z komínů.
+- Perspektiva, měřítko, hory jako dekorace, umělé cesty, sytá zelená → vyřešeno: tlumenější
+  barvy, stromy 2–3× vyšší než postava, dveře na výšku postavy, štíty domů, hory jako terasovitý
+  skalní masiv se skalisky, cesty jako vyhlazené křivky, stíny podle tvaru objektů a pod postavami.
 - **Vzhled hrdiny podle vybavení:** postava se bude skládat z vrstev (tělo, zbroj, helma, zbraň, štít), aby se měnila podle toho, co má na sobě (etapa 4).

@@ -37,6 +37,7 @@ export const enum Deco {
   Fern = 20,
   TallGrass = 21,
   Bones = 22,
+  Crag = 23,
 }
 
 export const BIOME_COUNT = 12;
@@ -47,7 +48,7 @@ export function isWaterBiome(b: number): boolean {
 
 const BLOCKING_DECO = new Set<number>([
   Deco.Tree, Deco.Pine, Deco.SnowPine, Deco.Rock, Deco.Cactus, Deco.DeadTree, Deco.Peak,
-  Deco.Birch, Deco.AutumnTree, Deco.BigOak, Deco.Willow, Deco.Palm, Deco.Boulder, Deco.Log,
+  Deco.Birch, Deco.AutumnTree, Deco.BigOak, Deco.Willow, Deco.Palm, Deco.Boulder, Deco.Log, Deco.Crag,
 ]);
 
 export function isBlockingDeco(d: number): boolean {
@@ -71,6 +72,8 @@ export interface World {
   solid: Uint8Array;
   pois: Poi[];
   structures: Structure[];
+  /** Road and footpath centre lines (tile coordinates), used to draw them as smooth curves. */
+  roads: RoadLine[];
   start: { x: number; y: number };
 }
 
@@ -89,6 +92,11 @@ export const enum Paving {
   Pasture = 8,
   /** Mine-cart rails. */
   Rail = 9,
+}
+
+export interface RoadLine {
+  kind: 'road' | 'track' | 'path';
+  pts: [number, number][];
 }
 
 export type VillageTrait = 'fishing' | 'mining' | 'farming' | 'lumber' | 'market';

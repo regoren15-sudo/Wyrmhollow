@@ -205,9 +205,10 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
           else dc = rocks(1.8);
           break;
         case Biome.Mountain:
-          if (r < 0.3) dc = Deco.Peak;
-          else if (r < 0.46) dc = Deco.Boulder;
-          else if (r < 0.56) dc = Deco.SmallRock;
+          // rugged high ground: crags in clusters, boulders and scree
+          if (r < (rocky > 0.2 ? 0.11 : 0.035)) dc = Deco.Crag;
+          else if (r < 0.15) dc = Deco.Boulder;
+          else if (r < 0.32) dc = Deco.SmallRock;
           break;
         case Biome.Sand:
           if (t > 0.5 && grove > 0.15 && r < 0.1) dc = Deco.Palm;
@@ -221,7 +222,7 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
   const ramp = new Uint8Array(n);
   const world: World = {
     seed, size, biome, deco, elevation, level, ramp,
-    paving: new Uint8Array(n), solid: new Uint8Array(n), pois: [], structures: [],
+    paving: new Uint8Array(n), solid: new Uint8Array(n), pois: [], structures: [], roads: [],
     start: { x: size >> 1, y: size >> 1 },
   };
   // villages, castles, ruins... and the roads between them (also sets the start)
@@ -237,7 +238,8 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
   return world;
 }
 
-const LEVEL_STEPS = [0.42, 0.53, 0.64];
+// lowland, upland, highland, then three more steps inside mountain ranges
+const LEVEL_STEPS = [0.42, 0.53, 0.64, 0.78, 0.82, 0.86, 0.9, 0.94];
 
 function computeLevels(biome: Uint8Array, elevation: Float32Array, size: number): Uint8Array {
   const n = size * size;
@@ -246,12 +248,15 @@ function computeLevels(biome: Uint8Array, elevation: Float32Array, size: number)
   for (let i = 0; i < n; i++) {
     if (isSea(biome[i])) continue;
     const e = elevation[i];
-    lv[i] = (e >= LEVEL_STEPS[0] ? 1 : 0) + (e >= LEVEL_STEPS[1] ? 1 : 0) + (e >= LEVEL_STEPS[2] ? 1 : 0);
+    let l = 0;
+    for (const st of LEVEL_STEPS) if (e >= st) l++;
+    // only real mountains climb above step 3
+    lv[i] = biome[i] === Biome.Mountain ? l : Math.min(3, l);
   }
   // majority filter: smooth out ragged contour lines
   for (let pass = 0; pass < 2; pass++) {
     const next = lv.slice();
-    const cnt = [0, 0, 0, 0];
+    const cnt = new Array(LEVEL_STEPS.length + 1).fill(0);
     for (let y = 1; y < size - 1; y++)
       for (let x = 1; x < size - 1; x++) {
         const i = y * size + x;
@@ -259,7 +264,7 @@ function computeLevels(biome: Uint8Array, elevation: Float32Array, size: number)
         cnt.fill(0);
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) cnt[lv[i + dy * size + dx]]++;
         let best = lv[i];
-        for (let k = 0; k < 4; k++) if (cnt[k] > cnt[best]) best = k;
+        for (let k = 0; k < cnt.length; k++) if (cnt[k] > cnt[best]) best = k;
         if (cnt[best] >= 5) next[i] = best;
       }
     lv = next;
@@ -270,7 +275,7 @@ function computeLevels(biome: Uint8Array, elevation: Float32Array, size: number)
   for (let s0 = 0; s0 < n; s0++) {
     if (comp[s0] >= 0 || isSea(biome[s0])) continue;
     const members: number[] = [];
-    const around = [0, 0, 0, 0];
+    const around = new Array(LEVEL_STEPS.length + 1).fill(0);
     comp[s0] = s0; stack.push(s0);
     while (stack.length) {
       const i = stack.pop()!;
@@ -287,7 +292,7 @@ function computeLevels(biome: Uint8Array, elevation: Float32Array, size: number)
     }
     if (members.length < 40) {
       let best = -1;
-      for (let k = 0; k < 4; k++) if (around[k] > 0 && (best < 0 || around[k] > around[best])) best = k;
+      for (let k = 0; k < around.length; k++) if (around[k] > 0 && (best < 0 || around[k] > around[best])) best = k;
       if (best >= 0) for (const i of members) lv[i] = best;
     }
   }

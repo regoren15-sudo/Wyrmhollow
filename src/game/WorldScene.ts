@@ -43,6 +43,7 @@ export class WorldScene extends Phaser.Scene {
   private ready = false;
   dayNight!: DayNight;
   private villagers!: Villagers;
+  private heroShadow!: Phaser.GameObjects.Image;
   private onClock: (c: ReturnType<DayNight['clock']>) => void = () => {};
   private clockTimer = 0;
 
@@ -69,6 +70,16 @@ export class WorldScene extends Phaser.Scene {
       this.anims.create({ key: `walk-${d}`, frames: [r + 1, r, r + 2, r].map((f) => ({ key: 'hero', frame: f })), frameRate: 10, repeat: -1 });
     }
 
+    // a small ground shadow under every character
+    if (!this.textures.exists('footshadow')) {
+      const c = document.createElement('canvas');
+      c.width = 12; c.height = 4;
+      const g = c.getContext('2d')!;
+      g.fillStyle = 'rgba(16, 20, 12, 0.32)';
+      for (const [x, y, w] of [[3, 0, 6], [1, 1, 10], [1, 2, 10], [3, 3, 6]]) g.fillRect(x, y, w, 1);
+      this.textures.addCanvas('footshadow', c);
+    }
+    this.heroShadow = this.add.image(0, 0, 'footshadow').setDepth(5);
     this.hero = this.add.sprite(this.tile.x * TILE + 8, this.tile.y * TILE + 8, 'hero', 0).setDepth(10);
     this.marker = this.add.graphics().setDepth(9);
 
@@ -157,6 +168,7 @@ export class WorldScene extends Phaser.Scene {
       console.warn('ambient update failed', e);
     }
     this.hero.setDepth(10 + this.hero.y / 100000);
+    this.heroShadow.setPosition(this.hero.x + 1, this.hero.y + 7);
     this.clockTimer -= delta;
     if (this.clockTimer <= 0) { this.clockTimer = 1000; this.onClock(this.dayNight.clock()); }
   }
