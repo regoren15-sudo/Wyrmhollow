@@ -1,0 +1,190 @@
+import Phaser from 'phaser';
+import { buildHeroSheet, buildSprites, SpriteSet } from '../gfx/sprites';
+import { CHUNK, CHUNK_PX, TILE, renderChunk } from '../gfx/terrain';
+import { findPath, Pt } from '../world/pathfind';
+import { Biome, World, biomeAt, isWalkable } from '../world/types';
+import { input, Dir } from './input';
+
+export interface HeroState { x: number; y: number; biome: number }
+
+interface LoadedChunk { ground: Phaser.GameObjects.Image; over: Phaser.GameObjects.Image; keys: string[] }
+
+const DIRS: Record<Dir, Pt> = { down: { x: 0, y: 1 }, up: { x: 0, y: -1 }, right: { x: 1, y: 0 }, left: { x: -1, y: 0 } };
+const DIR_ROW: Record<Dir, number> = { down: 0, up: 1, right: 2, left: 3 };
+const STEP_MS = 150;
+
+export class WorldScene extends Phaser.Scene {
+  private world!: World;
+  private sprites!: SpriteSet;
+  private chunks = new Map<string, LoadedChunk>();
+  private hero!: Phaser.GameObjects.Sprite;
+  private tile: Pt = { x: 0, y: 0 };
+  private facing: Dir = 'down';
+  private moving = false;
+  private path: Pt[] = [];
+  private marker!: Phaser.GameObjects.Graphics;
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+  private onMove: (s: HeroState) => void = () => {};
+
+  constructor() { super('world'); }
+
+  init(data: { world: World; onMove: (s: HeroState) => void }): void {
+    this.world = data.world;
+    this.onMove = data.onMove;
+    this.tile = { ...data.world.start };
+  }
+
+  create(): void {
+    this.sprites = buildSprites();
+    const tex = this.textures.addCanvas('hero', buildHeroSheet())!;
+    for (let i = 0; i < 12; i++) tex.add(i, 0, i * 16, 0, 16, 16);
+    for (const d of Object.keys(DIR_ROW) as Dir[]) {
+      const r = DIR_ROW[d] * 3;
+      this.anims.create({ key: `walk-${d}`, frames: [r + 1, r, r + 2, r].map((f) => ({ key: 'hero', frame: f })), frameRate: 10, repeat: -1 });
+    }
+
+    this.hero = this.add.sprite(this.tile.x * TILE + 8, this.tile.y * TILE + 8, 'hero', 0).setDepth(10);
+    this.marker = this.add.graphics().setDepth(9);
+
+    const size = this.world.size * TILE;
+    const cam = this.cameras.main;
+    cam.setBounds(0, 0, size, size);
+    cam.startFollow(this.hero, true);
+    cam.setRoundPixels(true);
+    this.applyZoom();
+    this.scale.on('resize', () => this.applyZoom());
+
+    const kb = this.input.keyboard!;
+    this.keys = kb.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D') as Record<string, Phaser.Input.Keyboard.Key>;
+
+    // tap / click to walk there
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (p.getDistance() > 12) return; // was a drag
+      const tx = Math.floor(p.worldX / TILE), ty = Math.floor(p.worldY / TILE);
+      const route = findPath(this.world, this.moving ? this.nextTile() : this.tile, { x: tx, y: ty });
+      if (!route) { this.flashMarker(tx, ty, 0xe04848); return; }
+      this.path = route;
+      this.flashMarker(tx, ty, 0xfad25a);
+    });
+
+    this.updateChunks(true);
+    this.emitMove();
+  }
+
+  private applyZoom(): void {
+    const { width, height } = this.scale.gameSize;
+    const zoom = Math.max(2, Math.min(6, Math.floor(Math.min(width, height) / (TILE * 15))));
+    this.cameras.main.setZoom(zoom);
+  }
+
+  private nextTile(): Pt {
+    return { x: Math.round((this.hero.x - 8) / TILE), y: Math.round((this.hero.y - 8) / TILE) };
+  }
+
+  private flashMarker(tx: number, ty: number, color: number): void {
+    const g = this.marker;
+    g.clear();
+    g.lineStyle(1, color, 1);
+    const x = tx * TILE, y = ty * TILE;
+    for (const [ax, ay, sx, sy] of [[0, 0, 1, 1], [15, 0, -1, 1], [0, 15, 1, -1], [15, 15, -1, -1]]) {
+      g.fillStyle(color, 1);
+      g.fillRect(x + ax + (sx < 0 ? -3 : 0), y + ay, 4, 1);
+      g.fillRect(x + ax, y + ay + (sy < 0 ? -3 : 0), 1, 4);
+    }
+    g.setAlpha(1);
+    this.tweens.killTweensOf(g);
+    this.tweens.add({ targets: g, alpha: 0, delay: 500, duration: 400 });
+  }
+
+  private heldDir(): Dir | null {
+    const k = this.keys;
+    if (k.UP.isDown || k.W.isDown) return 'up';
+    if (k.DOWN.isDown || k.S.isDown) return 'down';
+    if (k.LEFT.isDown || k.A.isDown) return 'left';
+    if (k.RIGHT.isDown || k.D.isDown) return 'right';
+    return input.held;
+  }
+
+  update(): void {
+    if (!this.moving) this.tryStep();
+    this.updateChunks(false);
+  }
+
+  private tryStep(): void {
+    let dir = this.heldDir();
+    if (dir) this.path = [];
+    else if (this.path.length) {
+      const n = this.path[0];
+      dir = n.x > this.tile.x ? 'right' : n.x < this.tile.x ? 'left' : n.y > this.tile.y ? 'down' : 'up';
+    }
+    if (!dir) {
+      this.hero.anims.stop();
+      this.hero.setFrame(DIR_ROW[this.facing] * 3);
+      return;
+    }
+    this.facing = dir;
+    const d = DIRS[dir];
+    const nx = this.tile.x + d.x, ny = this.tile.y + d.y;
+    if (!isWalkable(this.world, nx, ny)) {
+      this.path = [];
+      this.hero.anims.stop();
+      this.hero.setFrame(DIR_ROW[dir] * 3);
+      return;
+    }
+    if (this.path.length) this.path.shift();
+    this.moving = true;
+    this.hero.anims.play(`walk-${dir}`, true);
+    const b = biomeAt(this.world, nx, ny);
+    const slow = b === Biome.Swamp || b === Biome.Snow || b === Biome.Desert || b === Biome.Ford;
+    this.tweens.add({
+      targets: this.hero,
+      x: nx * TILE + 8,
+      y: ny * TILE + 8,
+      duration: slow ? STEP_MS * 1.5 : STEP_MS,
+      onComplete: () => {
+        this.tile = { x: nx, y: ny };
+        this.moving = false;
+        this.emitMove();
+        this.tryStep(); // chain steps without a one-frame pause
+      },
+    });
+  }
+
+  private emitMove(): void {
+    this.onMove({ x: this.tile.x, y: this.tile.y, biome: biomeAt(this.world, this.tile.x, this.tile.y) });
+  }
+
+  /** Keep chunks around the camera rendered; build at most a few per frame. */
+  private updateChunks(all: boolean): void {
+    const v = this.cameras.main.worldView;
+    const cx0 = Math.floor((v.x - CHUNK_PX / 2) / CHUNK_PX), cx1 = Math.floor((v.right + CHUNK_PX / 2) / CHUNK_PX);
+    const cy0 = Math.floor((v.y - CHUNK_PX / 2) / CHUNK_PX), cy1 = Math.floor((v.bottom + CHUNK_PX / 2) / CHUNK_PX);
+    const max = this.world.size / CHUNK - 1;
+    const want: [number, number, number][] = [];
+    const hx = this.hero.x / CHUNK_PX, hy = this.hero.y / CHUNK_PX;
+    for (let cy = Math.max(0, cy0); cy <= Math.min(max, cy1); cy++)
+      for (let cx = Math.max(0, cx0); cx <= Math.min(max, cx1); cx++)
+        if (!this.chunks.has(`${cx},${cy}`)) want.push([cx, cy, (cx + 0.5 - hx) ** 2 + (cy + 0.5 - hy) ** 2]);
+    want.sort((a, b) => a[2] - b[2]);
+    for (const [cx, cy] of want.slice(0, all ? want.length : 2)) this.loadChunk(cx, cy);
+
+    for (const [key, ch] of this.chunks) {
+      const [cx, cy] = key.split(',').map(Number);
+      if (cx < cx0 - 2 || cx > cx1 + 2 || cy < cy0 - 2 || cy > cy1 + 2) {
+        ch.ground.destroy(); ch.over.destroy();
+        ch.keys.forEach((k) => this.textures.remove(k));
+        this.chunks.delete(key);
+      }
+    }
+  }
+
+  private loadChunk(cx: number, cy: number): void {
+    const imgs = renderChunk(this.world, this.sprites, cx, cy);
+    const gk = `cg-${cx}-${cy}`, ok = `co-${cx}-${cy}`;
+    this.textures.addCanvas(gk, imgs.ground);
+    this.textures.addCanvas(ok, imgs.over);
+    const ground = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, gk).setOrigin(0).setDepth(0);
+    const over = this.add.image(cx * CHUNK_PX, cy * CHUNK_PX, ok).setOrigin(0).setDepth(20);
+    this.chunks.set(`${cx},${cy}`, { ground, over, keys: [gk, ok] });
+  }
+}

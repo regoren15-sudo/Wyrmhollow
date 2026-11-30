@@ -2,7 +2,7 @@ import math, random
 from PIL import Image, ImageDraw, ImageFont
 
 import os
-FONT = os.path.join(os.path.dirname(__file__), "fonts", "PixelifySans.ttf")
+FONT = os.path.join(os.path.dirname(__file__), "..", "src", "assets", "PixelifySans.ttf")
 S = 3                      # final upscale
 OL = (20, 16, 28)
 rng = random.Random(11)

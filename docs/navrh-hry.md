@@ -19,7 +19,7 @@ Název: **Wyrmhollow** (česky Dračí sluj).
 | Multiplayer | Kooperace (víc hráčů ve stejném světě) |
 | Grafika | Styl návrhu `navrhy/mapa_v2.png` – pohled shora, dlaždice 16×16, tmavé UI |
 
-## Doporučení (čeká na potvrzení)
+## Doporučení (schváleno)
 
 ### Svět: konečný kontinent
 - Velký kontinent (např. 1024×1024 dlaždic) generovaný ze seedu, načítaný po kouscích (chunky 32×32).
@@ -44,7 +44,7 @@ Název: **Wyrmhollow** (česky Dračí sluj).
 - Ukládání nejdřív v prohlížeči, s kooperací na serveru.
 
 ## Etapy
-1. Generátor kontinentu + chůze hrdiny (klávesnice, dotyk) + kamera
+1. ✅ Generátor kontinentu + chůze hrdiny (klávesnice, dotyk) + kamera
 2. Vesnice, postavy, dialogy, obchod
 3. Tahový boj, monstra, úrovně
 4. Předměty, batoh, výbava, smrt a ukládání
