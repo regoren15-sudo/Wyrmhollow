@@ -577,7 +577,7 @@ def bar(x, y, w, h, frac, col, cold):
 
 # top bar
 panel(3, 3, 296, 27)
-text(9, 7, "Kroniky Lipové", (255, 214, 90), 11)
+text(9, 7, "Wyrmhollow", (255, 214, 90), 11)
 coin = new(7, 7); ball(coin, 3.5, 3.5, 3.5, 3.5, ((190, 120, 30), (250, 196, 60), (255, 240, 160)))
 ui.alpha_composite(outline(coin), (176, 10))
 text(187, 9, "1 250", (255, 230, 150), 8)

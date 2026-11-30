@@ -1,6 +1,6 @@
 # Návrh hry (pracovní verze)
 
-Název zatím nevybraný. Favorit: **Linden Vale / Lipové údolí**.
+Název: **Wyrmhollow** (česky Dračí sluj).
 
 ## Rozhodnuto
 | Téma | Rozhodnutí |

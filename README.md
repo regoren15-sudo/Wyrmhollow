@@ -1,4 +1,4 @@
-# Kroniky Lipové
+# Wyrmhollow
 
 2D pixel art RPG s tahovými souboji.
 
