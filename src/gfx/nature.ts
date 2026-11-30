@@ -326,13 +326,13 @@ function cactus(r: Rnd): Pix {
  */
 function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
   const p = new Pix(w, h);
-  const cx = w / 2 + (r() - 0.5) * w * 0.1, cy = h * 0.58;
-  const rx = w / 2 - 0.6, ry = h * 0.56;
+  const cx = w / 2 + (r() - 0.5) * w * 0.06, cy = h * 0.55;
+  const rx = w / 2 - 0.3, ry = h * 0.6;
   const n = ri(r, 6, 8);
   const pts: [number, number][] = [];
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.5;
-    const k = 0.78 + r() * 0.22;
+    const k = 0.9 + r() * 0.14;
     let x = cx + Math.cos(a) * rx * k, y = cy + Math.sin(a) * ry * k;
     if (Math.sin(a) > 0.35) y = h - 0.5 - r() * 0.6; // flat base where it sits on the ground
     pts.push([Math.max(0.2, Math.min(w - 0.2, x)), Math.max(0.2, Math.min(h - 0.2, y))]);
@@ -374,7 +374,7 @@ function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
       // how far from the top plane towards the rim (0 centre .. 1 rim)
       const t = Math.min(1, Math.hypot((x + 0.5 - top[0]) / rx, (y + 0.5 - top[1]) / ry) * 1.25);
       const f = facetAt(x + 0.5, y + 0.5);
-      const onRim = t > 0.68;
+      const onRim = t > (w < 13 ? 0.82 : 0.68);
       fid[y * w + x] = onRim ? f : n;
       let v = onRim ? edgeShade[f] : topShade;
       v -= Math.max(0, (y - h * 0.72) / h) * 1.1; // darker towards the ground
@@ -388,7 +388,7 @@ function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
       if (f < 0) continue;
       const fr = fid[y * w + x + 1], fd = fid[(y + 1) * w + x];
       const other = fr >= 0 && fr !== f ? fr : fd >= 0 && fd !== f ? fd : -1;
-      if (other < 0) continue;
+      if (other < 0 || w < 13) continue; // small stones: no seams, they would just look dirty
       const diff = shadeOf(f) - shadeOf(other);
       if (diff > 0.12) p.set(x, y, lighten(tone[2], 8));       // a catch-light along the edge
       else if (diff < -0.45) p.set(x, y, tone[0]);             // a real fold: dark seam

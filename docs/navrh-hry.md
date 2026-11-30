@@ -142,3 +142,9 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   - Pojistky: Canvas 2D fallback (`?canvas`), automatické vypnutí shaderu na pomalém zařízení.
   - Další etapa: přepracování generátoru Pix (koruny, skály, jemnější obrysy, stínování, fasády, méně vzorů,
     klidnější tráva, jednotný směr světla).
+- **Generátor Pix (etapa 1):** selektivní barevné obrysy místo černé čáry (tmavší vpravo dole), klidnější tráva
+  (stébla jen v ostrůvcích), fasetované kameny (plochý vršek, zkosené hrany, světlo zleva shora), koruny
+  z vroubkovaných chomáčů s barevnou odchylkou, kůra/větve/kořeny, jehličnany s kresbou jehličí a nepravidelnými
+  patry, zdi a střechy s náhodnou variací (prkna různých délek, kameny s nasvícenou hranou, tašky a šindele
+  s odchylkou) místo pravidelných vzorů, okna s parapetem a nadpražím. Výkon: sprity přírody ~0,4 s jednorázově
+  (4× zpomalené CPU), dílek mapy beze změny (~150 ms ve vlákně).

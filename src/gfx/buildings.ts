@@ -13,6 +13,12 @@ import { ancientOak } from './nature';
 type Rnd = () => number;
 const ri = (r: Rnd, a: number, b: number) => a + Math.floor(r() * (b - a + 1));
 const pick = <T,>(r: Rnd, a: T[]): T => a[Math.floor(r() * a.length)];
+/** Stable pseudo-random value for integer coordinates (no visible repeats like x % n patterns). */
+const hh = (x: number, y: number, s = 0): number => {
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
 const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const dk = (c: RGB, f = 0.78): RGB => [c[0] * f, c[1] * f, c[2] * f];
 const lt = (c: RGB, d = 34): RGB => [Math.min(255, c[0] + d), Math.min(255, c[1] + d), Math.min(255, c[2] + d * 0.8)];
@@ -97,36 +103,55 @@ function randomSpec(r: Rnd, theme: Theme, w: number, h: number, region = ''): Sp
 // ------------------------------------------------------------------ walls
 function drawWall(p: Pix, x0: number, x1: number, y0: number, y1: number, s: Spec, r: Rnd): void {
   const base = s.wallTint;
+  const seed = Math.floor(r() * 1e6);
+  const vary = (c: RGB, v: number): RGB => [c[0] * v, c[1] * v, c[2] * (v * 0.9 + 0.1)];
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++) {
       let c = base;
       switch (s.wall) {
         case 'plank': case 'painted': {
-          const row = Math.floor((y - y0) / 3);
-          c = (y - y0) % 3 === 2 ? dk(base, 0.72) : row % 2 ? dk(base, 0.93) : base;
-          if ((x * 7 + row * 13) % 23 === 0) c = dk(base, 0.8);
+          // boards of random length and slightly different tone, with dark seams and the odd knot
+          const row = Math.floor((y - y0) / 3), ly = (y - y0) % 3;
+          const shift = Math.floor(hh(row, 0, seed) * 17);
+          const len = 9 + Math.floor(hh(row, 1, seed) * 10);
+          const board = Math.floor((x + shift) / len), bx = (x + shift) % len;
+          c = vary(base, 0.9 + hh(board, row, seed + 3) * 0.16);
+          if (ly === 2) c = dk(base, 0.66);
+          else if (ly === 0) c = lt(c, 6);
+          if (bx === 0) c = dk(base, 0.72);
+          if (hh(x, y, seed + 5) < 0.012) c = dk(base, 0.6);
+          if (s.wall === 'painted' && hh(x >> 1, y >> 1, seed + 9) < 0.04) c = mix(c, [150, 120, 96], 0.5); // flaking paint
           break;
         }
         case 'log': {
-          const ly = (y - y0) % 4;
-          c = ly === 0 ? lt(base, 20) : ly === 3 ? dk(base, 0.66) : base;
-          if (x === x0 || x === x1) c = ly === 3 ? dk(base, 0.6) : [196, 156, 106]; // log ends
+          const row = Math.floor((y - y0) / 4), ly = (y - y0) % 4;
+          const v = 0.9 + hh(row, 2, seed) * 0.18;
+          c = ly === 0 ? lt(vary(base, v), 22) : ly === 3 ? dk(base, 0.62) : vary(base, v - (ly === 2 ? 0.06 : 0));
+          if (hh(x, row, seed + 4) < 0.05 && ly > 0 && ly < 3) c = dk(c, 0.85); // cracks along the grain
+          if (x === x0 || x === x1) c = ly === 3 ? dk(base, 0.55) : ly === 0 ? [214, 176, 124] : [190, 150, 102]; // log ends
           break;
         }
         case 'stone': case 'brick': {
-          const bh = s.wall === 'brick' ? 3 : 4, bw = s.wall === 'brick' ? 6 : 7;
-          const row = Math.floor((y - y0) / bh), off = row % 2 ? Math.floor(bw / 2) : 0;
-          const col = Math.floor((x + off) / bw);
-          const shade = 0.88 + ((col * 31 + row * 17) % 5) * 0.04;
-          c = dk(base, shade);
-          if ((y - y0) % bh === bh - 1 || (x + off) % bw === 0) c = dk(base, 0.66);
+          const brick = s.wall === 'brick';
+          const bh = brick ? 3 : 4 + (Math.floor((y - y0) / 4) % 3 === 2 ? 1 : 0);
+          const row = Math.floor((y - y0) / (brick ? 3 : 4)), ly = (y - y0) % (brick ? 3 : 4);
+          const shift = Math.floor(hh(row, 7, seed) * 9);
+          const bw = brick ? 6 : 5 + Math.floor(hh(row, 8, seed) * 4);
+          const col = Math.floor((x + shift) / bw), lx = (x + shift) % bw;
+          const v = 0.84 + hh(col, row, seed + 1) * 0.24;
+          c = vary(base, v);
+          if (!brick && hh(col, row, seed + 2) < 0.15) c = mix(c, [150, 140, 120], 0.3); // a warmer stone here and there
+          if (ly === bh - 1 || lx === 0) c = dk(base, 0.62);           // mortar
+          else if (ly === 0 || lx === 1) c = lt(c, 10);                 // lit top-left edge of each stone
+          else if (ly === bh - 2 || lx === bw - 1) c = dk(c, 0.88);      // shaded bottom-right edge
           break;
         }
         case 'adobe':
-          c = (x * 13 + y * 7) % 29 === 0 ? dk(base, 0.86) : base;
+          c = vary(base, 0.95 + hh(x >> 2, y >> 1, seed) * 0.08);
+          if (hh(x, y, seed + 6) < 0.03) c = dk(base, 0.86);
           break;
-        default: // timber: plaster with dark beams
-          c = (x * 11 + y * 5) % 31 === 0 ? dk(base, 0.94) : base;
+        default: // timber: plaster with dark beams, gently mottled
+          c = vary(base, 0.96 + hh(x >> 1, y >> 1, seed) * 0.06);
       }
       p.set(x, y, c);
     }
@@ -232,35 +257,47 @@ function roofColor(s: Spec, x: number, y: number, y0: number, y1: number, plane:
   const ry = y - y0;
   switch (s.roof) {
     case 'tile': {
+      // rows of clay tiles, each a little different, the odd one darker or paler
       const row = Math.floor(ry / 4), off = row % 2 ? 2 : 0;
+      const tile = Math.floor((x + off) / 4);
+      const v = 0.93 + hh(tile, row, 11) * 0.11;
+      c = [c[0] * v, c[1] * v, c[2] * v];
+      if (hh(tile, row, 12) < 0.06) c = dk(c, 0.82);
       if (ry % 4 === 3) c = dk(c, 0.7);
       else if ((x + off) % 4 === 0 && ry % 4 >= 1) c = dk(c, 0.84);
       else if (ry % 4 === 0) c = lt(c, 12);
       break;
     }
     case 'slate': {
-      const row = Math.floor(ry / 3), off = row % 2 ? 3 : 0;
+      const row = Math.floor(ry / 3), off = Math.floor(hh(row, 0, 13) * 6);
+      const w = 5 + Math.floor(hh(row, 1, 13) * 3);
+      const sl = Math.floor((x + off) / w);
+      const v = 0.88 + hh(sl, row, 14) * 0.2;
+      c = [c[0] * v, c[1] * v, c[2] * (v * 0.9 + 0.1)];
       if (ry % 3 === 2) c = dk(c, 0.72);
-      else if ((x + off) % 6 === 0) c = dk(c, 0.82);
+      else if ((x + off) % w === 0) c = dk(c, 0.82);
       break;
     }
     case 'shingle': case 'moss': {
-      const row = Math.floor(ry / 3), off = (row * 5) % 7;
+      const row = Math.floor(ry / 3), off = Math.floor(hh(row, 2, 15) * 7);
+      const w = 3 + Math.floor(hh(Math.floor((x + off) / 4), row, 16) * 3);
+      const v = 0.86 + hh(Math.floor((x + off) / w), row, 17) * 0.24;
+      c = [c[0] * v, c[1] * v, c[2] * v];
       if (ry % 3 === 2) c = dk(c, 0.7);
-      else if ((x + off) % 5 === 0) c = dk(c, 0.82);
-      else if ((x * 3 + row * 11) % 17 === 0) c = lt(c, 16);
-      if (s.roof === 'moss' && (x * 7 + y * 3) % 11 === 0) c = [83, 114, 68];
+      else if ((x + off) % w === 0) c = dk(c, 0.82);
+      if (s.roof === 'moss' && hh(x, y, 18) < 0.09) c = [83, 114, 68];
       break;
     }
     case 'thatch': {
-      const streak = (x * 5 + Math.floor(ry / 2) * 3) % 7;
-      if (streak === 0) c = dk(c, 0.78);
-      else if (streak === 3) c = lt(c, 18);
+      // straw bundles: streaks of random length, darker where the courses overlap
+      const streak = hh(x, Math.floor(ry / (2 + Math.floor(hh(x, 0, 19) * 3))), 20);
+      if (streak < 0.18) c = dk(c, 0.8);
+      else if (streak > 0.84) c = lt(c, 16);
       if (ry % 6 === 5) c = dk(c, 0.84);
       break;
     }
     case 'flat':
-      c = (x + y) % 9 === 0 ? dk(base, 0.9) : base;
+      c = hh(x >> 1, y >> 1, 21) < 0.12 ? dk(base, 0.92) : base;
       break;
   }
   // weathering: patches of moss on shingle, tile and thatch roofs, more towards the eaves
@@ -351,7 +388,11 @@ let collect: { windows: [number, number, number, number][]; chimneys: [number, n
 function window1(p: Pix, x: number, y: number, w: number, h: number, shutter: RGB | null): void {
   collect.windows.push([x, y, w, h]);
   p.rect(x - 1, y - 1, x + w, y + h, [70, 48, 34]);
+  p.rect(x - 2, y - 2, x + w + 1, y - 2, [96, 66, 44]);           // lintel
+  p.rect(x - 2, y + h + 1, x + w + 1, y + h + 1, [176, 170, 160]); // stone sill
+  p.rect(x - 1, y + h + 2, x + w, y + h + 2, [110, 104, 100]);     // its shadow
   p.rect(x, y, x + w - 1, y + h - 1, GLASS);
+  for (let k = 0; k < Math.min(w, h); k++) if (k < 3) p.set(x + w - 1 - k, y + k + 1, [150, 186, 220]); // reflection
   p.rect(x, y + Math.floor(h / 2), x + w - 1, y + Math.floor(h / 2), [70, 48, 34]);
   p.rect(x + Math.floor(w / 2), y, x + Math.floor(w / 2), y + h - 1, [70, 48, 34]);
   p.set(x, y, GLINT);
