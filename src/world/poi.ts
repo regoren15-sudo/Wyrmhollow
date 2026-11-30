@@ -288,7 +288,7 @@ class Features {
     if (inside) {
       // the inner corner of the L stays open ground
       const x0 = f === 'L' ? bx + 2 : bx, x1 = f === 'L' ? bx + wdt - 1 : bx + wdt - 3;
-      for (let x = x0; x <= x1; x++) this.w.solid[this.i(x, by + hgt - 1)] = 0;
+      for (let x = x0; x <= x1; x++) { this.w.solid[this.i(x, by + hgt - 1)] = 0; this.w.paving[this.i(x, by + hgt - 1)] = Paving.Yard; }
     }
     this.doors.push(door);
     if (['house', 'inn', 'smithy', 'shop', 'barn', 'stable', 'chapel'].includes(kind)) this.homes.push({ st, door });
@@ -531,7 +531,7 @@ class Features {
 
   private squareProps(cx: number, cy: number, r: number, L: number, n: number): void {
     let made = 0;
-    const kinds: StructureKind[] = ['bench', 'lamp', 'board', 'flowers', 'bench', 'lamp', 'flowers'];
+    const kinds: StructureKind[] = ['bench', 'banner', 'lamp', 'board', 'flowers', 'banner', 'bench', 'lamp', 'flowers'];
     for (let tries = 0; tries < 60 && made < n + 2; tries++) {
       const a = this.rnd() * Math.PI * 2;
       const x = Math.round(cx + Math.cos(a) * (r + 1)), y = Math.round(cy + Math.sin(a) * (r + 1));
@@ -766,7 +766,18 @@ class Features {
       }
     }
 
-    this.squareProps(cx, cy, square, L, 4);
+    this.squareProps(cx, cy, square, L, 5);
+    // market day: a stall or two on every square, with crates beside them
+    if (trait !== 'market') for (let n = 0, tries = 0; n < 2 && tries < 30; tries++) {
+      const a = this.rnd() * Math.PI * 2, d = square - 0.6;
+      const x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d);
+      const i = this.i(x, y);
+      if (this.w.paving[i] === Paving.Plaza && !this.w.solid[i] && Math.abs(x - cx) + Math.abs(y - cy) > 1) {
+        this.put('stall', x, y, 1, 1); n++;
+        const cx2 = x + (x < cx ? -1 : 1);
+        if (this.w.paving[this.i(cx2, y)] === Paving.Plaza && !this.w.solid[this.i(cx2, y)] && this.rnd() < 0.6) this.put(this.rnd() < 0.5 ? 'crate' : 'barrel', cx2, y, 1, 1);
+      }
+    }
     this.homesteads(L, trait);
     this.footpaths(L);
     if (trait === 'farming') {

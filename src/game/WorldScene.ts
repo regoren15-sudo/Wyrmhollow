@@ -112,6 +112,15 @@ export class WorldScene extends Phaser.Scene {
     cam.setBounds(0, 0, size, size);
     cam.startFollow(this.hero, true);
     cam.setRoundPixels(true);
+    // colour grade: a touch richer and deeper, darker towards the corners (WebGL only)
+    if (this.renderer.type === Phaser.WEBGL && cam.postFX) {
+      try {
+        const cm = cam.postFX.addColorMatrix();
+        cm.saturate(0.14);
+        cm.contrast(0.07, true);
+        cam.postFX.addVignette(0.5, 0.5, 0.95, 0.26);
+      } catch { /* cosmetic only */ }
+    }
     this.applyZoom();
     this.scale.on('resize', () => this.applyZoom());
 

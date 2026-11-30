@@ -89,7 +89,7 @@ function randomSpec(r: Rnd, theme: Theme, w: number, h: number, region = ''): Sp
     wall, roof, form: roof === 'flat' ? 'side' : w <= 3 ? pick(r, ['gable', 'gable', 'side', 'hip', 'cross']) : pick(r, ['side', 'hip', 'hip', 'cross', 'cross', 'gable']),
     wallTint, roofTint,
     shutter: r() < 0.55 ? pick(r, SHUTTERS) : null,
-    arched: r() < 0.35, porch: r() < 0.35, flowers: r() < 0.6, ivy: r() < 0.25, lantern: r() < 0.4,
+    arched: r() < 0.35, porch: r() < 0.35, flowers: r() < 0.8, ivy: r() < 0.25, lantern: r() < 0.4,
     chimneys: roof === 'flat' ? 0 : r() < 0.2 ? 2 : 1, snow: theme === 'snow',
   };
 }
@@ -199,6 +199,14 @@ function roofColor(s: Spec, x: number, y: number, y0: number, y1: number, plane:
     case 'flat':
       c = (x + y) % 9 === 0 ? dk(base, 0.9) : base;
       break;
+  }
+  // weathering: patches of moss on shingle, tile and thatch roofs, more towards the eaves
+  if (s.roof !== 'flat' && s.roof !== 'slate' && !s.snow) {
+    // ragged streaks along the lower courses, never round blobs
+    const m = Math.sin(x * 0.53 + Math.sin(y * 0.9) * 2) + Math.sin(x * 0.21 + y * 0.33 + 1) * 0.8 + (t - 0.6) * 3;
+    const n = ((x * 73 + y * 151) % 17) / 17;
+    if (t > 0.55 && m > 1.6 && n > 0.25) c = n > 0.7 ? [112, 140, 76] : [90, 116, 64];
+    else if (t > 0.5 && m > 1.35 && n > 0.6) c = mix(c, [96, 126, 70], 0.45);
   }
   return c;
 }
@@ -839,13 +847,26 @@ function cave(): Pix {
 }
 
 function well(): Pix {
-  const p = new Pix(16, 20);
-  p.rect(2, 5, 3, 13, [120, 78, 48]); p.rect(12, 5, 13, 13, [120, 78, 48]);
-  for (let y = 0; y < 7; y++) { const hw = 1 + y * 1.3; for (let x = Math.floor(7.5 - hw); x <= Math.ceil(7.5 + hw); x++) p.set(x, y, x < 8 ? [204, 70, 52] : [150, 46, 40]); }
-  p.rect(1, 12, 14, 19, PAL.r2);
-  for (let x = 1; x < 15; x += 3) p.rect(x, 12, x, 19, PAL.r1);
-  p.rect(1, 15, 14, 15, PAL.r1); p.rect(1, 12, 14, 12, PAL.r3);
-  p.rect(4, 10, 11, 12, PAL.w0); p.rect(7, 6, 7, 10, [90, 70, 50]); p.rect(6, 9, 8, 10, [120, 90, 60]);
+  const W = 26, H = 30;
+  const p = new Pix(W, H);
+  // round stone curb in 3/4 view
+  for (let y = 16; y < H; y++) for (let x = 1; x < W - 1; x++) {
+    const nx = (x + 0.5 - W / 2) / (W / 2 - 1);
+    const rim = 16 + Math.round((1 - Math.sqrt(Math.max(0, 1 - nx * nx))) * 3);
+    if (y < rim) continue;
+    const row = Math.floor((y - 16) / 4), u = (x + row * 3) % 6;
+    let c: RGB = nx < -0.4 ? [184, 180, 178] : nx > 0.5 ? [118, 114, 122] : [150, 146, 150];
+    if ((y - 16) % 4 === 3 || u === 0) c = [96, 92, 100];
+    p.set(x, y, c);
+  }
+  // dark water inside the rim
+  for (let x = 4; x < W - 4; x++) { p.set(x, 17, [30, 46, 80]); p.set(x, 18, [40, 66, 110]); }
+  p.rect(3, 16, W - 4, 16, [200, 196, 190]);
+  // posts and a little shingled roof with a winch and bucket
+  p.rect(3, 6, 4, 17, [120, 78, 48]); p.rect(W - 5, 6, W - 4, 17, [96, 62, 40]);
+  for (let y = 0; y < 7; y++) { const hw = 4 + y * 1.5; for (let x = Math.floor(W / 2 - hw); x <= Math.ceil(W / 2 - 1 + hw); x++) p.set(x, y, y === 6 ? [130, 40, 36] : (x + y * 2) % 4 === 0 ? [168, 52, 44] : x < W / 2 ? [214, 76, 58] : [180, 60, 48]); }
+  p.rect(5, 9, W - 6, 9, [110, 72, 44]);
+  p.rect(12, 10, 12, 13, [80, 70, 60]); p.rect(10, 13, 14, 15, [120, 84, 52]); p.rect(10, 13, 14, 13, [160, 120, 76]);
   return p.outlined();
 }
 

@@ -652,11 +652,15 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
           for (let xx = 0; xx < 16; xx++) {
             if (!inside(xx, yy)) continue;
             const gx = tx * TILE + xx, gy = ty * TILE + yy;
-            const row = gy >> 2, off = (row & 1) * 3;
-            const col = Math.floor((gx + off) / 6);
+            // small rounded cobbles of slightly different stone, each lit on its top-left
+            const row = Math.floor(gy / 3), off = (row % 2) * 2 + (row % 3);
+            const cw = 4 + Math.floor(hash2(Math.floor((gx + off) / 5), row, seed, 602) * 2);
+            const u = (gx + off) % cw, v = gy % 3;
+            const col = Math.floor((gx + off) / cw);
             let c = COBBLE[Math.floor(hash2(col, row, seed, 601) * COBBLE.length)];
-            if ((gy & 3) === 3 || (gx + off) % 6 === 5) c = MORTAR;
-            else if ((gy & 3) === 0 && (gx + off) % 6 === 0) c = [210, 204, 192];
+            if (v === 2 || u === cw - 1) c = MORTAR;
+            else if (v === 0 && u === 0) c = [214, 208, 196];
+            else if (v === 1 && u === cw - 2) c = [c[0] * 0.86, c[1] * 0.86, c[2] * 0.88];
             // kerb stones along the outline
             const edgeNear = (dx: number, dy: number) => {
               const nx = xx + dx, ny = yy + dy;

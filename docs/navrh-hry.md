@@ -111,3 +111,11 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   - **Každá domácnost něco dělá:** sedlák (seno, kolečko, kůlna), včelař, drůbež, dřevař, pradlena, rybář,
     horník, obchodník… a asi třetina domů je jen tichý domov s lavičkou nebo ovocným stromem (nepřeplácat).
   - **Kontaktní stíny:** tmavý lem tam, kde se budovy, stromy, ploty a věci dotýkají země.
+- Grafika podle referenčních obrázků (celkový dojem, ne jen jedno místo):
+  - stromy s korunami z nasvícených chomáčů, tmavé mezery mezi nimi;
+  - zem: trsy trávy, kamínky se stínem, shluky lučních květin (kopretiny, máky, pryskyřníky, chrpy);
+  - srázy jako opěrné zdi z kamenů s mechem, kamenné schody;
+  - tábor banditů: kulatá palisáda z ostrých kůlů, brána s pochodněmi a prapory, strážní věž s hlídkou,
+    vatra s kamením a rožněm, stany s ohněm uvnitř, stůl, sedátka, sušák kůží;
+  - vesnice: mech na starých střechách, truhlíky v oknech, prapory a stánky na návsi, jemná dlažba, kamenná studna;
+  - barevné doladění kamery (sytost, kontrast, vinětace).
