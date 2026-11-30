@@ -320,15 +320,15 @@ function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
 
 /** Tall, slender spikes of purple (sometimes pink or white) lupins over a tuft of leaves. */
 function lupin(r: Rnd): Pix {
-  const W = ri(r, 11, 15), H = ri(r, 16, 20);
+  const W = ri(r, 7, 10), H = ri(r, 9, 11);
   const p = new Pix(W, H);
   const pal: RGB[][] = [[[104, 70, 160], [150, 106, 204], [200, 166, 240]], [[170, 76, 132], [212, 116, 172], [244, 176, 214]], [[190, 186, 204], [226, 222, 234], [252, 252, 254]]];
   const [d, m, l] = pal[r() < 0.7 ? 0 : r() < 0.6 ? 1 : 2];
   const leaf: RGB[] = [[62, 108, 48], [92, 142, 60], [130, 176, 74]];
-  const spikes = ri(r, 2, 4);
+  const spikes = ri(r, 2, 3);
   for (let k = 0; k < spikes; k++) {
-    const x = Math.round(1 + (k + 0.5) * ((W - 3) / spikes) + (r() - 0.5) * 1.5);
-    const top = ri(r, 0, Math.round(H * 0.3)), bot = H - 5 - ri(r, 0, 2);
+    const x = Math.round(1 + (k + 0.5) * ((W - 3) / spikes) + (r() - 0.5));
+    const top = ri(r, 0, 2), bot = H - 4 - ri(r, 0, 1);
     for (let y = top; y <= bot; y++) {
       const t = (y - top) / Math.max(1, bot - top);
       const wide = t > 0.15 && t < 0.85;
@@ -340,7 +340,7 @@ function lupin(r: Rnd): Pix {
   }
   // palm-shaped leaves at the foot
   for (let x = 0; x < W; x++) {
-    const hgt = 2 + ((x * 5) % 3);
+    const hgt = 1 + ((x * 5) % 3);
     for (let k = 0; k < hgt; k++) p.set(x, H - 1 - k, k === hgt - 1 ? leaf[2] : (x + k) % 2 ? leaf[1] : leaf[0]);
   }
   return p.outlined([40, 44, 36]);
@@ -348,12 +348,12 @@ function lupin(r: Rnd): Pix {
 
 /** A low round shrub covered in blossom: yellow broom, white elder, orange... */
 function flowerBush(r: Rnd): Pix {
-  const W = ri(r, 13, 17), H = ri(r, 10, 13);
+  const W = ri(r, 9, 12), H = ri(r, 7, 8);
   const p = new Pix(W, H);
-  clumpCrown(p, W / 2, H * 0.55, W / 2 - 0.5, H * 0.45, LEAVES[0], r, 2.5, 3.5);
+  clumpCrown(p, W / 2, H * 0.55, W / 2 - 0.5, H * 0.45, LEAVES[0], r, 2, 2.8);
   const pal: [RGB, RGB][] = [[[250, 214, 70], [220, 160, 40]], [[248, 246, 236], [210, 206, 200]], [[250, 150, 60], [214, 100, 40]], [[230, 60, 60], [170, 40, 40]]];
   const [l, d] = pal[Math.floor(r() * pal.length)];
-  for (let i = 0; i < W * 1.4; i++) {
+  for (let i = 0; i < W * 1.2; i++) {
     const x = ri(r, 1, W - 2), y = ri(r, 0, H - 3);
     if (!p.alpha(x, y)) continue;
     p.set(x, y, l);
