@@ -85,7 +85,13 @@ export const enum Paving {
   Path = 6,
   /** Small fenced vegetable garden. */
   Garden = 7,
+  /** Fenced pasture where animals graze. */
+  Pasture = 8,
+  /** Mine-cart rails. */
+  Rail = 9,
 }
+
+export type VillageTrait = 'fishing' | 'mining' | 'farming' | 'lumber' | 'market';
 
 export type PoiKind = 'capital' | 'village' | 'port' | 'castle' | 'tower' | 'darktower' | 'ruins' | 'cave' | 'camp' | 'lighthouse';
 
@@ -98,13 +104,16 @@ export interface Poi {
   y: number;
   /** Tiles from the centre that still count as "being there". */
   radius: number;
+  /** What the village lives from (shapes its look, layout and people). */
+  trait?: VillageTrait;
 }
 
 export type StructureKind =
   | 'house' | 'inn' | 'castle' | 'tower' | 'darktower' | 'ruins' | 'cave' | 'well' | 'windmill'
   | 'lighthouse' | 'tent' | 'campfire' | 'stall' | 'sign' | 'fence' | 'boat'
   | 'smithy' | 'shop' | 'chapel' | 'barn' | 'statue'
-  | 'barrel' | 'crate' | 'hay' | 'woodpile' | 'bench' | 'lamp' | 'cart' | 'flowers';
+  | 'barrel' | 'crate' | 'hay' | 'woodpile' | 'bench' | 'lamp' | 'cart' | 'flowers'
+  | 'fishrack' | 'nets' | 'mine' | 'minecart' | 'ore' | 'stable' | 'sawmill' | 'logpile' | 'scarecrow' | 'fencev';
 
 export interface Structure {
   kind: StructureKind;

@@ -16,7 +16,7 @@ const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] 
 const dk = (c: RGB, f = 0.78): RGB => [c[0] * f, c[1] * f, c[2] * f];
 const lt = (c: RGB, d = 34): RGB => [Math.min(255, c[0] + d), Math.min(255, c[1] + d), Math.min(255, c[2] + d * 0.8)];
 
-export type Theme = 'meadow' | 'forest' | 'snow' | 'desert' | 'coast' | 'town';
+export type Theme = 'meadow' | 'forest' | 'snow' | 'desert' | 'coast' | 'town' | 'mining' | 'farm';
 
 type WallMat = 'timber' | 'plank' | 'painted' | 'log' | 'stone' | 'adobe' | 'brick';
 type RoofMat = 'tile' | 'thatch' | 'slate' | 'shingle' | 'moss' | 'flat';
@@ -60,6 +60,8 @@ const THEMES: Record<Theme, { walls: WallMat[]; roofs: RoofMat[] }> = {
   desert: { walls: ['adobe', 'adobe', 'stone'], roofs: ['flat', 'flat', 'tile'] },
   coast: { walls: ['painted', 'plank', 'stone'], roofs: ['slate', 'tile', 'shingle'] },
   town: { walls: ['timber', 'stone', 'brick', 'timber', 'painted'], roofs: ['tile', 'slate', 'tile'] },
+  mining: { walls: ['stone', 'stone', 'brick', 'plank'], roofs: ['slate', 'slate', 'shingle'] },
+  farm: { walls: ['timber', 'plank', 'timber', 'stone'], roofs: ['thatch', 'thatch', 'tile', 'shingle'] },
 };
 
 function randomSpec(r: Rnd, theme: Theme, w: number, h: number): Spec {
@@ -813,6 +815,159 @@ function boat(r: Rnd): Pix {
   return p.outlined();
 }
 
+// ------------------------------------------------------------------ village trades
+function fishRack(r: Rnd): Pix {
+  const p = new Pix(32, 22);
+  const post: RGB = [110, 72, 44];
+  for (const x of [2, 29]) p.rect(x, 3, x + 1, 21, post);
+  for (const y of [4, 11]) p.rect(1, y, 31, y, [140, 96, 58]);
+  for (const y of [4, 11]) for (let x = 4; x < 29; x += ri(r, 3, 4)) {
+    // hanging fish: silver body, darker back, tail
+    const len = ri(r, 4, 6);
+    p.rect(x, y + 1, x, y + len, [176, 186, 196]); p.set(x + 1, y + 2, [120, 136, 150]); p.set(x, y + len + 1, [90, 104, 120]);
+  }
+  return p.outlined();
+}
+
+function nets(r: Rnd): Pix {
+  const p = new Pix(20, 22);
+  p.rect(1, 2, 2, 21, [110, 72, 44]); p.rect(17, 2, 18, 21, [110, 72, 44]); p.rect(1, 3, 18, 3, [140, 96, 58]);
+  for (let y = 4; y < 18; y++) for (let x = 3; x < 17; x++) {
+    const sag = Math.round(Math.sin(((x - 3) / 13) * Math.PI) * 2);
+    if (y > 15 + sag) continue;
+    if ((x + y) % 3 === 0 || (x - y + 30) % 3 === 0) p.set(x, y, [176, 160, 120]);
+  }
+  for (let x = 4; x < 17; x += 4) p.rect(x, 15 + Math.round(Math.sin(((x - 3) / 13) * Math.PI) * 2), x + 1, 16 + Math.round(Math.sin(((x - 3) / 13) * Math.PI) * 2), r() < 0.5 ? [220, 80, 60] : [240, 220, 120]);
+  return p.outlined();
+}
+
+function mine(): Pix {
+  const p = new Pix(40, 32);
+  p.ball(20, 26, 20, 20, PAL.r0, PAL.r1, PAL.r2);
+  for (let x = 0; x < 40; x++) p.clear(x, 31);
+  // tunnel with timber frame
+  p.rect(11, 10, 28, 31, [20, 14, 22]);
+  p.rect(9, 8, 30, 10, [120, 80, 48]); p.rect(9, 8, 30, 8, [170, 120, 72]);
+  p.rect(9, 11, 11, 31, [110, 72, 44]); p.rect(28, 11, 30, 31, [90, 58, 36]);
+  p.rect(13, 12, 26, 13, [60, 40, 30]);
+  // rails disappearing into the dark
+  for (let y = 18; y < 31; y += 3) p.rect(13, y, 26, y, [90, 64, 44]);
+  p.rect(15, 16, 15, 30, [150, 150, 160]); p.rect(24, 16, 24, 30, [150, 150, 160]);
+  // lantern
+  p.rect(31, 12, 32, 14, [250, 210, 90]); p.set(31, 11, [40, 36, 40]);
+  for (const [a, b] of [[4, 14], [35, 18], [6, 22], [37, 26]]) p.set(a, b, PAL.r3);
+  return p.outlined();
+}
+
+function minecart(r: Rnd): Pix {
+  const ore: RGB = pick(r, [[230, 190, 70], [120, 170, 230], [200, 110, 80], [170, 170, 180]] as RGB[]);
+  const p = new Pix(18, 13);
+  p.rect(1, 3, 16, 9, [110, 104, 116]); p.rect(1, 3, 16, 3, [170, 166, 176]); p.rect(14, 3, 16, 9, [86, 80, 92]);
+  for (let x = 3; x < 15; x += 2) for (let y = 0; y < 3; y++) if ((x + y) % 3 !== 0) p.set(x, y + 1 - (x % 4 === 1 ? 1 : 0), (x + y) % 2 ? ore : [120, 116, 120]);
+  for (const x of [3, 12]) { p.rect(x, 9, x + 2, 11, [50, 46, 54]); p.set(x + 1, 10, [150, 146, 156]); }
+  return p.outlined();
+}
+
+function orePile(r: Rnd): Pix {
+  const ore: RGB = pick(r, [[240, 200, 80], [110, 170, 240], [220, 110, 90]] as RGB[]);
+  const p = new Pix(18, 11);
+  p.ball(9, 11, 9, 9, PAL.r0, PAL.r1, PAL.r2);
+  for (let x = 0; x < 18; x++) p.clear(x, 10);
+  for (let i = 0; i < 9; i++) { const x = ri(r, 2, 15), y = ri(r, 3, 9); if (p.alpha(x, y)) { p.set(x, y, ore); if (r() < 0.5) p.set(x + 1, y, lt(ore, 40)); } }
+  return p.outlined();
+}
+
+function stable(r: Rnd, theme: Theme): Pix {
+  const s = randomSpec(r, theme, 4, 3);
+  Object.assign(s, { wall: 'plank', wallTint: pick(r, [[150, 104, 66], [130, 92, 60], [168, 118, 74]] as RGB[]), form: 'side', storeys: 1, chimneys: 0, porch: false, flowers: false, shutter: null, lantern: true, ivy: false });
+  const p = house(r, s);
+  // replace the front with three open stalls with half doors and horse heads
+  const H = p.h, W = p.w;
+  const y0 = H - 16;
+  for (let k = 0; k < 3; k++) {
+    const x0 = 4 + k * 19;
+    p.rect(x0, y0, x0 + 15, H - 3, [40, 30, 28]);
+    p.rect(x0, H - 9, x0 + 15, H - 3, [140, 96, 58]); p.rect(x0, H - 9, x0 + 15, H - 9, [180, 130, 80]);
+    for (let x = x0; x <= x0 + 15; x += 5) p.rect(x, H - 9, x, H - 3, [100, 66, 40]);
+    if (k !== 1 || r() < 0.6) {
+      const coat: RGB = pick(r, [[120, 80, 50], [70, 50, 40], [200, 190, 170], [150, 110, 70]] as RGB[]);
+      p.rect(x0 + 5, y0 + 2, x0 + 9, H - 10, coat); p.rect(x0 + 4, y0 + 4, x0 + 6, y0 + 7, coat);
+      p.set(x0 + 6, y0 + 3, [20, 16, 20]); p.rect(x0 + 8, y0 + 1, x0 + 9, y0 + 2, dk(coat, 0.7));
+    } else p.rect(x0 + 2, H - 14, x0 + 13, H - 10, [220, 190, 90]); // hay
+  }
+  void W;
+  return p;
+}
+
+function sawmill(r: Rnd): Pix {
+  const W = 64, H = 46;
+  const p = new Pix(W, H);
+  const roofT: RGB = pick(r, [[112, 78, 54], [96, 84, 80], [130, 90, 60]] as RGB[]);
+  // open shed: roof on posts
+  for (let y = 2; y < 20; y++) for (let x = 0; x < W; x++) {
+    let c = mix(lt(roofT, 26), dk(roofT, 0.8), (y - 2) / 18);
+    if ((y - 2) % 3 === 2) c = dk(c, 0.75); else if ((x + (y >> 1) * 3) % 6 === 0) c = dk(c, 0.85);
+    p.set(x, y, c);
+  }
+  for (let x = 0; x < W; x++) { p.set(x, 2, lt(roofT, 50)); p.set(x, 19, dk(roofT, 0.55)); }
+  for (const x of [3, 30, 58]) p.rect(x, 20, x + 2, H - 1, [110, 72, 44]);
+  p.rect(0, 20, W - 1, H - 1, [60, 48, 40]);
+  for (const x of [3, 30, 58]) p.rect(x, 20, x + 2, H - 1, [110, 72, 44]);
+  // big circular saw and a log on the bench
+  for (let y = -9; y <= 9; y++) for (let x = -9; x <= 9; x++) { const d = x * x + y * y; if (d <= 81) p.set(18 + x, 30 + y, d > 64 ? ((x + y) % 2 ? [220, 224, 230] : [150, 154, 164]) : d < 4 ? [80, 80, 90] : [190, 194, 204]); }
+  p.rect(8, 38, 54, 41, [150, 104, 60]); p.rect(8, 38, 54, 38, [190, 140, 80]);
+  p.rect(26, 33, 55, 37, [176, 128, 78]); for (let x = 27; x < 55; x += 4) p.set(x, 35, [140, 96, 58]);
+  for (let y = 33; y <= 37; y++) p.set(55, y, [214, 176, 120]);
+  // sawdust
+  for (let i = 0; i < 16; i++) p.set(ri(r, 6, 58), ri(r, 42, 45), [230, 200, 150]);
+  return p.outlined();
+}
+
+function logPile(r: Rnd): Pix {
+  const p = new Pix(32, 15);
+  const rows = [[0, 5], [1, 4], [2, 3]];
+  for (const [row, n] of rows) {
+    for (let k = 0; k < n; k++) {
+      const cx = 4 + row * 3 + k * 6, cy = 12 - row * 5;
+      for (let y = -2; y <= 2; y++) for (let x = -3; x <= 3; x++) {
+        const d = x * x * 0.7 + y * y;
+        if (d > 6) continue;
+        p.set(cx + x, cy + y, d > 4 ? [110, 72, 44] : d > 1.5 ? [214, 170, 110] : [180, 130, 78]);
+      }
+    }
+  }
+  void r;
+  return p.outlined();
+}
+
+function scarecrow(r: Rnd): Pix {
+  const shirt = pick(r, [[180, 60, 50], [70, 110, 170], [110, 140, 70]] as RGB[]);
+  return strings([
+    "...hhhh...",
+    "..hhhhhh..",
+    "hhhhhhhhhh",
+    "...sSSs...",
+    "...SeSe...",
+    "..rrrrrr..",
+    "yrrrrrrrry",
+    "y.rrrrrr.y",
+    "...rrrr...",
+    "....pp....",
+    "....pp....",
+    "....pp....",
+    "....pp....",
+    "....pp....",
+  ], { h: [196, 160, 86], s: [230, 200, 150], S: [214, 180, 130], e: [40, 30, 30], r: shirt, y: [226, 190, 90], p: [120, 80, 48] });
+}
+
+function fenceV(tiles: number): Pix {
+  const H = tiles * 16;
+  const p = new Pix(7, H);
+  for (let y = 0; y < H; y++) { p.set(1, y, [176, 128, 78]); p.set(5, y, [176, 128, 78]); }
+  for (let y = 1; y < H; y += 7) { p.rect(2, y, 4, y + 3, [196, 150, 96]); p.rect(4, y, 4, y + 3, [150, 104, 62]); }
+  return p.outlined();
+}
+
 // ------------------------------------------------------------------ registry
 export class BuildingSprites {
   private cache = new Map<string, HTMLCanvasElement>();
@@ -851,6 +1006,16 @@ export class BuildingSprites {
       case 'sign': p = sign(); break;
       case 'fence': p = fence(s.w); break;
       case 'boat': p = boat(r); break;
+      case 'fishrack': p = fishRack(r); break;
+      case 'nets': p = nets(r); break;
+      case 'mine': p = mine(); break;
+      case 'minecart': p = minecart(r); break;
+      case 'ore': p = orePile(r); break;
+      case 'stable': p = stable(r, theme); break;
+      case 'sawmill': p = sawmill(r); break;
+      case 'logpile': p = logPile(r); break;
+      case 'scarecrow': p = scarecrow(r); break;
+      case 'fencev': p = fenceV(s.h); break;
       default: p = prop(s.kind, r);
     }
     c = p.toCanvas();

@@ -130,7 +130,8 @@ export class Hud {
     const biome = t().biome[st.biome] ?? '';
     if (poi) {
       this.region.textContent = poiTitle(poi);
-      this.coords.textContent = `${t().poi[poi.kind]} · ${biome}`;
+      const what = poi.trait && poi.kind !== 'capital' ? t().trait[poi.trait] : t().poi[poi.kind];
+      this.coords.textContent = `${what} · ${biome}`;
     } else {
       this.region.textContent = biome;
       this.coords.textContent = `${st.x}, ${st.y}`;

@@ -1,7 +1,7 @@
 import { NameGen } from './names';
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
-import { Biome, Deco, Paving, Poi, PoiKind, Structure, StructureKind, World, isWaterBiome } from './types';
+import { Biome, Deco, Paving, Poi, PoiKind, Structure, StructureKind, VillageTrait, World, isWaterBiome } from './types';
 
 const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
 
@@ -177,16 +177,6 @@ class Features {
   }
 
   // ------------------------------------------------------------------ settlements
-  private themeAt(x: number, y: number, kind: PoiKind): string {
-    if (kind === 'capital') return 'town';
-    if (kind === 'port') return 'coast';
-    const bb = this.b(x, y);
-    if (bb === Biome.Snow) return 'snow';
-    if (bb === Biome.Desert || bb === Biome.Sand) return 'desert';
-    if (bb === Biome.Forest) return 'forest';
-    return 'meadow';
-  }
-
   /** Round village square (the renderer softens its outline further). */
   private plaza(cx: number, cy: number, r: number): void {
     for (let y = cy - r; y <= cy + r; y++)
@@ -215,9 +205,9 @@ class Features {
    * Place a building somewhere around the square: a free spot with a margin, a free doorstep
    * and two clear tiles in front. Returns the door tile.
    */
-  private building(kind: StructureKind, cx: number, cy: number, wdt: number, hgt: number, L: number, dMin: number, dMax: number): Pt | null {
+  private building(kind: StructureKind, cx: number, cy: number, wdt: number, hgt: number, L: number, dMin: number, dMax: number, dir?: number, spread = Math.PI): Pt | null {
     for (let tries = 0; tries < 70; tries++) {
-      const a = this.rnd() * Math.PI * 2, d = dMin + this.rnd() * (dMax - dMin);
+      const a = dir === undefined ? this.rnd() * Math.PI * 2 : dir + (this.rnd() * 2 - 1) * spread, d = dMin + this.rnd() * (dMax - dMin);
       const bx = Math.round(cx + Math.cos(a) * d - wdt / 2), by = Math.round(cy + Math.sin(a) * d * 0.85 - hgt / 2);
       if (!this.room(bx, by, wdt, hgt, L, 1)) continue;
       const door = { x: bx + Math.floor(wdt / 2), y: by + hgt };
@@ -291,6 +281,7 @@ class Features {
       for (let yy = y; yy < y + fh; yy++) for (let xx = x; xx < x + fw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Field; this.w.deco[this.i(xx, yy)] = Deco.None; }
       this.put('fence', x, y - 1, fw, 1, true, 0);
       if (this.rnd() < 0.5 && this.fits(x + fw, y + fh - 1, 1, 1, L)) this.put('hay', x + fw, y + fh - 1, 1, 1);
+      if (this.rnd() < 0.5) this.put('scarecrow', x + Math.floor(fw / 2), y + Math.floor(fh / 2), 1, 1);
       made++;
     }
   }
@@ -307,30 +298,217 @@ class Features {
     }
   }
 
+  /** Count tiles matching a test in a square around (cx, cy); also returns their average direction. */
+  private around(cx: number, cy: number, r: number, test: (b: Biome) => boolean): { n: number; dir: number } {
+    let n = 0, sx = 0, sy = 0;
+    for (let y = cy - r; y <= cy + r; y++)
+      for (let x = cx - r; x <= cx + r; x++) {
+        if (!this.inb(x, y) || !test(this.b(x, y))) continue;
+        n++; sx += x - cx; sy += y - cy;
+      }
+    return { n, dir: Math.atan2(sy, sx) };
+  }
+
+  private traitCount: Record<VillageTrait, number> = { fishing: 0, mining: 0, farming: 0, lumber: 0, market: 0 };
+
+  /** What a village lives from: judged by its surroundings, nudged towards variety. */
+  private traitFor(cx: number, cy: number): VillageTrait {
+    const water = this.around(cx, cy, 10, (b) => b === Biome.Water || b === Biome.Deep || b === Biome.River).n;
+    const rock = this.around(cx, cy, 18, (b) => b === Biome.Mountain).n;
+    const hills = this.around(cx, cy, 12, (b) => b === Biome.Hills).n;
+    const forest = this.around(cx, cy, 9, (b) => b === Biome.Forest).n;
+    const score: Record<VillageTrait, number> = {
+      fishing: water >= 10 ? 1 + water / 40 : 0,
+      mining: rock >= 2 || hills > 50 ? 0.9 + rock / 30 + hills / 200 : 0,
+      lumber: forest > 90 ? 0.8 + forest / 300 : 0,
+      market: 0.75,
+      farming: 0.85,
+    };
+    let best: VillageTrait = 'farming', bs = -1;
+    for (const k of Object.keys(score) as VillageTrait[]) {
+      const v = score[k] * (0.75 + this.rnd() * 0.5) / (1 + this.traitCount[k] * 0.7);
+      if (v > bs) { bs = v; best = k; }
+    }
+    return best;
+  }
+
+  private styleFor(trait: VillageTrait, x: number, y: number): string {
+    const bb = this.b(x, y);
+    if (bb === Biome.Snow) return 'snow';
+    if (bb === Biome.Desert || bb === Biome.Sand) return trait === 'fishing' ? 'coast' : 'desert';
+    return { fishing: 'coast', mining: 'mining', farming: 'farm', lumber: 'forest', market: 'town' }[trait];
+  }
+
+  /** Walk from (cx, cy) towards angle `a` until water: returns the last land tile. */
+  private shoreToward(cx: number, cy: number, a: number, L: number): Pt | null {
+    for (let k = 3; k < 16; k++) {
+      const x = Math.round(cx + Math.cos(a) * k), y = Math.round(cy + Math.sin(a) * k);
+      if (!this.inb(x, y, 3)) return null;
+      const bb = this.b(x, y);
+      if (bb === Biome.Water || bb === Biome.Deep || bb === Biome.River) {
+        const px = Math.round(cx + Math.cos(a) * (k - 1)), py = Math.round(cy + Math.sin(a) * (k - 1));
+        return this.lv(px, py) === L ? { x: px, y: py } : null;
+      }
+    }
+    return null;
+  }
+
+  private dock(shore: Pt, a: number): boolean {
+    // pick the straight direction closest to the water direction
+    const dirs: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const [dx, dy] = dirs.sort((p, q) => Math.abs(Math.atan2(p[1], p[0]) - a) - Math.abs(Math.atan2(q[1], q[0]) - a))[0];
+    let len = 0;
+    for (let k = 1; k <= 5; k++) {
+      const bb = this.b(shore.x + dx * k, shore.y + dy * k);
+      if (bb !== Biome.Water && bb !== Biome.Deep && bb !== Biome.River) break;
+      len = k;
+    }
+    if (len < 2) return false;
+    for (let k = 1; k <= len; k++) this.w.paving[this.i(shore.x + dx * k, shore.y + dy * k)] = Paving.Dock;
+    const bx = shore.x + dx * len + (dy !== 0 ? 1 : 0), by = shore.y + dy * len + (dx !== 0 ? 1 : 0);
+    if (isWaterBiome(this.b(bx, by))) this.w.structures.push({ kind: 'boat', x: bx, y: by, w: 1, h: 1, variant: Math.floor(this.rnd() * 6) });
+    return true;
+  }
+
+  /** Fenced pasture with gates left open for the road. */
+  private pasture(cx: number, cy: number, L: number, dist: number): boolean {
+    for (let tries = 0; tries < 30; tries++) {
+      const a = this.rnd() * Math.PI * 2;
+      const pw = 5 + Math.floor(this.rnd() * 3), ph = 4 + Math.floor(this.rnd() * 2);
+      const x = Math.round(cx + Math.cos(a) * dist - pw / 2), y = Math.round(cy + Math.sin(a) * dist * 0.85 - ph / 2);
+      if (!this.room(x - 1, y - 1, pw + 2, ph + 2, L, 1)) continue;
+      for (let yy = y; yy < y + ph; yy++) for (let xx = x; xx < x + pw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Pasture; this.w.deco[this.i(xx, yy)] = Deco.None; }
+      this.put('fence', x - 1, y - 1, pw + 2, 1, true, 0);
+      this.put('fence', x - 1, y + ph, pw + 2, 1, true, 0);
+      this.put('fencev', x - 1, y, 1, ph, true, 0);
+      this.put('fencev', x + pw, y, 1, ph, true, 0);
+      return true;
+    }
+    return false;
+  }
+
+  /** A mine in the nearest rock face, with rails to the village. */
+  private mineWorks(cx: number, cy: number, L: number): void {
+    let best: Pt | null = null, bd = Infinity;
+    for (let y = cy - 18; y <= cy + 18; y++)
+      for (let x = cx - 18; x <= cx + 18; x++) {
+        if (!this.inb(x, y, 4) || this.b(x, y) !== Biome.Mountain) continue;
+        const below = this.i(x, y + 1);
+        if (this.w.biome[below] === Biome.Mountain || isWaterBiome(this.w.biome[below]) || this.w.solid[below] || this.w.level[below] !== L) continue;
+        const d = Math.hypot(x - cx, y - cy);
+        if (d < bd && d > 6) { bd = d; best = { x, y }; }
+      }
+    let entrance: Pt;
+    if (best) {
+      for (const [dx, dy] of [[-1, 0], [0, 0], [1, 0], [-1, -1], [0, -1], [1, -1], [0, -2]]) if (this.inb(best.x + dx, best.y + dy)) this.w.deco[this.i(best.x + dx, best.y + dy)] = Deco.None;
+      this.w.structures.push({ kind: 'mine', x: best.x, y: best.y, w: 1, h: 1, variant: 0, theme: this.theme });
+      entrance = { x: best.x, y: best.y + 1 };
+    } else {
+      // no rock face nearby: a timbered shaft head on the hill instead
+      const spot = this.building('mine', cx, cy, 1, 1, L, 7, 11);
+      if (!spot) return;
+      entrance = spot;
+    }
+    // rails from the entrance towards the square
+    let x = entrance.x, y = entrance.y, carts = 0;
+    for (let k = 0; k < 40 && Math.hypot(x - cx, y - cy) > 3; k++) {
+      const i = this.i(x, y);
+      if (this.w.solid[i] || isWaterBiome(this.w.biome[i]) || this.w.level[i] !== L) break;
+      if (!this.w.paving[i]) { this.w.paving[i] = Paving.Rail; this.w.deco[i] = Deco.None; }
+      if (k === 2 && carts++ === 0) this.w.structures.push({ kind: 'minecart', x, y, w: 1, h: 1, variant: Math.floor(this.rnd() * 4) });
+      if (Math.abs(x - cx) > Math.abs(y - cy)) x += Math.sign(cx - x); else y += Math.sign(cy - y);
+    }
+    for (let n = 0, tries = 0; n < 3 && tries < 20; tries++) {
+      const ox = entrance.x + Math.floor(this.rnd() * 7) - 3, oy = entrance.y + 1 + Math.floor(this.rnd() * 3);
+      if (this.fits(ox, oy, 1, 1, L)) { this.put('ore', ox, oy, 1, 1); n++; }
+    }
+  }
+
   private village(cx: number, cy: number, kind: PoiKind, isStart: boolean): Poi | null {
     const L = this.lv(cx, cy);
-    this.theme = this.themeAt(cx, cy, kind);
+    const trait: VillageTrait = kind === 'port' ? 'fishing' : isStart ? 'farming' : this.traitFor(cx, cy);
+    this.theme = this.styleFor(trait, cx, cy);
     this.clear(cx, cy, 3);
     const poi = this.addPoi(kind, cx, cy, 13);
-    this.plaza(cx, cy, 2);
-    this.put('well', cx, cy, 1, 1);
+    poi.trait = trait;
+    this.traitCount[trait]++;
+    const square = trait === 'market' ? 3 : 2;
+    this.plaza(cx, cy, square);
+    this.put(trait === 'market' ? 'statue' : 'well', cx, cy, 1, 1);
+    const water = this.around(cx, cy, 12, (b) => b === Biome.Water || b === Biome.Deep || b === Biome.River);
     const big: [StructureKind, number, number][] = [];
-    if (isStart || this.rnd() < 0.45) big.push(['inn', 5, 3]);
-    if (this.rnd() < 0.5) big.push(['smithy', 4, 3]);
-    if (this.rnd() < 0.4) big.push(['shop', 4, 3]);
-    if (this.rnd() < 0.35) big.push(['chapel', 3, 4]);
-    if (this.theme !== 'desert' && this.rnd() < 0.45) big.push(['barn', 5, 3]);
-    for (const [k, bw, bh] of big) this.building(k, cx, cy, bw, bh, L, 4, 9);
-    const houses = (isStart ? 6 : 4) + Math.floor(this.rnd() * 4);
+    if (isStart || trait === 'market' || this.rnd() < 0.35) big.push(['inn', 5, 3]);
+    if (trait === 'mining' || this.rnd() < 0.3) big.push(['smithy', 4, 3]);
+    if (trait === 'market') big.push(['shop', 4, 3], ['shop', 4, 3]);
+    else if (this.rnd() < 0.3) big.push(['shop', 4, 3]);
+    if (this.rnd() < 0.3) big.push(['chapel', 3, 4]);
+    if (trait === 'farming') big.push(['barn', 5, 3], ['stable', 4, 3]);
+    if (trait === 'farming' && this.rnd() < 0.5) big.push(['barn', 5, 3]);
+    if (trait === 'lumber') big.push(['sawmill', 4, 3]);
+    if (trait === 'market' && this.rnd() < 0.6) big.push(['stable', 4, 3]);
+
+    // layout: fishers crowd the shore, miners huddle together, farmers spread out
+    const dir = trait === 'fishing' && water.n ? water.dir : undefined;
+    const spread = trait === 'fishing' ? 1.6 : Math.PI;
+    const [dMin, dMax] = { fishing: [4, 11], mining: [4, 8], farming: [5, 15], lumber: [4, 11], market: [5, 11] }[trait];
+    for (const [k, bw, bh] of big) this.building(k, cx, cy, bw, bh, L, dMin, dMax, dir, spread);
+    const houses = (isStart ? 6 : 4) + Math.floor(this.rnd() * 4) + (trait === 'market' ? 2 : 0);
     for (let k = 0; k < houses; k++) {
       const wide = this.rnd();
-      this.building('house', cx, cy, wide < 0.35 ? 3 : wide < 0.8 ? 4 : 5, this.rnd() < 0.5 ? 2 : 3, L, 4, 12);
+      const small = trait === 'fishing' || trait === 'mining';
+      this.building('house', cx, cy, small ? (wide < 0.6 ? 3 : 4) : wide < 0.35 ? 3 : wide < 0.8 ? 4 : 5, this.rnd() < 0.5 ? 2 : 3, L, dMin, dMax + 1, dir, spread);
     }
-    this.squareProps(cx, cy, 2, L, 3);
-    if (this.fits(cx - 3, cy + 3, 1, 1, L)) this.put('sign', cx - 3, cy + 3, 1, 1, true, 0);
+
+    // trade-specific yards
+    if (trait === 'fishing' && water.n) {
+      let docks = 0;
+      for (const da of [0, 0.5, -0.5, 1, -1]) {
+        const shore = this.shoreToward(cx, cy, water.dir + da, L);
+        if (shore && this.dock(shore, water.dir + da) && ++docks >= 2) break;
+      }
+      for (let n = 0, tries = 0; n < 4 && tries < 40; tries++) {
+        const a = water.dir + (this.rnd() * 2 - 1) * 1.2, d = 3 + this.rnd() * 8;
+        const x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d);
+        const k: StructureKind = n % 2 ? 'nets' : 'fishrack', ww = k === 'fishrack' ? 2 : 1;
+        if (this.room(x, y, ww, 1, L, 0)) { this.put(k, x, y, ww, 1); n++; }
+      }
+    }
+    if (trait === 'mining') this.mineWorks(cx, cy, L);
+    if (trait === 'lumber') {
+      for (let n = 0, tries = 0; n < 4 && tries < 40; tries++) {
+        const a = this.rnd() * Math.PI * 2, d = 5 + this.rnd() * 7;
+        const x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d);
+        if (this.room(x, y, 2, 1, L, 0)) { this.put('logpile', x, y, 2, 1); n++; }
+      }
+      // stumps where the woodcutters have been working
+      for (let y = cy - 18; y <= cy + 18; y++)
+        for (let x = cx - 18; x <= cx + 18; x++) {
+          if (!this.inb(x, y) || Math.hypot(x - cx, y - cy) < 9) continue;
+          const i = this.i(x, y);
+          if ((this.w.deco[i] === Deco.Tree || this.w.deco[i] === Deco.Pine || this.w.deco[i] === Deco.Birch) && this.rnd() < 0.45) this.w.deco[i] = Deco.Stump;
+        }
+    }
+    if (trait === 'market') {
+      for (let n = 0, tries = 0; n < 8 && tries < 60; tries++) {
+        const a = this.rnd() * Math.PI * 2, d = square - 0.4 + this.rnd() * 0.8;
+        const x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d);
+        const i = this.i(x, y);
+        if (this.w.paving[i] === Paving.Plaza && !this.w.solid[i] && (x !== cx || y !== cy + 1)) { this.put('stall', x, y, 1, 1); n++; }
+      }
+      for (let n = 0, tries = 0; n < 2 && tries < 20; tries++) {
+        const a = this.rnd() * Math.PI * 2, x = Math.round(cx + Math.cos(a) * (square + 2)), y = Math.round(cy + Math.sin(a) * (square + 2));
+        if (this.room(x, y, 1, 1, L, 0)) { this.put('cart', x, y, 1, 1); n++; }
+      }
+    }
+
+    this.squareProps(cx, cy, square, L, 3);
+    if (this.fits(cx - square - 1, cy + square + 1, 1, 1, L)) this.put('sign', cx - square - 1, cy + square + 1, 1, 1, true, 0);
     this.footpaths(L);
-    if (kind !== 'port') this.fields(cx, cy, 15, L, 1 + Math.floor(this.rnd() * 2));
-    if (this.theme === 'meadow' && this.rnd() < 0.5) {
+    if (trait === 'farming') {
+      this.fields(cx, cy, 16, L, 3 + Math.floor(this.rnd() * 2));
+      for (let k = 0; k < 2; k++) this.pasture(cx, cy, L, 13 + k * 3);
+    } else if (trait !== 'fishing' && trait !== 'mining') this.fields(cx, cy, 15, L, trait === 'market' ? 2 : 1);
+    if ((trait === 'farming' && this.rnd() < 0.75) || (trait === 'market' && this.rnd() < 0.3)) {
       for (let tries = 0; tries < 20; tries++) {
         const a = this.rnd() * Math.PI * 2, x = Math.round(cx + Math.cos(a) * 15), y = Math.round(cy + Math.sin(a) * 13);
         if (this.room(x, y, 2, 2, L, 1)) { this.put('windmill', x, y, 2, 2); break; }
@@ -511,7 +689,7 @@ class Features {
     const pv = this.w.paving[i];
     if (pv === Paving.Road || pv === Paving.Plaza || pv === Paving.Bridge) return 0.35;
     if (pv === Paving.Path) return 0.6;
-    if (pv === Paving.Field || pv === Paving.Dock || pv === Paving.Garden) return -1;
+    if (pv === Paving.Field || pv === Paving.Dock || pv === Paving.Garden || pv === Paving.Pasture || pv === Paving.Rail) return -1;
     switch (this.w.biome[i]) {
       case Biome.Deep: case Biome.Water: case Biome.Mountain: return -1;
       case Biome.River: case Biome.Ford: return 7;

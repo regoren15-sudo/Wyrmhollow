@@ -17,6 +17,7 @@ const STRINGS = {
       darktower: 'Věž temného mága', ruins: 'Ruiny', cave: 'Jeskyně', camp: 'Tábor banditů', lighthouse: 'Maják',
     },
     legend: 'Legenda',
+    trait: { fishing: 'Rybářská vesnice', mining: 'Hornická osada', farming: 'Zemědělská vesnice', lumber: 'Dřevařská osada', market: 'Trhová ves' },
     youAreHere: 'Tady jsi',
   },
   en: {
@@ -33,6 +34,7 @@ const STRINGS = {
       darktower: 'Dark mage tower', ruins: 'Ruins', cave: 'Cave', camp: 'Bandit camp', lighthouse: 'Lighthouse',
     },
     legend: 'Legend',
+    trait: { fishing: 'Fishing village', mining: 'Mining hamlet', farming: 'Farming village', lumber: 'Lumber camp', market: 'Market town' },
     youAreHere: 'You are here',
   },
 };

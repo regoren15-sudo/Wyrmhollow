@@ -437,6 +437,36 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
         continue;
       }
 
+      if (pv === Paving.Pasture) {
+        // grazed grass with trampled patches
+        for (let yy = 0; yy < 16; yy++)
+          for (let xx = 0; xx < 16; xx++) {
+            const gx = tx * TILE + xx, gy = ty * TILE + yy;
+            const n = nz.noise(gx * 0.2, gy * 0.2);
+            if (n > 0.35) p.set(X + xx, Y + yy, bayer(gx, gy) < (n - 0.35) * 3 ? PAL.d1 : [110, 150, 70]);
+            else if (n > 0.2 && bayer(gx, gy) < 0.3) p.set(X + xx, Y + yy, [96, 150, 70]);
+            else if (hash2(gx, gy, seed, 620) < 0.02) p.set(X + xx, Y + yy, [70, 120, 56]);
+          }
+        continue;
+      }
+
+      if (pv === Paving.Rail) {
+        const rail = (dx: number, dy: number) => { const v = pavingAt(w, tx + dx, ty + dy); return v === Paving.Rail; };
+        const horiz = rail(1, 0) || rail(-1, 0);
+        const vert = rail(0, 1) || rail(0, -1) || !horiz;
+        for (let a = 0; a < 16; a++) {
+          if (a % 4 === 1) for (let b = 3; b <= 12; b++) { // wooden sleepers
+            if (horiz) { p.set(X + a, Y + b, [110, 76, 50]); p.set(X + a + 1, Y + b, [90, 60, 40]); }
+            if (vert) { p.set(X + b, Y + a, [110, 76, 50]); p.set(X + b, Y + a + 1, [90, 60, 40]); }
+          }
+        }
+        for (let a = 0; a < 16; a++) for (const b of [5, 10]) {
+          if (horiz) { p.set(X + a, Y + b, [170, 170, 180]); p.set(X + a, Y + b + 1, [90, 90, 100]); }
+          if (vert) { p.set(X + b, Y + a, [170, 170, 180]); p.set(X + b + 1, Y + a, [90, 90, 100]); }
+        }
+        continue;
+      }
+
       if (pv === Paving.Bridge || pv === Paving.Dock) {
         const R = connects(tx + 1, ty), L = connects(tx - 1, ty), D = connects(tx, ty + 1), U = connects(tx, ty - 1);
         const horiz = (L || R) && !(U || D) ? true : (U || D) && !(L || R) ? false : !wetAt(X - 1, Y + 8) || !wetAt(X + 16, Y + 8);
@@ -655,7 +685,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
         }
       }
     }
-  const BUILDING = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'ruins', 'well', 'statue', 'stall', 'tent', 'stable', 'sawmill', 'mine']);
+  const BUILDING = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'ruins', 'well', 'statue', 'stall', 'tent', 'stable', 'sawmill', 'mine', 'fishrack', 'nets', 'logpile', 'scarecrow']);
   for (const st of structuresNear(w, cx, cy)) {
     const img = buildings.get(st);
     const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
@@ -748,6 +778,8 @@ export function renderOverview(w: World): HTMLCanvasElement {
       else if (pv === Paving.Field) c = [214, 180, 90];
       else if (pv === Paving.Path) c = [200, 160, 110];
       else if (pv === Paving.Garden) c = [130, 150, 70];
+      else if (pv === Paving.Pasture) c = [120, 160, 80];
+      else if (pv === Paving.Rail) c = [110, 100, 100];
       p.set(x, y, cliff && !pv ? [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6] : pv || w.solid[i] ? c : [c[0] * f, c[1] * f, c[2] * f]);
     }
   return p.toCanvas();
