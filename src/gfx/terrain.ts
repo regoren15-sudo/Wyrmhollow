@@ -10,7 +10,6 @@ export const CHUNK = 16; // tiles per chunk side
 export const CHUNK_PX = TILE * CHUNK;
 
 const isWet = (b: number) => isWaterBiome(b) || b === Biome.Ford;
-const softLand = (b: number) => !isWet(b);
 
 const noiseCache = new Map<number, Noise2D>();
 function texNoise(seed: number): Noise2D {
@@ -81,6 +80,61 @@ function bankColor(b: number): RGB {
   return PAL.d0;
 }
 
+/**
+ * Biome per pixel for a square region. Each pixel blends the four nearest tile centres
+ * (smoothstep-weighted, so corners round off) after a small noise warp that makes borders wavy.
+ * A tile's own centre always keeps its own biome, so visuals stay true to collisions.
+ */
+function smoothField(w: World, gx0: number, gy0: number, size: number): Uint8Array {
+  const out = new Uint8Array(size * size);
+  const nz = texNoise(w.seed);
+  // warp is smooth, so evaluate it on a 2px grid
+  const half = (size >> 1) + 2;
+  const warpX = new Float32Array(half * half), warpY = new Float32Array(half * half);
+  for (let j = 0; j < half; j++)
+    for (let i = 0; i < half; i++) {
+      const x = gx0 + i * 2, y = gy0 + j * 2;
+      warpX[j * half + i] = nz.noise(x * 0.045 + 11, y * 0.045) * 0.34 + nz.noise(x * 0.16, y * 0.16 + 5) * 0.1;
+      warpY[j * half + i] = nz.noise(x * 0.045, y * 0.045 - 13) * 0.34 + nz.noise(x * 0.16 + 9, y * 0.16) * 0.1;
+    }
+  const cand = [0, 0, 0, 0], wt = [0, 0, 0, 0];
+  for (let y = 0; y < size; y++) {
+    const gy = gy0 + y;
+    for (let x = 0; x < size; x++) {
+      const gx = gx0 + x;
+      const tx = Math.floor(gx / TILE), ty = Math.floor(gy / TILE);
+      const own = biomeAt(w, tx, ty);
+      // fast path: tile and all neighbours share the biome
+      if (biomeAt(w, tx - 1, ty) === own && biomeAt(w, tx + 1, ty) === own && biomeAt(w, tx, ty - 1) === own && biomeAt(w, tx, ty + 1) === own &&
+          biomeAt(w, tx - 1, ty - 1) === own && biomeAt(w, tx + 1, ty - 1) === own && biomeAt(w, tx - 1, ty + 1) === own && biomeAt(w, tx + 1, ty + 1) === own) {
+        out[y * size + x] = own;
+        continue;
+      }
+      // the middle of every tile always shows the tile's real biome (what you can walk on)
+      const lx = gx - tx * TILE - 7.5, ly = gy - ty * TILE - 7.5;
+      if (lx * lx + ly * ly < 22) { out[y * size + x] = own; continue; }
+      const k = (y >> 1) * half + (x >> 1);
+      const fx = gx / TILE - 0.5 + warpX[k], fy = gy / TILE - 0.5 + warpY[k];
+      const x0 = Math.floor(fx), y0 = Math.floor(fy);
+      let u = fx - x0, v = fy - y0;
+      u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+      let n = 0;
+      const addW = (b: number, ww: number) => {
+        for (let i = 0; i < n; i++) if (cand[i] === b) { wt[i] += ww; return; }
+        cand[n] = b; wt[n] = ww; n++;
+      };
+      addW(biomeAt(w, x0, y0), (1 - u) * (1 - v));
+      addW(biomeAt(w, x0 + 1, y0), u * (1 - v));
+      addW(biomeAt(w, x0, y0 + 1), (1 - u) * v);
+      addW(biomeAt(w, x0 + 1, y0 + 1), u * v);
+      let best = 0;
+      for (let i = 1; i < n; i++) if (wt[i] > wt[best]) best = i;
+      out[y * size + x] = cand[best];
+    }
+  }
+  return out;
+}
+
 export interface ChunkImages {
   ground: HTMLCanvasElement;
   over: HTMLCanvasElement;
@@ -93,20 +147,46 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
   const p = new Pix(CHUNK_PX, CHUNK_PX);
   const tx0 = cx * CHUNK, ty0 = cy * CHUNK;
 
-  // ---- base pixels with organic (jittered) borders between land biomes
+  // ---- smooth biome field (with a margin so shorelines can look across chunk edges)
+  const M = 7;
+  const SW = CHUNK_PX + M * 2;
+  const field = smoothField(w, ox - M, oy - M, SW);
+  const fb = (x: number, y: number) => field[(y + M) * SW + x + M];
+  const wetAt = (x: number, y: number) => isWet(fb(x, y));
+  /** set a pixel only where the smoothed ground is land (details never spill into water) */
+  const setL = (x: number, y: number, c: RGB) => { if (!wetAt(x, y)) p.set(x, y, c); };
+
   for (let y = 0; y < CHUNK_PX; y++) {
     const gy = oy + y;
     for (let x = 0; x < CHUNK_PX; x++) {
       const gx = ox + x;
-      let b = biomeAt(w, gx >> 4, gy >> 4);
-      const jx = Math.round(Math.sin(gy * 0.37 + gx * 0.11) * 2.2 + (hash2(gx >> 1, gy >> 1, seed, 7) - 0.5) * 2);
-      const jy = Math.round(Math.cos(gx * 0.33 - gy * 0.07) * 2.2 + (hash2(gy >> 1, gx >> 1, seed, 8) - 0.5) * 2);
-      const nb = biomeAt(w, (gx + jx) >> 4, (gy + jy) >> 4);
-      if (softLand(b) && softLand(nb)) b = nb;
-      else if ((b === Biome.Deep || b === Biome.Water) && (nb === Biome.Deep || nb === Biome.Water)) b = nb;
+      const b = fb(x, y);
       p.set(x, y, isWet(b) ? waterColor(b, gx, gy) : landColor(b, gx, gy, seed));
     }
   }
+
+  // ---- shorelines, pixel by pixel along the smoothed coast
+  for (let y = 0; y < CHUNK_PX; y++)
+    for (let x = 0; x < CHUNK_PX; x++) {
+      if (!wetAt(x, y)) continue;
+      let up = 0;
+      for (let k = 1; k <= 6; k++) if (!wetAt(x, y - k)) { up = k; break; }
+      if (up) {
+        if (up === 1) p.set(x, y, OUTLINE);
+        else if (up <= 4) p.set(x, y, up === 2 && fb(x, y - 1) !== Biome.Mountain && bankColor(fb(x, y - 1)) === PAL.d0 ? PAL.d1 : bankColor(fb(x, y - 1)));
+        else if (up === 5) { if ((ox + x) % 2 === 0) p.set(x, y, PAL.w3); }
+        else if ((ox + x + 1) % 3 === 0) p.set(x, y, PAL.w2);
+        continue;
+      }
+      const side1 = !wetAt(x - 1, y) || !wetAt(x + 1, y);
+      const below1 = !wetAt(x, y + 1);
+      if (side1) { p.set(x, y, OUTLINE); continue; }
+      if (below1) { p.set(x, y, (ox + x) % 3 ? PAL.w3 : PAL.w2); continue; }
+      const near2 = !wetAt(x - 2, y) || !wetAt(x + 2, y) || !wetAt(x, y + 2) || !wetAt(x - 1, y + 1) || !wetAt(x + 1, y + 1);
+      if (near2) { p.set(x, y, (oy + y) % 3 ? PAL.w3 : PAL.w2); continue; }
+      const near3 = !wetAt(x - 3, y) || !wetAt(x + 3, y) || !wetAt(x, y + 3);
+      if (near3 && (ox + x + oy + y) % 2) p.set(x, y, PAL.w2);
+    }
 
   // ---- per-tile details
   for (let ty = ty0; ty < ty0 + CHUNK; ty++) {
@@ -114,15 +194,16 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
       const b = biomeAt(w, tx, ty);
       const X = (tx - tx0) * TILE, Y = (ty - ty0) * TILE;
       const H = (s: number) => hash2(tx, ty, seed, s);
+      const setW = (x: number, y: number, c: RGB) => { if (wetAt(x, y) && wetAt(x, y - 4) && wetAt(x - 2, y) && wetAt(x + 2, y)) p.set(x, y, c); };
 
       if (isWet(b)) {
         if (b !== Biome.Ford) {
           for (let k = 0; k < 2; k++) {
             const a = Math.floor(H(20 + k) * 10) + 2, c = Math.floor(H(30 + k) * 11) + 3;
-            for (let i = 0; i < 4; i++) p.set(X + a + i, Y + c, PAL.w2);
-            p.set(X + a + 1, Y + c - 1, PAL.w2);
+            for (let i = 0; i < 4; i++) setW(X + a + i, Y + c, PAL.w2);
+            setW(X + a + 1, Y + c - 1, PAL.w2);
           }
-          if (H(40) < 0.3) p.set(X + 2 + Math.floor(H(41) * 12), Y + 2 + Math.floor(H(42) * 12), PAL.w3);
+          if (H(40) < 0.3) setW(X + 2 + Math.floor(H(41) * 12), Y + 2 + Math.floor(H(42) * 12), PAL.w3);
         } else {
           for (let k = 0; k < 3; k++) {
             const sx = X + 1 + k * 5 + Math.floor(H(50 + k) * 2), sy = Y + 3 + Math.floor(H(60 + k) * 8);
@@ -134,33 +215,6 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
             for (let xx = 0; xx < 5; xx++) p.set(sx + xx, sy + 4, PAL.w3);
           }
         }
-        // shorelines
-        const up = biomeAt(w, tx, ty - 1), dn = biomeAt(w, tx, ty + 1), lf = biomeAt(w, tx - 1, ty), rt = biomeAt(w, tx + 1, ty);
-        if (!isWet(up)) {
-          for (let i = 0; i < 16; i++) {
-            p.set(X + i, Y, OUTLINE);
-            for (let k = 1; k <= 3; k++) p.set(X + i, Y + k, bankColor(up));
-            if (i % 2 === 0) p.set(X + i, Y + 4, PAL.w3);
-            if ((i + 1) % 3 === 0) p.set(X + i, Y + 5, PAL.w2);
-          }
-        }
-        if (!isWet(dn))
-          for (let i = 0; i < 16; i++) {
-            p.set(X + i, Y + 15, i % 3 ? PAL.w3 : PAL.w2);
-            if (i % 2) p.set(X + i, Y + 14, PAL.w2);
-          }
-        if (!isWet(lf))
-          for (let i = 0; i < 16; i++) {
-            p.set(X, Y + i, OUTLINE);
-            p.set(X + 1, Y + i, i % 3 ? PAL.w3 : PAL.w2);
-            if (i % 2) p.set(X + 2, Y + i, PAL.w2);
-          }
-        if (!isWet(rt))
-          for (let i = 0; i < 16; i++) {
-            p.set(X + 15, Y + i, OUTLINE);
-            p.set(X + 14, Y + i, i % 3 ? PAL.w3 : PAL.w2);
-            if (i % 2) p.set(X + 13, Y + i, PAL.w2);
-          }
         continue;
       }
 
@@ -174,22 +228,22 @@ export function renderChunk(w: World, sprites: NatureSprites, cx: number, cy: nu
         for (let k = 0; k < 3; k++) {
           if (H(70 + k) > (b === Biome.Hills ? 0.3 : 0.55)) continue;
           const a = Math.floor(H(80 + k) * 12) + 2, c = Math.floor(H(90 + k) * 11) + 3;
-          p.set(X + a, Y + c, dark); p.set(X + a + 2, Y + c, dark); p.set(X + a + 1, Y + c + 1, dark);
-          p.set(X + a, Y + c - 1, lite); p.set(X + a + 2, Y + c - 1, lite);
+          setL(X + a, Y + c, dark); setL(X + a + 2, Y + c, dark); setL(X + a + 1, Y + c + 1, dark);
+          setL(X + a, Y + c - 1, lite); setL(X + a + 2, Y + c - 1, lite);
         }
         if (b === Biome.Grass && H(100) < 0.2 && decoAt(w, tx, ty) === Deco.None) {
           const a = Math.floor(H(101) * 10) + 3, c = Math.floor(H(102) * 10) + 3;
           const cols: RGB[] = [[250, 220, 90], [240, 110, 140], [250, 250, 250], [150, 140, 240]];
           const fc = cols[Math.floor(H(103) * 4)];
-          for (const [u, v] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) p.set(X + a + u, Y + c + v, fc);
-          p.set(X + a, Y + c, fc[0] === 250 && fc[1] === 220 ? [230, 120, 40] : [250, 200, 60]);
+          for (const [u, v] of [[0, -1], [-1, 0], [1, 0], [0, 1]]) setL(X + a + u, Y + c + v, fc);
+          setL(X + a, Y + c, fc[0] === 250 && fc[1] === 220 ? [230, 120, 40] : [250, 200, 60]);
         }
       }
       if (decoAt(w, tx, ty) === Deco.Reeds)
         for (let k = 0; k < 4; k++) {
           const a = X + 2 + Math.floor(H(110 + k) * 12), c = Y + 6 + Math.floor(H(120 + k) * 8);
-          for (let yy = 0; yy < 5; yy++) p.set(a, c - yy, yy === 4 ? [150, 110, 60] : [58, 100, 50]);
-          p.set(a + 1, c, [40, 70, 40]);
+          for (let yy = 0; yy < 5; yy++) setL(a, c - yy, yy === 4 ? [150, 110, 60] : [58, 100, 50]);
+          setL(a + 1, c, [40, 70, 40]);
         }
     }
   }
