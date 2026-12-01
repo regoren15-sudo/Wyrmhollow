@@ -1126,9 +1126,10 @@ function militaryTent(r: Rnd): Pix {
   return p.outlined();
 }
 
-function banditTent(r: Rnd): Pix {
-  const tones: [RGB, RGB][] = [[[96, 84, 72], [66, 58, 52]], [[110, 70, 60], [76, 48, 44]], [[84, 92, 70], [58, 64, 50]]];
-  const [l, d] = tones[ri(r, 0, 2)];
+function banditTent(r: Rnd, tiles = 1): Pix {
+  const tones: [RGB, RGB][] = [[[96, 84, 72], [66, 58, 52]], [[110, 70, 60], [76, 48, 44]], [[84, 92, 70], [58, 64, 50]], [[120, 104, 80], [86, 74, 58]]];
+  const [l, d] = tones[ri(r, 0, 3)];
+  if (tiles >= 2) return bigBanditTent(r, l, d);
   const p = new Pix(26, 19);
   for (let y = 0; y < 19; y++) { const hw = 1 + y * 0.66; for (let x = Math.floor(13 - hw); x <= Math.ceil(12 + hw); x++) p.set(x, y, (x * 3 + y * 5) % 17 === 0 ? dk(l, 0.8) : x < 13 ? l : d); }
   // patches sewn on
@@ -1136,6 +1137,25 @@ function banditTent(r: Rnd): Pix {
   // open flap with warm firelight inside
   for (let y = 9; y < 19; y++) { const hw = (y - 9) * 0.42; for (let x = Math.floor(13 - hw); x <= Math.ceil(12 + hw); x++) p.set(x, y, y > 15 ? [250, 170, 70] : y > 12 ? [200, 110, 50] : [90, 50, 40]); }
   p.rect(12, 0, 13, 1, [110, 72, 44]); p.rect(14, 0, 17, 2, BANDIT_RED);
+  return p.outlined();
+}
+
+/** A wider ridge tent for two or three. */
+function bigBanditTent(r: Rnd, l: RGB, d: RGB): Pix {
+  const W = 36, H = 22;
+  const p = new Pix(W, H);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const e = Math.abs(x - 18) * 0.62 + (x > 18 ? 0 : 0);
+      if (y < 4 + e * 0.25 || x < 1 || x > W - 2 || y < e - 6) continue;
+      let c: RGB = x < 18 ? l : d;
+      if ((x * 3 + y * 5) % 19 === 0) c = dk(c, 0.82);
+      p.set(x, y, c);
+    }
+  for (let y = 9; y < H; y++) { const hw = (y - 9) * 0.5; for (let x = Math.floor(18 - hw); x <= Math.ceil(17 + hw); x++) p.set(x, y, y > 17 ? [250, 170, 70] : y > 13 ? [200, 110, 50] : [80, 46, 40]); }
+  p.rect(5, 12, 8, 14, [150, 120, 80]);
+  p.rect(17, 0, 18, 4, [110, 72, 44]);
+  void r;
   return p.outlined();
 }
 
@@ -2058,6 +2078,156 @@ function tombstone(r: Rnd): Pix {
   return p.outlined();
 }
 
+
+// ------------------------------------------------------------------ curved fortifications
+/**
+ * One stake of a palisade: a sharpened log with bark shading lit from the left, two lashings at
+ * fixed heights above its foot (so neighbouring stakes join into bands that follow the curve).
+ */
+function stakeWood(v: number, flags: number): Pix {
+  const r = mulberry32(v * 7919 + 13);
+  if (flags & 1) { // fallen: lying in the grass
+    const len = 12 + Math.floor(r() * 6);
+    const p = new Pix(len, 4);
+    const c: RGB = pick(r, [[134, 94, 58], [118, 82, 52], [146, 104, 64]] as RGB[]);
+    for (let x = 0; x < len; x++) { p.set(x, 0, lt(c, 18)); p.set(x, 1, c); p.set(x, 2, dk(c, 0.75)); }
+    p.set(len - 1, 0, [0, 0, 0], 0); p.set(len - 1, 2, [0, 0, 0], 0); p.set(len - 1, 1, [196, 160, 110]);
+    for (let x = 1; x < len; x += 5) p.set(x, 3, [84, 124, 62]);
+    return p.outlined();
+  }
+  const w = 3 + (r() < 0.45 ? 1 : 0);
+  const h = 17 + Math.floor(r() * 5) + (flags & 4 ? 5 : 0);
+  const p = new Pix(w + 2, h);
+  const base: RGB = pick(r, [[134, 94, 58], [118, 82, 52], [146, 104, 64], [126, 92, 60], [110, 80, 54]] as RGB[]);
+  const lean = flags & 2 ? (r() < 0.5 ? -1 : 1) : 0;
+  for (let y = 0; y < h; y++) {
+    const off = lean && y < h * 0.55 ? lean * (y < h * 0.3 ? 2 : 1) : 0;
+    for (let k = 0; k < w; k++) {
+      let c: RGB = k === 0 ? lt(base, 20) : k === w - 1 ? dk(base, 0.7) : base;
+      if (hh(k, y, v) < 0.12) c = dk(c, 0.85); // bark
+      if (y >= h - 2) c = dk(c, 0.72); // damp foot
+      p.set(1 + k + off, y, c);
+    }
+  }
+  // pointed, pale-cut tip
+  for (let k = 0; k < w; k++) p.set(1 + k + (lean ? lean * 2 : 0), 0, [0, 0, 0], 0);
+  p.set(1 + Math.floor(w / 2) + (lean ? lean * 2 : 0), 0, [200, 166, 116]);
+  p.set(1 + (lean ? lean * 2 : 0), 1, [180, 142, 96]);
+  // lashings
+  for (const by of [h - 6, h - 14]) for (let k = 0; k < w + 2; k++) { p.set(k, by, [74, 54, 36]); p.set(k, by + 1, [58, 42, 30]); }
+  return p.outlined();
+}
+
+/** One block of a curved stone curtain wall: face, walkway lip, and every other one a merlon. */
+function stakeStone(v: number, flags: number): Pix {
+  const w = 6, merlon = v % 2 === 0, h = 30 + (merlon ? 5 : 0);
+  const p = new Pix(w, h);
+  const S: RGB[] = [[204, 198, 190], [170, 164, 160], [134, 130, 132], [100, 96, 104]];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const yy = y - (merlon ? 0 : 0);
+      let c = S[1];
+      if (y < (merlon ? 5 : 0)) c = x === 0 ? S[0] : x === w - 1 ? S[2] : S[1];          // merlon
+      else if (y < (merlon ? 9 : 4)) c = y === (merlon ? 5 : 0) ? S[0] : [214, 206, 192]; // walkway seen from above
+      else {
+        const row = Math.floor((yy + (v % 3)) / 5);
+        c = hh(Math.floor((x + row * 3 + v) / 4), row, 77) < 0.5 ? S[1] : [176, 168, 160];
+        if ((yy + (v % 3)) % 5 === 4) c = S[3];
+        if (x === w - 1) c = dk(c, 0.82);
+        if (y > h - 4) c = dk(c, 0.75);
+        if (hh(x, y, v + 9) < 0.03) c = [107, 134, 81]; // moss in the joints
+      }
+      p.set(x, y, c);
+    }
+  if (v % 7 === 3) { p.set(2, 16, S[3]); p.set(2, 17, S[3]); p.set(3, 16, S[3]); } // arrow slit
+  void flags;
+  return p;
+}
+
+// ------------------------------------------------------------------ bandit camp furniture
+function commandTent(r: Rnd): Pix {
+  const W = 50, H = 38;
+  const p = new Pix(W, H);
+  const cloth: RGB = pick(r, [[150, 40, 44], [110, 70, 56], [96, 84, 72]] as RGB[]);
+  const trim: RGB = [214, 186, 120];
+  // ridge tent seen at an angle: big roof, a front gable with the flap open
+  for (let y = 6; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const roofEdge = 6 + Math.abs(x - 25) * 0.45;
+      if (y < roofEdge && y < 22) continue;
+      if (y < 22) { // roof planes
+        let c: RGB = x < 25 ? lt(cloth, 14) : dk(cloth, 0.8);
+        if ((x + Math.floor(y / 2)) % 9 === 0) c = dk(c, 0.85);
+        p.set(x, y, c);
+      } else if (x >= 3 && x <= W - 4) { // walls
+        let c: RGB = x < 25 ? dk(cloth, 0.92) : dk(cloth, 0.72);
+        if (y === 22) c = trim;
+        p.set(x, y, c);
+      }
+    }
+  // front gable with the opening glowing from a lamp inside
+  for (let y = 12; y < H; y++) { const hw = (y - 12) * 0.55; for (let x = Math.floor(25 - hw); x <= Math.ceil(24 + hw); x++) p.set(x, y, y > 26 ? [250, 170, 70] : y > 20 ? [200, 110, 50] : [70, 40, 36]); }
+  for (let y = 12; y < H; y++) { const hw = (y - 12) * 0.55; p.set(Math.floor(25 - hw) - 1, y, trim); p.set(Math.ceil(24 + hw) + 1, y, dk(trim, 0.7)); }
+  // poles and a pennant
+  p.rect(24, 0, 25, 7, [96, 62, 40]); p.rect(26, 0, 31, 3, cloth); p.rect(26, 4, 28, 4, cloth);
+  return p.outlined();
+}
+
+function sacks(r: Rnd): Pix {
+  const p = new Pix(18, 12);
+  const sack = (cx: number, cy: number, rw: number, rhh: number) => {
+    const c: RGB = pick(r, [[196, 172, 124], [176, 150, 104], [210, 190, 140]] as RGB[]);
+    for (let y = -rhh; y <= rhh; y++) for (let x = -rw; x <= rw; x++) if ((x / rw) ** 2 + (y / rhh) ** 2 <= 1) p.set(cx + x, cy + y, x + y < -1 ? lt(c, 18) : x + y > 2 ? dk(c, 0.78) : c);
+    p.set(cx, cy - rhh - 1, dk(c, 0.7)); p.set(cx - 1, cy - rhh, dk(c, 0.6));
+  };
+  sack(5, 7, 4, 4); sack(12, 8, 4, 3); sack(9, 4, 3, 3);
+  return p.outlined();
+}
+
+function workbench(r: Rnd): Pix {
+  return strings([
+    "....s........k.",
+    "...sS..ddd..kk.",
+    "WWWWWWWWWWWWWWW",
+    "wwwwwwwwwwwwwww",
+    "d.d.........d.d",
+    "d.d..oOo....d.d",
+    "d.d..OoO....d.d",
+    "d.d.........d.d",
+  ], { ...WOOD, s: [200, 204, 214], S: [140, 144, 156], k: [70, 60, 60], o: [214, 170, 110], O: [176, 128, 78] });
+  void r;
+}
+
+function cage(r: Rnd): Pix {
+  const p = new Pix(16, 18);
+  p.rect(0, 0, 15, 1, WOOD.W); p.rect(0, 16, 15, 17, WOOD.d);
+  for (let x = 0; x < 16; x += 3) p.rect(x, 2, x, 15, x % 6 ? [96, 92, 100] : WOOD.d);
+  // something (someone?) inside
+  if (r() < 0.5) { p.rect(6, 9, 9, 15, [170, 120, 90]); p.rect(6, 6, 9, 9, [220, 180, 140]); }
+  else { p.rect(5, 12, 10, 15, [120, 100, 80]); p.set(10, 11, [120, 100, 80]); }
+  for (let x = 0; x < 16; x += 3) p.rect(x, 2, x, 15, x % 6 ? [110, 106, 116] : WOOD.d);
+  return p.outlined();
+}
+
+function leanTo(r: Rnd): Pix {
+  const W = 30, H = 22;
+  const p = new Pix(W, H);
+  const roof: RGB = pick(r, [[120, 100, 70], [96, 110, 70], [140, 110, 80]] as RGB[]);
+  for (let y = 0; y < 10; y++) for (let x = 0; x < W; x++) { let c: RGB = mix(lt(roof, 20), dk(roof, 0.8), y / 10); if ((x * 3 + y) % 7 === 0) c = dk(c, 0.8); p.set(x, y, c); }
+  p.rect(0, 9, W - 1, 9, dk(roof, 0.5));
+  for (const x of [2, W - 4]) p.rect(x, 10, x + 1, H - 1, WOOD.d);
+  p.rect(4, 14, W - 6, H - 1, [60, 48, 40]);
+  p.rect(6, 17, 12, H - 1, [176, 128, 78]); p.rect(15, 18, 22, H - 1, [196, 172, 124]); // crates and a sack in the dry
+  return p.outlined();
+}
+
+function meatRack(r: Rnd): Pix {
+  const p = new Pix(22, 20);
+  p.rect(1, 2, 2, 19, WOOD.d); p.rect(19, 2, 20, 19, WOOD.d); p.rect(0, 2, 21, 3, WOOD.W);
+  for (let x = 4; x < 18; x += 4) { const len = 5 + Math.floor(r() * 4); p.rect(x, 4, x + 1, 4 + len, [150, 60, 50]); p.set(x, 4 + len, [110, 40, 36]); p.set(x + 1, 5, [214, 120, 100]); }
+  return p.outlined();
+}
+
 // ------------------------------------------------------------------ registry
 export class BuildingSprites {
   private cache = new Map<string, HTMLCanvasElement>();
@@ -2071,6 +2241,15 @@ export class BuildingSprites {
 
   private key(s: Structure): string {
     return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}:${s.form ?? ''}:${s.ruined ? 'R' : ''}:${s.trade ?? ''}`;
+  }
+
+  private stakes = new Map<number, HTMLCanvasElement>();
+  /** Sprite for one post of a curved palisade or stone wall. */
+  stake(kind: number, variant: number, flags: number): HTMLCanvasElement {
+    const key = kind * 100000 + (variant % 64) * 16 + (flags & 7);
+    let c = this.stakes.get(key);
+    if (!c) { c = (kind === 1 ? stakeStone(variant % 64, flags) : stakeWood(variant % 64, flags)).toCanvas(); this.stakes.set(key, c); }
+    return c;
   }
 
   get(s: Structure): HTMLCanvasElement {
@@ -2111,7 +2290,7 @@ export class BuildingSprites {
       case 'statue': p = statue(); break;
       case 'windmill': p = windmill(); break;
       case 'lighthouse': p = lighthouse(); break;
-      case 'tent': p = themeName === 'military' ? militaryTent(r) : themeName === 'bandit' ? banditTent(r) : tent(r); break;
+      case 'tent': p = themeName === 'military' ? militaryTent(r) : themeName === 'bandit' ? banditTent(r, s.w) : tent(r); break;
       case 'wall': p = curtainWall(s.w); break;
       case 'wallv': p = curtainWallV(s.h); break;
       case 'watchtower': p = watchtower(r); break;
@@ -2141,6 +2320,12 @@ export class BuildingSprites {
       case 'tombstone': p = tombstone(r); break;
       case 'board': p = board(r); break;
       case 'brokencart': p = brokenCart(); break;
+      case 'commandtent': p = commandTent(r); break;
+      case 'sacks': p = sacks(r); break;
+      case 'workbench': p = workbench(r); break;
+      case 'cage': p = cage(r); break;
+      case 'leanto': p = leanTo(r); break;
+      case 'meatrack': p = meatRack(r); break;
       case 'debris': p = debris(r); break;
       case 'gatearch': p = gateArch(); break;
       case 'torch': p = torch(); break;

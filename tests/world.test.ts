@@ -226,3 +226,43 @@ describe('village life and places to explore', () => {
     expect(w.structures.filter((s) => s.kind === 'sign').length).toBeGreaterThan(w.pois.filter((p) => p.kind === 'village').length);
   });
 });
+
+describe('bandit camps', () => {
+  const w = generateWorld(42);
+  const camps = w.pois.filter((p) => p.kind === 'camp');
+
+  it('come in many different layouts', () => {
+    expect(camps.length).toBeGreaterThanOrEqual(8);
+    const shapes = new Set(camps.map((c) => c.style!.split('/')[0].replace(/^barrier\((.*)\)$/, '$1')));
+    expect(shapes.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it('have stakes along curves, solid where they stand', () => {
+    expect(w.stakes.length).toBeGreaterThan(300);
+    for (const s of w.stakes) {
+      if (s[4] & 1) continue; // fallen stakes lie in the grass
+      expect(w.solid[Math.floor(s[1]) * w.size + Math.floor(s[0])]).toBe(1);
+    }
+    // not grid-aligned: plenty of stakes sit at fractional positions
+    expect(w.stakes.filter((s) => Math.abs(s[0] - Math.round(s[0])) > 0.1).length).toBeGreaterThan(w.stakes.length / 3);
+  });
+
+  it('can be walked into from the start, and their fire and chests can be reached', () => {
+    const S = w.size, seen = new Uint8Array(S * S);
+    const q = [w.start.y * S + w.start.x];
+    seen[q[0]] = 1;
+    while (q.length) {
+      const i = q.pop()!, x = i % S, y = (i / S) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const nx = x + dx, ny = y + dy, k = ny * S + nx;
+        if (seen[k] || !canStep8(w, x, y, nx, ny)) continue;
+        seen[k] = 1; q.push(k);
+      }
+    }
+    const near = (x: number, y: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => seen[(y + dy) * S + x + dx]);
+    for (const c of camps) {
+      expect(near(c.x, c.y)).toBe(true);
+      for (const s of w.structures.filter((s) => s.kind === 'chest' && Math.hypot(s.x - c.x, s.y - c.y) < c.radius + 2)) expect(near(s.x, s.y)).toBe(true);
+    }
+  });
+});

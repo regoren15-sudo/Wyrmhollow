@@ -272,7 +272,7 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
   const ramp = new Uint8Array(n);
   const world: World = {
     seed, size, biome, deco, elevation, level, ramp,
-    paving: new Uint8Array(n), solid: new Uint8Array(n), pois: [], structures: [], roads: [], region, regions,
+    paving: new Uint8Array(n), solid: new Uint8Array(n), pois: [], structures: [], roads: [], stakes: [], region, regions,
     start: { x: size >> 1, y: size >> 1 },
   };
   // villages, castles, ruins... and the roads between them (also sets the start)

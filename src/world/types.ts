@@ -80,6 +80,11 @@ export interface World {
   structures: Structure[];
   /** Road and footpath centre lines (tile coordinates), used to draw them as smooth curves. */
   roads: RoadLine[];
+  /**
+   * Single posts of curved fortifications (palisade stakes, stone wall blocks), placed along real
+   * curves rather than tile edges. Each is drawn as its own sprite; the tile under its foot is solid.
+   */
+  stakes: Stake[];
   /** Region index per tile (255 = open sea). Each region has its own trees, houses and landmarks. */
   region: Uint8Array;
   regions: Region[];
@@ -104,6 +109,12 @@ export const enum Paving {
   /** Trodden yard in front of a house: bare earth, gravel and tufts. */
   Yard = 10,
 }
+
+/** [x, y] foot of the post in tile units (fractional), kind, variant, flags. */
+export type Stake = [number, number, StakeKind, number, number];
+export const enum StakeKind { Wood = 0, Stone = 1 }
+/** Stake flags. */
+export const STAKE_FALLEN = 1, STAKE_LEAN = 2, STAKE_TALL = 4;
 
 export interface RoadLine {
   kind: 'road' | 'track' | 'path';
@@ -141,6 +152,8 @@ export interface Poi {
   kind: PoiKind;
   /** Proper name (same in every language). */
   name: string;
+  /** Layout style the generator chose (e.g. a bandit camp's shape); informational. */
+  style?: string;
   x: number;
   y: number;
   /** Tiles from the centre that still count as "being there". */
@@ -165,7 +178,8 @@ export type StructureKind =
   | 'pillar' | 'chest' | 'palisade' | 'palisadev' | 'altar' | 'tombstone' | 'board'
   // bandit camps
   | 'gatearch' | 'torch' | 'lookout' | 'bonfire' | 'logseat' | 'table' | 'hiderack'
-  | 'brokencart' | 'debris' | 'fountain';
+  | 'brokencart' | 'debris' | 'fountain'
+  | 'commandtent' | 'sacks' | 'workbench' | 'cage' | 'leanto' | 'meatrack';
 
 export interface Structure {
   kind: StructureKind;

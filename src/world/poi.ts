@@ -1,7 +1,8 @@
 import { NameGen } from './names';
+import { P2, arcDist, inside as insideOutline, perimeter, radialOutline, resample } from './curves';
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
-import { Biome, Deco, Paving, Poi, PoiKind, Region, Structure, StructureKind, Trade, VillageTrait, World, doorOf, isBlockingDeco, isWalkable as isWalkableTile, isWaterBiome } from './types';
+import { Biome, Deco, Paving, Poi, PoiKind, Region, STAKE_FALLEN, STAKE_LEAN, STAKE_TALL, StakeKind, Structure, StructureKind, Trade, VillageTrait, World, canStep8, doorOf, isBlockingDeco, isWalkable as isWalkableTile, isWaterBiome } from './types';
 
 const pick = <T,>(r: () => number, a: T[]): T => a[Math.floor(r() * a.length)];
 
@@ -1097,52 +1098,9 @@ class Features {
         this.addPoi('ruins', x, y + 1, 6);
         continue;
       }
-      // bandit camps: a round stockade of sharpened stakes, a gate with torches and banners, a lookout
-      // tower, tents with firelight, a big fire with a cooking pot, a table, seats, hides drying, loot
+      // bandit camps: every one laid out differently (see banditCamp)
       if (count('camp') < 6 * s && (bb === Biome.Forest || bb === Biome.Hills || bb === Biome.Grass) && this.farFromPois(x, y, 32)
-          && this.flat(x, y, 5, [Biome.Forest, Biome.Grass, Biome.Hills])) {
-        this.clear(x, y, 7);
-        const RX = 5.3, RY = 4.3;
-        const inside = (tx: number, ty: number) => ((tx - x) / RX) ** 2 + ((ty - y) / RY) ** 2 <= 1;
-        const gateY = y + Math.floor(RY);
-        for (let ty = y - 5; ty <= y + 5; ty++)
-          for (let tx = x - 6; tx <= x + 6; tx++) {
-            if (!inside(tx, ty)) continue;
-            const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !inside(tx + dx, ty + dy));
-            if (!edge) { if (this.fits(tx, ty, 1, 1, L)) this.w.paving[this.i(tx, ty)] = Paving.Yard; continue; }
-            if (ty === gateY && Math.abs(tx - x) <= 1) continue; // the gateway
-            if (!this.fits(tx, ty, 1, 1, L)) continue;
-            // every piece shows its stakes; stacked pieces down the sides read as a curving wall
-            this.put('palisade', tx, ty, 1, 1, true, 0);
-          }
-        for (let tx = x - 1; tx <= x + 1; tx++) if (this.fits(tx, gateY, 1, 1, L)) this.w.paving[this.i(tx, gateY)] = Paving.Yard;
-        { const g = this.put('gatearch', x - 1, gateY, 3, 1, false, 0); g.theme = 'bandit'; }
-        const at = (k: StructureKind, ox: number, oy: number, w = 1, h = 1, theme?: string) => {
-          for (let yy = oy; yy < oy + h; yy++) for (let xx = ox; xx < ox + w; xx++) if (this.inb(xx, yy) && this.w.paving[this.i(xx, yy)] === Paving.Yard) this.w.paving[this.i(xx, yy)] = Paving.None;
-          if (!this.fits(ox, oy, w, h, L)) {
-            for (let yy = oy; yy < oy + h; yy++) for (let xx = ox; xx < ox + w; xx++) if (this.inb(xx, yy) && !this.w.solid[this.i(xx, yy)] && inside(xx, yy)) this.w.paving[this.i(xx, yy)] = Paving.Yard;
-            return false;
-          }
-          const st = this.put(k, ox, oy, w, h);
-          if (theme) st.theme = theme;
-          for (let yy = oy; yy < oy + h; yy++) for (let xx = ox; xx < ox + w; xx++) this.w.paving[this.i(xx, yy)] = Paving.Yard;
-          return true;
-        };
-        at('torch', x - 2, gateY + 1); at('torch', x + 2, gateY + 1);
-        at('banner', x - 3, gateY + 1, 1, 1, 'bandit');
-        at('bonfire', x, y);
-        for (const [dx, dy] of [[2, -2], [1, -3], [-4, -1], [2, -3], [-3, -3]]) if (at('lookout', x + dx, y + dy, 2, 1)) break;
-        at('tent', x - 3, y - 2, 1, 1, 'bandit'); at('tent', x - 3, y + 1, 1, 1, 'bandit'); at('tent', x + 3, y + 1, 1, 1, 'bandit');
-        at('hiderack', x - 1, y - 3, 2, 1);
-        at('table', x - 1, y + 2); at('logseat', x + 1, y + 1); at('logseat', x - 2, y);
-        at('weaponrack', x + 3, y - 1); at('chest', x + 2, y + 2); at('crate', x + 4, y); at('barrel', x - 4, y - 1);
-        at('banner', x, y - 4, 1, 1, 'bandit');
-        // a warning outside: bones on the path, a skull on a stake
-        if (this.fits(x + 2, gateY + 3, 1, 1, L)) this.w.deco[this.i(x + 2, gateY + 3)] = Deco.Bones;
-        if (this.fits(x - 3, gateY + 3, 1, 1, L)) this.w.deco[this.i(x - 3, gateY + 3)] = Deco.Bones;
-        this.addPoi('camp', x, gateY + 1, 7);
-        continue;
-      }
+          && this.flat(x, y, 2, [Biome.Forest, Biome.Grass, Biome.Hills]) && this.banditCamp(x, y)) continue;
       // ancient temples: an altar with runes inside a ring of columns, a weathered statue behind
       if (count('temple') < 4 * s && (bb === Biome.Forest || bb === Biome.Grass || bb === Biome.Hills || bb === Biome.Desert || bb === Biome.Snow) && L >= 1
           && this.farFromPois(x, y, 40) && this.flat(x, y, 4, [Biome.Forest, Biome.Grass, Biome.Hills, Biome.Desert, Biome.Snow, Biome.Sand])) {
@@ -1226,7 +1184,8 @@ class Features {
   private trails(): void {
     const WILD: PoiKind[] = ['ruins', 'cave', 'mine', 'camp', 'temple', 'tower', 'stones', 'oldoak', 'shrine', 'totems', 'obelisk', 'cairn'];
     for (const poi of this.w.pois) {
-      if (!WILD.includes(poi.kind) || hash2(poi.x, poi.y, this.w.seed, 88) < 0.4) continue;
+      const entry = this.campEntry.get(poi.id);
+      if (!WILD.includes(poi.kind) || (!entry && hash2(poi.x, poi.y, this.w.seed, 88) < 0.4)) continue;
       // nearest road within reach
       let best: Pt | null = null, bd = Infinity;
       for (let y = poi.y - 30; y <= poi.y + 30; y += 1)
@@ -1236,7 +1195,7 @@ class Features {
           if (d < bd) { bd = d; best = { x, y }; }
         }
       if (!best || bd < 6) continue;
-      let start: Pt = { x: poi.x, y: poi.y };
+      let start: Pt = entry ?? { x: poi.x, y: poi.y };
       if (!isWalkableTile(this.w, start.x, start.y)) {
         const alt = [[0, 1], [1, 0], [-1, 0], [0, 2], [1, 1], [-1, 1]].map(([dx, dy]) => ({ x: poi.x + dx, y: poi.y + dy })).find((q) => isWalkableTile(this.w, q.x, q.y));
         if (!alt) continue;
@@ -1281,6 +1240,294 @@ class Features {
       this.put('chest', x, y, 1, 1);
       chests++;
     }
+  }
+
+
+  // ------------------------------------------------------------------ bandit camps
+  private campEntry = new Map<number, Pt>();
+
+  /**
+   * A bandit camp. The outline is a real curve or polygon (circle, oval, stretched, organic blob,
+   * horseshoe, polygon...), stakes stand along it every 3 pixels, cliffs, water and rock walls
+   * close it where they happen to be, and the inside is laid out around the outline: a fire that
+   * need not be central, a command tent away from the gate, tents along the wall, a lookout,
+   * stores and trade clutter fitting the band's purpose. Every placement keeps the gate, the fire
+   * and anything you can use reachable. Returns false if the spot does not suit a camp.
+   */
+  private banditCamp(x0: number, y0: number): boolean {
+    const L = this.lv(x0, y0);
+    const R0 = this.rnd();
+    const ARCH = ['circle', 'oval', 'stretched', 'organic', 'horseshoe', 'polygon', 'damaged', 'makeshift'] as const;
+    type Arch = (typeof ARCH)[number] | 'barrier';
+    let arch: Arch = ARCH[Math.floor(this.rnd() * ARCH.length)];
+    const size = arch === 'makeshift' ? 3 : 3.8 + R0 * 3.4; // radius in tiles
+    const rot = this.rnd() * Math.PI;
+    const ph = [this.rnd() * 6.3, this.rnd() * 6.3, this.rnd() * 6.3];
+    const offX = (this.rnd() - 0.5) * 1.4, offY = (this.rnd() - 0.5) * 1.0;
+    const cx = x0 + 0.5 + offX, cy = y0 + 0.5 + offY;
+    let outline: P2[];
+    switch (arch) {
+      case 'oval': outline = radialOutline(cx, cy, size * 1.3, size * 0.8, rot, (a) => 1 + 0.04 * Math.sin(3 * a + ph[0])); break;
+      case 'stretched': outline = radialOutline(cx, cy, size * 1.65, size * 0.68, rot, (a) => 1 + 0.12 * Math.sin(2 * a + ph[0]) + 0.08 * Math.sin(5 * a + ph[1])); break;
+      case 'organic': outline = radialOutline(cx, cy, size * 1.1, size * 0.95, rot, (a) => 1 + 0.2 * Math.sin(a + ph[0]) + 0.14 * Math.sin(2 * a + ph[1]) + 0.08 * Math.sin(4 * a + ph[2])); break;
+      case 'polygon': {
+        const k = 5 + Math.floor(this.rnd() * 4), corners: P2[] = [];
+        for (let i = 0; i < k; i++) {
+          const a = (i / k) * Math.PI * 2 + (this.rnd() - 0.5) * (Math.PI / k) + rot;
+          const r = size * (0.85 + this.rnd() * 0.3);
+          corners.push([cx + Math.cos(a) * r * 1.1, cy + Math.sin(a) * r * 0.9]);
+        }
+        outline = corners;
+        break;
+      }
+      default: outline = radialOutline(cx, cy, size, size * (arch === 'makeshift' ? 0.85 : 0.97), rot, (a) => 1 + 0.03 * Math.sin(4 * a + ph[0]));
+    }
+    const P = perimeter(outline);
+    const stepW = 3 / 16;
+    const samples = resample(outline, stepW);
+    // what can carry a stake, and what closes the camp by itself (cliff, water, rock)?
+    let natural = 0, blocked = 0;
+    const wallOk: boolean[] = samples.map(({ p }) => {
+      const tx = Math.floor(p[0]), ty = Math.floor(p[1]);
+      if (!this.inb(tx, ty, 3)) { blocked++; return false; }
+      const i = this.i(tx, ty), bb = this.w.biome[i];
+      if (isWaterBiome(bb) || bb === Biome.Mountain || bb === Biome.Ford || this.w.level[i] !== L || this.w.deco[i] === Deco.Peak) { natural++; return false; }
+      if (this.w.solid[i] || this.w.paving[i]) { blocked++; return false; }
+      return true;
+    });
+    if (blocked > samples.length * 0.12) return false;
+    const baseShape = arch;
+    if (natural > samples.length * 0.2 && arch !== 'makeshift') arch = 'barrier';
+    if (natural > samples.length * 0.6) return false;
+    // interior tiles
+    const minX = Math.floor(Math.min(...outline.map((q) => q[0]))) - 2, maxX = Math.ceil(Math.max(...outline.map((q) => q[0]))) + 2;
+    const minY = Math.floor(Math.min(...outline.map((q) => q[1]))) - 2, maxY = Math.ceil(Math.max(...outline.map((q) => q[1]))) + 2;
+    if (!this.inb(minX, minY, 3) || !this.inb(maxX, maxY, 3)) return false;
+    const interior: Pt[] = [];
+    for (let ty = minY; ty <= maxY; ty++)
+      for (let tx = minX; tx <= maxX; tx++)
+        if (insideOutline(outline, tx + 0.5, ty + 0.5) && this.fits(tx, ty, 1, 1, L)) interior.push({ x: tx, y: ty });
+    if (interior.length < (arch === 'makeshift' ? 12 : 26)) return false;
+
+    // the gate faces the nearest road if there is one, otherwise any open side
+    let gateDir = this.rnd() * Math.PI * 2;
+    let bestRoad = Infinity;
+    for (let ty = y0 - 26; ty <= y0 + 26; ty += 2)
+      for (let tx = x0 - 26; tx <= x0 + 26; tx += 2)
+        if (this.inb(tx, ty) && this.w.paving[this.i(tx, ty)] === Paving.Road) { const d = Math.hypot(tx - cx, ty - cy); if (d < bestRoad) { bestRoad = d; gateDir = Math.atan2(ty - cy, tx - cx); } }
+    // the stake nearest to that direction that can actually stand is the middle of the gate
+    let gi = 0, gd = Infinity;
+    samples.forEach(({ p }, i) => {
+      if (!wallOk[i]) return;
+      const d = Math.abs(Math.atan2(Math.sin(Math.atan2(p[1] - cy, p[0] - cx) - gateDir), Math.cos(Math.atan2(p[1] - cy, p[0] - cx) - gateDir)));
+      if (d < gd) { gd = d; gi = i; }
+    });
+    const gateS = samples[gi].s, gateP = samples[gi].p;
+    const gateHalf = arch === 'horseshoe' ? P * 0.16 : 1.25;
+    // gaps in a damaged stockade
+    const gaps: [number, number][] = [];
+    if (arch === 'damaged') for (let k = 0; k < 1 + Math.floor(this.rnd() * 3); k++) gaps.push([this.rnd() * P, 0.6 + this.rnd() * 1.6]);
+    // a makeshift camp only has a short windbreak behind it
+    const windbreak = arch === 'makeshift' ? [((gateS + P / 2) % P), P * (0.12 + this.rnd() * 0.1)] : null;
+
+    // stakes
+    const camp = this.w.pois.length;
+    const before = this.w.stakes.length;
+    samples.forEach(({ p, s: arc }, i) => {
+      if (!wallOk[i]) return;
+      if (arcDist(arc, gateS, P) < gateHalf) return;
+      if (windbreak && arcDist(arc, windbreak[0], P) > windbreak[1]) return;
+      const gap = gaps.find(([g, w]) => arcDist(arc, g, P) < w);
+      const v = Math.floor(hash2(Math.round(p[0] * 16), Math.round(p[1] * 16), this.w.seed, 140) * 64);
+      let flags = hash2(i, camp, this.w.seed, 141) < 0.08 ? STAKE_TALL : 0;
+      if (gap) {
+        // broken: a few stakes lie in the grass, others lean
+        if (hash2(i, camp, this.w.seed, 142) < 0.25) this.w.stakes.push([p[0] + 0.15, p[1] + 0.3, StakeKind.Wood, v, STAKE_FALLEN]);
+        return;
+      }
+      if (gaps.some(([g, w]) => arcDist(arc, g, P) < w + 0.4) || hash2(i, camp, this.w.seed, 143) < 0.04) flags |= STAKE_LEAN;
+      this.w.stakes.push([p[0], p[1], StakeKind.Wood, v, flags]);
+    });
+    // collision follows the stakes themselves
+    const wallTiles: number[] = [];
+    for (let k = before; k < this.w.stakes.length; k++) {
+      const st = this.w.stakes[k];
+      if (st[4] & STAKE_FALLEN) continue;
+      const i = this.i(Math.floor(st[0]), Math.floor(st[1]));
+      if (!this.w.solid[i]) { this.w.solid[i] = 1; wallTiles.push(i); }
+      if (this.w.deco[i] !== Deco.Peak) this.w.deco[i] = Deco.None;
+    }
+    // clear growth inside, and the trees and rocks just outside the stockade
+    for (let ty = minY - 1; ty <= maxY + 1; ty++)
+      for (let tx = minX - 1; tx <= maxX + 1; tx++) {
+        const i = this.i(tx, ty);
+        if (this.w.deco[i] === Deco.Peak) continue;
+        const inn = insideOutline(outline, tx + 0.5, ty + 0.5);
+        if (inn || isBlockingDeco(this.w.deco[i])) this.w.deco[i] = inn && hash2(tx, ty, this.w.seed, 144) < 0.06 ? Deco.TallGrass : Deco.None;
+      }
+
+    // gate: an inside tile and an outside tile in line with the gate
+    const ux = (gateP[0] - cx) / Math.hypot(gateP[0] - cx, gateP[1] - cy), uy = (gateP[1] - cy) / Math.hypot(gateP[0] - cx, gateP[1] - cy);
+    const gin = { x: Math.floor(gateP[0] - ux * 1.5), y: Math.floor(gateP[1] - uy * 1.5) };
+    const gout = { x: Math.floor(gateP[0] + ux * 1.8), y: Math.floor(gateP[1] + uy * 1.8) };
+    for (const t of [gin, gout, { x: Math.floor(gateP[0]), y: Math.floor(gateP[1]) }]) { const i = this.i(t.x, t.y); if (this.w.solid[i] && wallTiles.includes(i)) this.w.solid[i] = 0; }
+    // gate posts and torches never stand in the doorway
+    const interiorSet = new Set(interior.map((q) => this.i(q.x, q.y)));
+
+    // reachability inside the camp's box, from outside the gate
+    const reach = (): Set<number> => {
+      const seen = new Set<number>([this.i(gout.x, gout.y)]);
+      const st = [gout];
+      while (st.length) {
+        const c = st.pop()!;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const nx = c.x + dx, ny = c.y + dy;
+          if (nx < minX - 3 || nx > maxX + 3 || ny < minY - 3 || ny > maxY + 3) continue;
+          const k = this.i(nx, ny);
+          if (seen.has(k) || !canStep8(this.w, c.x, c.y, nx, ny)) continue;
+          seen.add(k); st.push({ x: nx, y: ny });
+        }
+      }
+      return seen;
+    };
+    // the way in must work; if a stake shadow blocks it, open the line from the gate to the middle
+    if (!reach().has(this.i(gin.x, gin.y))) {
+      for (let t = 0; t <= 3; t += 0.25) {
+        const i = this.i(Math.floor(gateP[0] + ux * (t - 1.5)), Math.floor(gateP[1] + uy * (t - 1.5)));
+        if (wallTiles.includes(i)) this.w.solid[i] = 0;
+      }
+    }
+    if (!reach().has(this.i(gin.x, gin.y))) { this.undoCamp(before, wallTiles); return false; }
+    // stakes standing on a tile that had to be opened for the gate are taken down
+    for (let k = this.w.stakes.length - 1; k >= before; k--) {
+      const st = this.w.stakes[k];
+      if (!(st[4] & STAKE_FALLEN) && !this.w.solid[this.i(Math.floor(st[0]), Math.floor(st[1]))]) this.w.stakes.splice(k, 1);
+    }
+
+    // ---- interior layout
+    const access: Pt[] = [gin];
+    const free = (t: Pt) => interiorSet.has(this.i(t.x, t.y)) && !this.w.solid[this.i(t.x, t.y)];
+    const wallDist = (t: Pt) => {
+      let d = Infinity;
+      for (let k = before; k < this.w.stakes.length; k += 2) d = Math.min(d, Math.hypot(this.w.stakes[k][0] - t.x - 0.5, this.w.stakes[k][1] - t.y - 0.5));
+      return d;
+    };
+    const edgeDist = (t: Pt) => {
+      let d = Infinity;
+      for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) if (!interiorSet.has(this.i(t.x + dx, t.y + dy))) d = Math.min(d, Math.hypot(dx, dy));
+      return d;
+    };
+    const wd = new Map(interior.map((t) => [this.i(t.x, t.y), arch === 'makeshift' ? Math.min(3, edgeDist(t)) : Math.min(wallDist(t), edgeDist(t) + 0.3)]));
+    // a corridor from the gate towards the fire stays clear
+    const reserved = new Set<number>();
+    const placed: Structure[] = [];
+    const tryPut = (kind: StructureKind, tx: number, ty: number, w: number, h: number, theme?: string, front = false): Structure | null => {
+      for (let yy = ty; yy < ty + h; yy++) for (let xx = tx; xx < tx + w; xx++) if (!free({ x: xx, y: yy }) || reserved.has(this.i(xx, yy))) return null;
+      // wide sprites (tents, shelters, the tower) need elbow room so they do not overlap their neighbours
+      if (['tent', 'commandtent', 'leanto', 'lookout', 'hiderack', 'laundry', 'wagon'].includes(kind)) {
+        for (let yy = ty - 1; yy <= ty + h - 1; yy++) for (const xx of [tx - 1, tx + w]) {
+          const i = this.i(xx, yy);
+          if (this.w.solid[i] && !wallTiles.includes(i)) return null;
+        }
+        for (let xx = tx; xx < tx + w; xx++) if (this.w.solid[this.i(xx, ty - 1)] && !wallTiles.includes(this.i(xx, ty - 1))) return null;
+      }
+      const frontT = { x: tx + Math.floor(w / 2), y: ty + h };
+      if (front && (!free(frontT) || reserved.has(this.i(frontT.x, frontT.y)) === false && false)) return null;
+      const st = this.put(kind, tx, ty, w, h);
+      if (theme) st.theme = theme;
+      const r = reach();
+      const ok = access.every((a) => r.has(this.i(a.x, a.y))) && (!front || r.has(this.i(frontT.x, frontT.y)));
+      if (!ok) {
+        this.w.structures.pop();
+        for (let yy = ty; yy < ty + h; yy++) for (let xx = tx; xx < tx + w; xx++) this.w.solid[this.i(xx, yy)] = 0;
+        return null;
+      }
+      if (front) access.push(frontT);
+      placed.push(st);
+      return st;
+    };
+    const pickSpot = (score: (t: Pt) => number, tries: number, fn: (t: Pt) => boolean): boolean => {
+      const c = interior.map((t) => ({ t, s: score(t) + this.rnd() * 0.8 })).sort((p, q) => q.s - p.s);
+      for (let k = 0; k < Math.min(tries, c.length); k++) if (fn(c[k].t)) return true;
+      return false;
+    };
+    // the fire: somewhere open, rarely dead centre
+    let fire: Pt = gin;
+    const edgy = (t: Pt) => [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]].some(([dx, dy]) => !interiorSet.has(this.i(t.x + dx, t.y + dy)));
+    pickSpot((t) => Math.min(3, wd.get(this.i(t.x, t.y))!) + (Math.hypot(t.x - gin.x, t.y - gin.y) > 2 ? 0.5 : -2) - (edgy(t) ? 3 : 0), 20, (t) => {
+      if (!tryPut('bonfire', t.x, t.y, 1, 1)) return false;
+      fire = t;
+      // the fire must stay reachable from at least the sides you can actually get to now
+      const r = reach();
+      for (const [dx, dy] of [[0, 1], [1, 0], [-1, 0], [0, -1]]) { const a = { x: t.x + dx, y: t.y + dy }; if (r.has(this.i(a.x, a.y))) access.push(a); }
+      return true;
+    });
+    // keep the line from the gate to the fire open
+    for (let k = 0; k <= 12; k++) {
+      const f = k / 12;
+      reserved.add(this.i(Math.round(gin.x + (fire.x - gin.x) * f), Math.round(gin.y + (fire.y - gin.y) * f)));
+    }
+    const purpose = (['raiders', 'smugglers', 'hunters', 'warband'] as const)[Math.floor(this.rnd() * 4)];
+    const big = interior.length > 60;
+    // command tent: far from the gate, back to the wall
+    if (arch !== 'makeshift' && interior.length > 40)
+      pickSpot((t) => Math.hypot(t.x - gin.x, t.y - gin.y) * 0.4 - Math.abs(wd.get(this.i(t.x, t.y))! - 2.2), 30, (t) => !!tryPut('commandtent', t.x - 1, t.y - 1, 3, 2, 'bandit', true));
+    // lookout tower: by the wall, near the gate for a warband, anywhere along it otherwise
+    if (arch !== 'makeshift' && (big || purpose === 'warband' || this.rnd() < 0.6))
+      pickSpot((t) => -Math.abs(wd.get(this.i(t.x, t.y))! - 1.1) * 2 - (purpose === 'warband' ? Math.hypot(t.x - gin.x, t.y - gin.y) * 0.3 : 0), 30, (t) => !!tryPut('lookout', t.x, t.y, 2, 1));
+    // tents of different sizes, mostly along the wall
+    const nTents = Math.max(2, Math.min(7, Math.round(interior.length / 16)));
+    for (let k = 0; k < nTents; k++) {
+      const w = this.rnd() < 0.4 ? 2 : 1;
+      pickSpot((t) => -Math.abs(wd.get(this.i(t.x, t.y))! - 1.6) - (Math.hypot(t.x - fire.x, t.y - fire.y) < 2 ? 3 : 0), 25, (t) => !!tryPut('tent', t.x, t.y, w, 1, 'bandit', true));
+    }
+    // seats round the fire (not on the way in)
+    for (const [dx, dy] of this.shuffle([[-2, 0], [2, 0], [0, 2], [-1, -2], [1, 2], [2, -1]] as [number, number][]).slice(0, 2 + Math.floor(this.rnd() * 2)))
+      tryPut(this.rnd() < 0.8 ? 'logseat' : 'table', fire.x + dx, fire.y + dy, 1, 1);
+    // stores and the band's trade
+    const LOOT: Record<typeof purpose, StructureKind[]> = {
+      raiders: ['weaponrack', 'cage', 'chest', 'crate', 'barrel', 'sacks', 'woodpile'],
+      smugglers: ['crate', 'crate', 'sacks', 'barrel', 'barrel', 'chest', 'chest', 'wagon'],
+      hunters: ['hiderack', 'meatrack', 'cage', 'woodpile', 'sacks', 'barrel', 'chest'],
+      warband: ['weaponrack', 'weaponrack', 'target', 'banner', 'leanto', 'crate', 'chest'],
+    };
+    const extra: StructureKind[] = ['woodpile', 'laundry', 'workbench', 'leanto', 'barrel', 'sacks', 'hiderack'];
+    const items = [...LOOT[purpose], ...this.shuffle(extra).slice(0, 1 + Math.floor(interior.length / 30))];
+    for (const kind of items) {
+      const w = kind === 'wagon' || kind === 'leanto' || kind === 'hiderack' || kind === 'laundry' ? 2 : 1;
+      const front = kind === 'chest' || kind === 'cage' || kind === 'workbench';
+      pickSpot((t) => -Math.abs(wd.get(this.i(t.x, t.y))! - 1.2) * (kind === 'banner' ? 0 : 1), 25, (t) => !!tryPut(kind, t.x, t.y, w, 1, kind === 'banner' ? 'bandit' : undefined, front));
+    }
+    // the gate itself: an arch when it faces north or south, posts and torches otherwise
+    const southish = Math.abs(uy) > 0.7;
+    const gt = { x: Math.floor(gateP[0]), y: Math.floor(gateP[1]) };
+    if (arch !== 'makeshift' && arch !== 'horseshoe' && southish && uy > 0) { const g = this.put('gatearch', gt.x - 1, gt.y, 3, 1, false, 0); g.theme = 'bandit'; }
+    for (const side of [-1, 1]) {
+      const t = { x: Math.round(gateP[0] + ux * 1.2 - uy * side * 1.6 - 0.5), y: Math.round(gateP[1] + uy * 1.2 + ux * side * 1.6 - 0.5) };
+      if (this.fits(t.x, t.y, 1, 1, L) && !this.w.solid[this.i(t.x, t.y)]) this.put('torch', t.x, t.y, 1, 1);
+    }
+    if (this.rnd() < 0.7) { const t = { x: gout.x + (this.rnd() < 0.5 ? -2 : 2), y: gout.y }; if (this.fits(t.x, t.y, 1, 1, L)) { const b = this.put('banner', t.x, t.y, 1, 1); b.theme = 'bandit'; } }
+    // a warning on the way in
+    for (const d of [2.5, 3.5]) { const t = { x: Math.floor(gateP[0] + ux * d + (this.rnd() - 0.5) * 2), y: Math.floor(gateP[1] + uy * d) }; if (this.fits(t.x, t.y, 1, 1, L)) this.w.deco[this.i(t.x, t.y)] = Deco.Bones; }
+
+    // trodden earth inside, patchy: grass survives near the wall and in odd corners
+    for (const t of interior) {
+      const i = this.i(t.x, t.y);
+      if (this.w.solid[i] || this.w.paving[i]) continue;
+      const nearWall = wd.get(i)! < 1.3;
+      if (hash2(t.x, t.y, this.w.seed, 145) < (nearWall ? 0.45 : 0.85)) this.w.paving[i] = Paving.Yard;
+    }
+    for (const t of [gin, gout, { x: Math.floor(gateP[0]), y: Math.floor(gateP[1]) }]) { const i = this.i(t.x, t.y); if (!this.w.solid[i] && !this.w.paving[i]) this.w.paving[i] = Paving.Yard; }
+
+    const poi = this.addPoi('camp', fire.x, fire.y, Math.max(5, Math.round(size + 1)));
+    poi.style = arch === 'barrier' ? `barrier(${baseShape})/${purpose}` : `${arch}/${purpose}`;
+    this.campEntry.set(poi.id, gout);
+    return true;
+  }
+
+  private undoCamp(before: number, wallTiles: number[]): void {
+    this.w.stakes.length = before;
+    for (const i of wallTiles) this.w.solid[i] = 0;
   }
 
   // ------------------------------------------------------------------ regional landmarks

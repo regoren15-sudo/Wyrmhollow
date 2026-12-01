@@ -399,6 +399,27 @@ function alphaOf(img: HTMLCanvasElement): Uint8Array {
   return a;
 }
 
+const stakeIndex = new WeakMap<World, Map<string, number[]>>();
+/** Indices of the stakes whose sprite may reach into chunk (cx, cy). */
+function stakesNear(w: World, cx: number, cy: number): number[] {
+  if (!w.stakes?.length) return [];
+  let idx = stakeIndex.get(w);
+  if (!idx) {
+    idx = new Map();
+    w.stakes.forEach((st, k) => {
+      const x0 = Math.floor((st[0] - 1) / CHUNK), x1 = Math.floor((st[0] + 1) / CHUNK);
+      const y0 = Math.floor((st[1] - 0.5) / CHUNK), y1 = Math.floor((st[1] + 3) / CHUNK);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const key = `${x},${y}`;
+        if (!idx!.has(key)) idx!.set(key, []);
+        idx!.get(key)!.push(k);
+      }
+    });
+    stakeIndex.set(w, idx);
+  }
+  return idx.get(`${cx},${cy}`) ?? [];
+}
+
 // ------------------------------------------------------------------ man-made ground
 
 const structIndex = new WeakMap<World, Map<string, Structure[]>>();
@@ -812,7 +833,8 @@ export function chunkLights(w: World, buildings: BuildingSprites, cx: number, cy
     if (st.kind === 'shrine') out.glows.push([left + 11, top + 13, 10]);
     if (st.kind === 'torch') out.glows.push([left + 3, top + 2, 20, 1]);
     if (st.kind === 'bonfire') out.glows.push([left + 16, top + 12, 40, 1]);
-    if (st.kind === 'tent' && st.theme === 'bandit') out.glows.push([left + 14, top + 16, 12]);
+    if (st.kind === 'tent' && st.theme === 'bandit') out.glows.push([left + Math.round(m.w / 2), top + m.h - 4, 12]);
+    if (st.kind === 'commandtent') out.glows.push([left + 26, top + 30, 16]);
   }
   return out;
 }
@@ -1071,7 +1093,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
   const BUILDING = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'ruins', 'well', 'statue', 'stall', 'tent', 'stable', 'sawmill', 'mine', 'fishrack', 'nets', 'logpile', 'scarecrow',
     'wall', 'wallv', 'watchtower', 'guardhouse', 'wagon', 'banner', 'menhir', 'shrine', 'obelisk', 'totem', 'oldoak', 'cairn', 'target', 'weaponrack',
     'shed', 'laundry', 'coop', 'beehive', 'pillar', 'palisade', 'palisadev', 'altar', 'tombstone',
-    'gatearch', 'lookout', 'bonfire', 'hiderack', 'table', 'board']);
+    'gatearch', 'lookout', 'bonfire', 'hiderack', 'table', 'board', 'commandtent', 'leanto', 'cage', 'meatrack', 'workbench']);
   for (const st of structuresNear(w, cx, cy)) {
     const img = buildings.get(st);
     const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
@@ -1084,6 +1106,15 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
       shadow,
       foot: st.h * TILE,
     });
+  }
+
+  // curved palisades and walls: every post is its own object, so they sort and overlap correctly
+  for (const k of stakesNear(w, cx, cy)) {
+    const [sx, sy, kind, v, flags] = w.stakes[k];
+    const img = buildings.stake(kind, v, flags);
+    const fx = Math.round(sx * TILE), fy = Math.round(sy * TILE);
+    const fallen = (flags & 1) !== 0;
+    objs.push({ img, x: fx - (img.width >> 1) - ox, y: fy + 1 - img.height - oy, top: (fallen ? fy : Math.floor(sy) * TILE) - oy, shadow: fallen ? 'none' : 'tree' });
   }
 
   // ---- shadows (light comes from the upper left, so shadows fall right and down)
