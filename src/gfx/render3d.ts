@@ -142,93 +142,109 @@ function merlons(vols: Vol[], v: Vol): Vol[] {
 }
 
 // ------------------------------------------------------------------ materials
-function wallColor(v: Vol, u: number, vv: number, seed: number, wear: number): RGB {
+/**
+ * Pattern sizes are given in face units (pixels on the wall); su/sv say how many face units one
+ * screen pixel spans here. Joints are made at least one screen pixel wide and blocks at least a
+ * few pixels long, so a wall turned away from us keeps crisp, readable courses instead of noise.
+ */
+function wallColor(v: Vol, u: number, vv: number, seed: number, wear: number, su: number, sv: number): RGB {
   const base = v.tint as RGB;
   const U = Math.floor(u), Vv = Math.floor(vv);
+  const jw = Math.max(1, Math.ceil(su - 0.15)), jh = Math.max(1, Math.ceil(sv - 0.15));
+  const blk = (n: number) => Math.max(n, Math.ceil(n * su * 0.8)); // block length in face units
+  const mod = (a: number, n: number) => ((a % n) + n) % n;
   let c: RGB = base;
   switch (v.wall) {
     case 'plank': case 'painted': {
-      const row = Math.floor(Vv / 3), ly = ((Vv % 3) + 3) % 3;
-      const len = 9 + Math.floor(hh(row, 1, seed) * 10), shift = Math.floor(hh(row, 0, seed) * 17);
-      const board = Math.floor((U + shift) / len), bx = (((U + shift) % len) + len) % len;
-      c = dk(base, 0.9 + hh(board, row, seed + 3) * 0.16);
-      if (ly === 0) c = dk(base, 0.68); else if (ly === 2) c = lt(c, 6);
-      if (bx === 0) c = dk(base, 0.74);
-      if (v.wall === 'painted' && hh(U >> 1, Vv >> 1, seed + 9) < 0.03) c = mix(c, [150, 120, 96], 0.5);
+      const rh = Math.max(3, Math.ceil(3 * sv)), row = Math.floor(Vv / rh), ly = mod(Vv, rh);
+      const len = blk(9 + Math.floor(hh(row, 1, seed) * 10)), shift = Math.floor(hh(row, 0, seed) * 17);
+      const board = Math.floor((U + shift) / len), bx = mod(U + shift, len);
+      c = dk(base, 0.93 + hh(board, row, seed + 3) * 0.1);
+      if (ly < jh) c = dk(base, 0.72); else if (ly === rh - 1) c = lt(c, 8);
+      if (bx < jw) c = dk(base, 0.8);
+      if (v.wall === 'painted' && hh(U >> 2, Vv >> 2, seed + 9) < 0.03) c = mix(c, [150, 120, 96], 0.4);
       break;
     }
     case 'log': {
-      const ly = ((Vv % 4) + 4) % 4;
-      c = ly === 3 ? lt(base, 20) : ly === 0 ? dk(base, 0.62) : dk(base, 0.92 + hh(Math.floor(Vv / 4), 2, seed) * 0.14);
+      const rh = Math.max(4, Math.ceil(4 * sv)), ly = mod(Vv, rh);
+      c = ly === rh - 1 ? lt(base, 24) : ly < jh ? dk(base, 0.68) : dk(base, 0.94 + hh(Math.floor(Vv / rh), 2, seed) * 0.1);
       break;
     }
     case 'stone': case 'brick': case 'forge': {
       const brick = v.wall === 'brick';
-      const bh = brick ? 3 : 4 + (Math.floor(Vv / 4) % 3 === 2 ? 1 : 0);
-      const row = Math.floor(Vv / (brick ? 3 : 4)), ly = ((Vv % (brick ? 3 : 4)) + 4) % (brick ? 3 : 4);
-      const shift = Math.floor(hh(row, 7, seed) * 9), bw = brick ? 6 : 5 + Math.floor(hh(row, 8, seed) * 4);
-      const col = Math.floor((U + shift) / bw), lx = (((U + shift) % bw) + bw) % bw;
-      c = dk(base, 0.84 + hh(col, row, seed + 1) * 0.24);
-      if (ly === 0 || lx === 0) c = dk(base, 0.62);
-      else if (ly === bh - 1 || lx === 1) c = lt(c, 10);
+      const rh = Math.max(brick ? 3 : 4, Math.ceil((brick ? 3 : 4) * sv));
+      const row = Math.floor(Vv / rh), ly = mod(Vv, rh);
+      const shift = Math.floor(hh(row, 7, seed) * 9), bw = blk(brick ? 6 : 5 + Math.floor(hh(row, 8, seed) * 4));
+      const col = Math.floor((U + shift) / bw), lx = mod(U + shift, bw);
+      c = dk(base, 0.9 + hh(col, row, seed + 1) * 0.16);
+      if (ly < jh || lx < jw) c = dk(base, 0.7);
+      else if (ly === rh - 1) c = lt(c, 12); // lit top edge of each stone
       if (v.wall === 'forge' && Vv >= v.h - 3) c = (U + Vv) % 3 ? [255, 150, 50] : [255, 220, 120];
       break;
     }
-    case 'adobe': c = dk(base, 0.95 + hh(U >> 2, Vv >> 1, seed) * 0.08); break;
-    case 'wood': c = U % 3 === 0 ? dk(base, 0.75) : base; break;
+    case 'adobe': c = dk(base, 0.96 + hh(U >> 3, Vv >> 2, seed) * 0.06); break;
+    case 'wood': c = mod(U, blk(3)) < jw ? dk(base, 0.78) : base; break;
     case 'canvas': c = base; break;
-    default: { // timber frame: plaster between dark beams
-      c = dk(base, 0.96 + hh(U >> 1, Vv >> 1, seed) * 0.06);
-      const beam: RGB = [92, 60, 40];
-      const bay = 12 + Math.floor(hh(0, 0, seed) * 6);
-      if (U % bay <= 1 || Vv <= 2 || Vv >= v.h - 2 || (v.h >= 40 && Math.abs(Vv - 21) <= 1)) c = beam;
-      else if (Math.floor(U / bay) % 3 === 1 && Math.abs(((U % bay) / bay) * 18 - ((Vv - 3) % 18)) < 1.2) c = beam;
+    default: { // timber frame: plaster between dark beams, the beams with a lit edge
+      c = dk(base, 0.97 + hh(U >> 2, Vv >> 2, seed) * 0.04);
+      const beam: RGB = [104, 70, 46], beamL: RGB = [140, 98, 64];
+      const bay = blk(12 + Math.floor(hh(0, 0, seed) * 6)), bw2 = Math.max(2, jw + 1);
+      const ub = mod(U, bay);
+      const beamV = Vv <= 2 || Vv >= v.h - 2 || (v.h >= 40 && Math.abs(Vv - 21) <= 1);
+      if (ub < bw2) c = ub === 0 ? beamL : beam;
+      else if (beamV) c = Vv === v.h - 2 || Vv === 22 ? beamL : beam;
+      else if (Math.floor(U / bay) % 3 === 1 && Math.abs((ub / bay) * 18 - ((Vv - 3) % 18)) < 1.2 * Math.max(1, su)) c = beam;
     }
   }
-  // stone footing under wooden and plastered walls, damp and grime low down
-  if (Vv < 3 && v.wall !== 'stone' && v.wall !== 'brick' && v.wall !== 'log' && v.wall !== 'wood' && v.wall !== 'canvas') c = (U + Vv) % 5 === 0 ? [96, 92, 100] : Vv === 2 ? [168, 164, 170] : [134, 130, 140];
-  if (Vv < 4 + wear * 4 && v.wall !== 'canvas') c = dk(c, 0.78 + (Vv / 10) * 0.2);
-  if (hh(U, Vv >> 2, seed + 21) < wear * 0.03) c = dk(c, 0.86); // rain streaks
+  // stone footing under wooden and plastered walls, damp low down
+  if (Vv < 3 && v.wall !== 'stone' && v.wall !== 'brick' && v.wall !== 'log' && v.wall !== 'wood' && v.wall !== 'canvas') c = Vv === 2 ? [176, 172, 176] : [146, 142, 150];
+  if (Vv < 3 + wear * 3 && v.wall !== 'canvas') c = dk(c, 0.84 + (Vv / 8) * 0.16);
   return c;
 }
 
-function roofColor(rf: Roof, u: number, v: number, slant: number, seed: number, wear: number, snow: boolean): RGB {
+function roofColor(rf: Roof, u: number, v: number, slant: number, seed: number, wear: number, snow: boolean, su: number, sv: number): RGB {
   const base = rf.tint as RGB;
   const U = Math.floor(u), V = Math.floor(v);
   const t = Math.max(0, Math.min(1, v / Math.max(1, slant)));
-  let c = mix(dk(base, 0.86), lt(base, 20), t); // lighter towards the ridge
+  const mod = (a: number, n: number) => ((a % n) + n) % n;
+  const jw = Math.max(1, Math.ceil(su - 0.15)), jh = Math.max(1, Math.ceil(sv - 0.15));
+  // courses at least 3 screen pixels apart, however steeply the slope is seen
+  const course = (n: number) => Math.max(n, Math.ceil(3 * sv));
+  const across = (n: number) => Math.max(n, Math.ceil(n * su * 0.8));
+  let c = mix(dk(base, 0.9), lt(base, 16), t); // lighter towards the ridge
   switch (rf.mat) {
     case 'tile': {
-      const row = Math.floor(V / 4), off = row % 2 ? 2 : 0, ly = ((V % 4) + 4) % 4;
-      c = dk(c, 0.93 + hh(Math.floor((U + off) / 4), row, seed) * 0.11);
-      if (ly === 0) c = dk(c, 0.7); else if ((U + off) % 4 === 0) c = dk(c, 0.84); else if (ly === 3) c = lt(c, 12);
+      const rh = course(4), row = Math.floor(V / rh), tw = across(4), off = row % 2 ? Math.floor(tw / 2) : 0, ly = mod(V, rh);
+      c = dk(c, 0.95 + hh(Math.floor((U + off) / tw), row, seed) * 0.08);
+      if (ly < jh) c = dk(c, 0.72); else if (mod(U + off, tw) < jw) c = dk(c, 0.86); else if (ly === rh - 1) c = lt(c, 14);
       break;
     }
     case 'slate': case 'lead': {
-      const row = Math.floor(V / 3), off = Math.floor(hh(row, 0, seed) * 6), w = 5 + Math.floor(hh(row, 1, seed) * 3);
-      c = dk(c, 0.88 + hh(Math.floor((U + off) / w), row, seed + 2) * 0.2);
-      if (((V % 3) + 3) % 3 === 0) c = dk(c, 0.72); else if ((U + off) % w === 0) c = dk(c, 0.82);
+      const rh = course(3), row = Math.floor(V / rh), off = Math.floor(hh(row, 0, seed) * 6), w = across(5 + Math.floor(hh(row, 1, seed) * 3));
+      c = dk(c, 0.92 + hh(Math.floor((U + off) / w), row, seed + 2) * 0.12);
+      if (mod(V, rh) < jh) c = dk(c, 0.74); else if (mod(U + off, w) < jw) c = dk(c, 0.86);
       break;
     }
     case 'shingle': case 'moss': {
-      const row = Math.floor(V / 3), off = Math.floor(hh(row, 2, seed) * 7), w = 3 + Math.floor(hh(Math.floor((U + off) / 4), row, seed + 3) * 3);
-      c = dk(c, 0.86 + hh(Math.floor((U + off) / w), row, seed + 4) * 0.24);
-      if (((V % 3) + 3) % 3 === 0) c = dk(c, 0.7); else if ((U + off) % w === 0) c = dk(c, 0.82);
-      if (rf.mat === 'moss' && hh(U, V, seed + 5) < 0.1) c = [83, 114, 68];
+      const rh = course(3), row = Math.floor(V / rh), off = Math.floor(hh(row, 2, seed) * 7), w = across(3 + Math.floor(hh(Math.floor((U + off) / 4), row, seed + 3) * 3));
+      c = dk(c, 0.9 + hh(Math.floor((U + off) / w), row, seed + 4) * 0.16);
+      if (mod(V, rh) < jh) c = dk(c, 0.72); else if (mod(U + off, w) < jw) c = dk(c, 0.86);
+      if (rf.mat === 'moss' && hh(U >> 1, V >> 1, seed + 5) < 0.08) c = [96, 126, 74];
       break;
     }
     case 'thatch': {
-      const streak = hh(U, Math.floor(V / (2 + Math.floor(hh(U, 0, seed) * 3))), seed + 6);
-      if (streak < 0.18) c = dk(c, 0.8); else if (streak > 0.84) c = lt(c, 16);
-      if (V < 2) c = dk(c, 0.75); // thick eave
+      const sw = across(2);
+      const streak = hh(Math.floor(U / sw), Math.floor(V / course(3)), seed + 6);
+      if (streak < 0.16) c = dk(c, 0.84); else if (streak > 0.86) c = lt(c, 14);
+      if (V < 2 * jh) c = dk(c, 0.78); // thick eave
       break;
     }
-    case 'canvas': c = Math.floor(U / 4) % 2 ? (rf.stripe as RGB ?? base) : [240, 234, 220]; if (V < 1) c = dk(c, 0.8); break;
-    default: c = hh(U >> 1, V >> 1, seed) < 0.1 ? dk(base, 0.92) : base;
+    case 'canvas': c = rf.stripe ? (Math.floor(U / across(4)) % 2 ? (rf.stripe as RGB) : [240, 234, 220]) : (hh(Math.floor(U / across(3)), 0, seed) < 0.2 ? dk(base, 0.9) : base); if (V < jh) c = dk(c, 0.8); break;
+    default: c = hh(U >> 2, V >> 2, seed) < 0.08 ? dk(base, 0.94) : base;
   }
   if (rf.mat !== 'canvas' && rf.mat !== 'flat') {
-    if (V >= Math.floor(slant) - 1) c = lt(base, 34); // ridge cap
-    if (V < 1) c = dk(base, 0.6); // eave edge
+    if (V >= Math.floor(slant) - Math.max(1, Math.ceil(sv))) c = lt(base, 38); // ridge cap
+    if (V < Math.max(1, Math.ceil(sv))) c = lt(base, 24); // the edge of the overhang catches the light
     // weathering: moss near the eave, a slipped tile here and there
     if (t < 0.4 && hh(U >> 1, V >> 1, seed + 8) < wear * 0.12) c = mix(c, [96, 126, 70], 0.6);
     if (hh(U >> 1, V >> 1, seed + 9) < wear * 0.006) c = [52, 40, 40];
@@ -259,7 +275,7 @@ function openingColor(o: Opening, u: number, v: number): RGB | null | 'shutter' 
   const frame: RGB = [70, 48, 34];
   switch (o.kind) {
     case 'window': {
-      if (edge) return frame;
+      if (edge) return lu === 0 || lv === o.h - 1 ? [128, 94, 64] : frame;
       if (lu === Math.floor(o.w / 2) || lv === Math.floor(o.h / 2)) return frame;
       return lu + lv < 3 ? [220, 236, 250] : lv < 2 ? [70, 100, 146] : [108, 150, 196];
     }
@@ -282,6 +298,7 @@ function openingColor(o: Opening, u: number, v: number): RGB | null | 'shutter' 
       return lu === 0 || lu === o.w - 1 ? [64, 42, 30] : lu % 3 === 2 ? [96, 62, 40] : [128, 82, 50];
     }
     case 'loft': return lv < 3 ? [214, 180, 90] : [40, 30, 30];
+    case 'flap': { const g = (o.colors?.[0] ?? [60, 40, 36]) as RGB; return lv < 1 ? g : mix([40, 26, 24], g, 0.5); }
     case 'stall': return lv < 8 ? (lu % 5 === 0 || lv === 7 ? [100, 66, 40] : [140, 96, 58]) : edge ? [64, 42, 30] : [40, 30, 28];
     case 'shop': {
       if (edge || lu === Math.floor(o.w / 2)) return frame;
@@ -341,7 +358,7 @@ export function renderModel(m: Model): Rendered {
     f.n = n;
     f.p = f.p.map(tr);
     const lam = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2];
-    f.light = Math.round((0.6 + 0.55 * Math.max(0, lam)) / 0.05) * 0.05;
+    f.light = Math.round((0.74 + 0.4 * Math.max(0, lam)) / 0.04) * 0.04;
   }
   const visible = faces.filter((f) => f.n[1] * FORE + f.n[2] > 0.02);
   // sprite frame: the tile box sits at the bottom, roofs and towers rise above it
@@ -366,6 +383,11 @@ export function renderModel(m: Model): Rendered {
       const ua = f.uv[0], ub = f.uv[t], uc = f.uv[t + 1];
       const den = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
       if (Math.abs(den) < 1e-6) continue;
+      // how many face units one screen pixel spans on this triangle
+      const l1x = (B[1] - C[1]) / den, l1y = (C[0] - B[0]) / den, l2x = (C[1] - A[1]) / den, l2y = (A[0] - C[0]) / den;
+      const dux = ua[0] * l1x + ub[0] * l2x - uc[0] * (l1x + l2x), duy = ua[0] * l1y + ub[0] * l2y - uc[0] * (l1y + l2y);
+      const dvx = ua[1] * l1x + ub[1] * l2x - uc[1] * (l1x + l2x), dvy = ua[1] * l1y + ub[1] * l2y - uc[1] * (l1y + l2y);
+      const su = Math.max(Math.abs(dux), Math.abs(duy)), sv = Math.max(Math.abs(dvx), Math.abs(dvy));
       const x0 = Math.max(0, Math.floor(Math.min(A[0], B[0], C[0]))), x1 = Math.min(W - 1, Math.ceil(Math.max(A[0], B[0], C[0])));
       const y0 = Math.max(0, Math.floor(Math.min(A[1], B[1], C[1]))), y1 = Math.min(H - 1, Math.ceil(Math.max(A[1], B[1], C[1])));
       for (let y = y0; y <= y1; y++)
@@ -381,10 +403,10 @@ export function renderModel(m: Model): Rendered {
           const u = l1 * ua[0] + l2 * ub[0] + l3 * uc[0], vv = l1 * ua[1] + l2 * ub[1] + l3 * uc[1];
           let c: RGB;
           let light = f.light;
-          if (f.surf === 'roof') c = roofColor(v.roof!, u, vv, f.slant, seed + f.vol * 31, m.wear, m.snow);
+          if (f.surf === 'roof') c = roofColor(v.roof!, u, vv, f.slant, seed + f.vol * 31, m.wear, m.snow, su, sv);
           else if (f.surf === 'top') c = topColor(v, u, vv, seed);
           else {
-            c = wallColor(v, u, vv, seed + f.vol * 17, m.wear);
+            c = wallColor(v, u, vv, seed + f.vol * 17, m.wear, su, sv);
             for (const { o, k } of myOpen) {
               let ou = u;
               if (v.round) { const rad = v.w / 2, perim = 2 * Math.PI * rad; ou = u - (((o.face % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) * rad + o.w / 2; if (ou < -perim / 2) ou += perim; }
@@ -405,7 +427,9 @@ export function renderModel(m: Model): Rendered {
             }
           }
           zb[i] = depth; fid[i] = fi;
-          col[i * 3] = c[0] * light; col[i * 3 + 1] = c[1] * light; col[i * 3 + 2] = c[2] * light * 1.02;
+          // sunlit faces a touch warm, faces in shade a touch cool
+          const warm = Math.max(0, Math.min(1, (light - 0.82) / 0.3));
+          col[i * 3] = c[0] * light * (0.95 + warm * 0.08); col[i * 3 + 1] = c[1] * light * (0.98 + warm * 0.02); col[i * 3 + 2] = c[2] * light * (1.07 - warm * 0.1);
         }
     }
   });
@@ -416,12 +440,18 @@ export function renderModel(m: Model): Rendered {
     for (let x = 0; x < W; x++) {
       const i = y * W + x, f = fid[i];
       if (f < 0) continue;
-      let k = 1;
-      const fr = x + 1 < W ? fid[i + 1] : -1, fd = y + 1 < H ? fid[i + W] : -1;
+      let k = 1, add = 0;
       const F = visible[f];
-      if ((fr >= 0 && fr !== f && visible[fr].light > F.light + 0.04) || (fd >= 0 && fd !== f && visible[fd].light > F.light + 0.04)) k = 0.82;
-      if (F.surf === 'wall') for (let s = 1; s <= 2; s++) { const fu = y - s >= 0 ? fid[i - s * W] : -1; if (fu >= 0 && visible[fu].surf === 'roof') { k *= s === 1 ? 0.62 : 0.8; break; } }
-      pix.set(x, y, [Math.min(255, col[i * 3] * k), Math.min(255, col[i * 3 + 1] * k), Math.min(255, col[i * 3 + 2] * k)]);
+      const fr = x + 1 < W ? fid[i + 1] : -1, fd = y + 1 < H ? fid[i + W] : -1;
+      const fl = x > 0 ? fid[i - 1] : -1, fu = y > 0 ? fid[i - W] : -1;
+      // a fold: dark seam on the darker face, a thin catch-light on the brighter face's edge
+      if ((fr >= 0 && fr !== f && visible[fr].light > F.light + 0.04) || (fd >= 0 && fd !== f && visible[fd].light > F.light + 0.04)) k = 0.8;
+      else if ((fl >= 0 && fl !== f && visible[fl].light + 0.04 < F.light) || (fr >= 0 && fr !== f && visible[fr].light + 0.04 < F.light && F.surf === 'wall')) add = 16;
+      // roof overhang: its lower edge lit, the wall beneath it in shadow
+      if (F.surf === 'roof' && fd >= 0 && visible[fd].surf === 'wall') add = 22;
+      if (F.surf === 'wall') for (let s2 = 1; s2 <= 2; s2++) { const fu2 = y - s2 >= 0 ? fid[i - s2 * W] : -1; if (fu2 >= 0 && visible[fu2].surf === 'roof') { k *= s2 === 1 ? 0.66 : 0.84; break; } }
+      void fu;
+      pix.set(x, y, [Math.min(255, col[i * 3] * k + add), Math.min(255, col[i * 3 + 1] * k + add), Math.min(255, col[i * 3 + 2] * k + add * 0.8)]);
     }
   // where the smoke comes out
   const chimneys: [number, number][] = [];
@@ -508,4 +538,45 @@ export function groundShadow(m: Model, kx: number, ky: number, soft: boolean): G
       data[y * w + x] = v;
     }
   return { x0, y0, w, h, data };
+}
+
+const shadeCache = new WeakMap<Model, Map<string, GroundShade>>();
+/** groundShadow, remembered per model and sun. */
+export function groundShadowCached(m: Model, kx: number, ky: number, soft: boolean): GroundShade {
+  let c = shadeCache.get(m);
+  if (!c) { c = new Map(); shadeCache.set(m, c); }
+  const k = `${kx},${ky},${soft}`;
+  let g = c.get(k);
+  if (!g) { g = groundShadow(m, kx, ky, soft); c.set(k, g); }
+  return g;
+}
+
+/**
+ * For each column of the tile box (box x in px, from x0), the screen y of the back edge of the
+ * building's footprint: things standing behind that line are hidden by the building, things in
+ * front of it are drawn over it. Columns the footprint does not reach copy their neighbour.
+ */
+export function backEdge(m: Model, x0: number, x1: number): Int16Array {
+  const ca = Math.cos(m.angle), sa = Math.sin(m.angle);
+  const tr = (x: number, y: number): [number, number] => { const a = x - m.lc[0], b = y - m.lc[1]; return [a * ca - b * sa + m.bc[0], (a * sa + b * ca) * FORE + m.bc[1]]; };
+  const bases = m.vols.filter((v) => !v.open && v.z === 0).map((v) => [[v.x, v.y], [v.x + v.w, v.y], [v.x + v.w, v.y + v.d], [v.x, v.y + v.d]].map(([x, y]) => tr(x, y)));
+  const out = new Int16Array(x1 - x0).fill(-32768);
+  for (let k = 0; k < out.length; k++) {
+    const x = x0 + k + 0.5;
+    let best = Infinity;
+    for (const poly of bases)
+      for (let i = 0; i < poly.length; i++) {
+        const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length];
+        if ((ax <= x) === (bx <= x)) continue;
+        const y = ay + ((x - ax) / (bx - ax)) * (by - ay);
+        if (y < best) best = y;
+      }
+    if (best < Infinity) out[k] = Math.round(best);
+  }
+  // fill gaps from the nearest column that has a value
+  let last = -32768;
+  for (let k = 0; k < out.length; k++) { if (out[k] !== -32768) last = out[k]; else if (last !== -32768) out[k] = last; }
+  last = -32768;
+  for (let k = out.length - 1; k >= 0; k--) { if (out[k] !== -32768) last = out[k]; else out[k] = last === -32768 ? m.th * 16 : last; }
+  return out;
 }

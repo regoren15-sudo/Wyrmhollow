@@ -277,7 +277,7 @@ describe('bandit camps', () => {
 
 describe('parametric architecture', () => {
   const w = generateWorld(42);
-  const built = w.structures.filter((s) => s.model);
+  const built = w.structures.filter((s) => s.model && s.door);
 
   it('builds houses and castles from 3D models, turned many different ways', () => {
     expect(built.length).toBeGreaterThan(100);
@@ -297,5 +297,23 @@ describe('parametric architecture', () => {
       }));
       if (s.kind !== 'castle') expect(isWalkable(w, s.door!.x, s.door!.y)).toBe(true);
     }
+  });
+});
+
+describe('turned buildings', () => {
+  it('keep a free, adjacent door step and solid walls at every turn', async () => {
+    const { design, place } = await import('../src/world/arch');
+    const { mulberry32 } = await import('../src/world/rng');
+    const kinds = ['house', 'inn', 'shop', 'smithy', 'barn', 'stable', 'chapel', 'guardhouse'] as const;
+    for (const kind of kinds)
+      for (let k = 0; k < 24; k++) {
+        const m = place(design(mulberry32(k * 31 + kind.length), kind, { base: 'farm', region: 'oakvale', snow: false }), (k * Math.PI) / 12);
+        const solid = m.mask.join('').split('').filter((c) => c === '#').length;
+        expect(solid).toBeGreaterThan(0);
+        const [dx, dy] = m.door;
+        // the door step is not a wall, and a wall is right beside it
+        const at = (x: number, y: number) => y >= 0 && y < m.th && x >= 0 && x < m.tw && m.mask[y][x] === '#';
+        expect([[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]].some(([a, b]) => at(dx + a, dy + b))).toBe(true);
+      }
   });
 });

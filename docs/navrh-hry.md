@@ -181,3 +181,11 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   - Hrady: 4 typy uspořádání (palác kolem nádvoří, samostatný donjon, nároží L, dvojice věží), věže různé
     šířky, výšky a tvaru (kruhové/hranaté, kužel/jehlan/cimbuří), brána na různých místech a v různé podobě,
     někdy druhá nižší hradba s předbraním, schodišťová věžička na nádvoří.
+- **Projekce budov (schváleno):** jedna ortografická kamera pro všechny modely; budova se natočí kolem svislé
+  osy a teprve pak promítne (hloubka × 0,64, výška × 1). Vzory materiálů se přizpůsobí měřítku plochy
+  (spáry vždy ≥ 1 px, řady ≥ 3 px), osvětlené stěny teplejší, stinné chladnější, světlé hrany a přesahy střech.
+  Stíny, kontaktní lem a ztmavení u základů se počítají z 3D tvaru; obrázek se dělí na „před/za postavou“
+  podle zadního okraje půdorysu v každém sloupci. Orientace: ~45 % srovnaných s mřížkou, většina podle
+  uličky/návsi, sousedé v řadě drží úhel, svah za zády, jen menšina natočená „po svém“.
+  3D modely mají i stánky, stany, přístřešky, kůlny, ploty, strážní věže a strážnice. Mosty jsou dál dlažba
+  v terénu, palisády a hradby kůly po křivce.

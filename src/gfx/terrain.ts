@@ -4,6 +4,7 @@ import { Biome, Deco, Paving, RoadLine, Structure, World, biomeAt, decoAt, isWat
 import { BuildingSprites } from './buildings';
 import { OUTLINE, Pix, RGB, makeCanvas } from './pixel';
 import { NatureSprites, mountainPal } from './nature';
+import { backEdge, groundShadowCached } from './render3d';
 import { PAL } from './palette';
 
 export const TILE = 16;
@@ -1063,7 +1064,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
 
   // ---- objects (including ones anchored just outside the chunk that reach into it)
   type Shadow = 'tree' | 'small' | 'building' | 'none';
-  type Obj = { img: HTMLCanvasElement; x: number; y: number; top: number; shadow: Shadow; foot?: number };
+  type Obj = { img: HTMLCanvasElement; x: number; y: number; top: number; shadow: Shadow; foot?: number; st?: Structure };
   const objs: Obj[] = [];
   const SMALL = new Set<number>([Deco.Rock, Deco.Bush, Deco.Stump, Deco.Log, Deco.Boulder, Deco.Cactus, Deco.Mushrooms, Deco.SmallRock]);
   for (let ty = ty0 - 1; ty < ty0 + CHUNK + 4; ty++)
@@ -1096,7 +1097,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
     'gatearch', 'lookout', 'bonfire', 'hiderack', 'table', 'board', 'commandtent', 'leanto', 'cage', 'meatrack', 'workbench']);
   for (const st of structuresNear(w, cx, cy)) {
     const img = buildings.get(st);
-    const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
+    const dy = st.model ? 0 : st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
     const shadow: Shadow = BUILDING.has(st.kind) ? 'building' : st.kind === 'fence' || st.kind === 'boat' || st.kind === 'cave' ? 'none' : 'small';
     objs.push({
       img,
@@ -1105,6 +1106,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
       top: st.y * TILE - oy,
       shadow,
       foot: st.h * TILE,
+      st: st.model ? st : undefined,
     });
   }
 
@@ -1127,6 +1129,13 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
   };
   for (const ob of objs) {
     const W = ob.img.width, bottom = ob.y + ob.img.height;
+    if (ob.st?.model) {
+      // a building's shade comes from its 3D shape: cast shadow, contact edge, occlusion
+      const sh = groundShadowCached(ob.st.model, sun.kx, sun.ky, sun.soft);
+      const bx = ob.st.x * TILE - ox + sh.x0, by = ob.st.y * TILE - oy + sh.y0;
+      for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.w; x++) { const v = sh.data[y * sh.w + x]; if (v) mark(bx + x, by + y, v); }
+      continue;
+    }
     if (ob.shadow === 'small') {
       const rx = Math.max(3, W * 0.5), ry = 2.5;
       const ex = ob.x + W / 2 + 1, ey = bottom - 1;
@@ -1152,7 +1161,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
   }
   // ambient occlusion: a soft, dithered darkening of the ground all round the foot of things
   for (const ob of objs) {
-    if (ob.img.height < 8 || (ob.shadow === 'none' && ob.foot === undefined)) continue;
+    if (ob.st?.model || ob.img.height < 8 || (ob.shadow === 'none' && ob.foot === undefined)) continue;
     const W = ob.img.width, bottom = ob.y + ob.img.height;
     const big = ob.shadow === 'building' || ob.shadow === 'tree';
     const rx = W * 0.5 + (big ? 5 : 2), ry = big ? 5 : 3;
@@ -1166,7 +1175,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
   }
   // contact shadows: a dark seam right where things touch the ground, so nothing looks pasted on
   for (const ob of objs) {
-    if (ob.img.height < 6 || (ob.shadow === 'none' && ob.foot === undefined)) continue;
+    if (ob.st?.model || ob.img.height < 6 || (ob.shadow === 'none' && ob.foot === undefined)) continue;
     const a = alphaOf(ob.img), W = ob.img.width, H = ob.img.height;
     const bottom = ob.y + H;
     let minX = W, maxX = -1;
@@ -1195,6 +1204,22 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
 
   objs.sort((a, b) => a.y + a.img.height - (b.y + b.img.height) || a.x - b.x);
   for (const ob of objs) {
+    if (ob.st?.model) {
+      // split along the back edge of the footprint, column by column
+      const m = ob.st.model, W = ob.img.width;
+      const boxX = ob.st.x * TILE - ox, boxY = ob.st.y * TILE - oy;
+      const edge = backEdge(m, ob.x - boxX, ob.x - boxX + W);
+      const path = (ctx: CanvasRenderingContext2D, below: boolean) => {
+        ctx.beginPath();
+        ctx.moveTo(ob.x, below ? CHUNK_PX + 64 : -64);
+        for (let k = 0; k < W; k++) { const y = boxY + edge[k]; ctx.lineTo(ob.x + k, y); ctx.lineTo(ob.x + k + 1, y); }
+        ctx.lineTo(ob.x + W, below ? CHUNK_PX + 64 : -64);
+        ctx.closePath();
+      };
+      g.save(); path(g, true); g.clip(); g.drawImage(ob.img, ob.x, ob.y); g.restore();
+      o.save(); path(o, false); o.clip(); o.drawImage(ob.img, ob.x, ob.y); o.restore();
+      continue;
+    }
     const top = Math.max(0, Math.min(CHUNK_PX, ob.top));
     if (top < CHUNK_PX) {
       g.save(); g.beginPath(); g.rect(0, top, CHUNK_PX, CHUNK_PX - top); g.clip();

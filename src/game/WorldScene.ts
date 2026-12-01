@@ -310,7 +310,19 @@ export class WorldScene extends Phaser.Scene {
         if (TALL.has(decoAt(w, tx + dx, ty + dy))) return true;
     const tallBuildings = new Set(['house', 'inn', 'smithy', 'shop', 'chapel', 'barn', 'stable', 'castle', 'tower', 'darktower', 'windmill', 'lighthouse', 'sawmill', 'ruins', 'wall', 'wallv', 'watchtower', 'guardhouse', 'oldoak', 'obelisk', 'lookout', 'gatearch', 'palisade']);
     for (const st of w.structures) {
-      if (!tallBuildings.has(st.kind) || st.y < ty + 1 || st.y > ty + 4) continue;
+      if (!tallBuildings.has(st.kind)) continue;
+      if (st.model && st.door) {
+        // a turned building hides you when one of its walls stands just south of you
+        if (st.y > ty + 4 || st.y + st.h <= ty || tx < st.x - 1 || tx > st.x + st.w) continue;
+        const m = st.model;
+        for (let r = 0; r < m.th; r++) {
+          const wy = st.y + r;
+          if (wy <= ty || wy > ty + 4) continue;
+          for (let c = Math.max(0, tx - st.x - 1); c <= Math.min(m.tw - 1, tx - st.x + 1); c++) if (m.mask[r][c] === '#') return true;
+        }
+        continue;
+      }
+      if (st.y < ty + 1 || st.y > ty + 4) continue;
       if (tx >= st.x - 1 && tx <= st.x + st.w) return true;
     }
     return false;

@@ -39,7 +39,7 @@ export interface Vol {
   chimney?: boolean;
 }
 
-export type OpeningKind = 'door' | 'window' | 'shop' | 'arch' | 'gate' | 'loft' | 'stall' | 'rose' | 'slit' | 'sign' | 'bigdoor';
+export type OpeningKind = 'flap' | 'door' | 'window' | 'shop' | 'arch' | 'gate' | 'loft' | 'stall' | 'rose' | 'slit' | 'sign' | 'bigdoor';
 export interface Opening {
   vol: number;
   /** 0 south, 1 east, 2 north, 3 west; for round volumes the angle (radians) of the opening's centre. */
@@ -107,22 +107,22 @@ const REGION: Record<string, { walls: WallMat[]; roofs: RoofMat[]; roofTint?: RG
 };
 const WALL_TINT: Record<WallMat, RGB3[]> = {
   timber: [[222, 206, 172], [210, 194, 160], [226, 214, 188]],
-  plank: [[168, 118, 74], [150, 104, 66], [186, 136, 88]],
+  plank: [[178, 128, 82], [164, 116, 74], [192, 144, 94]],
   painted: [[110, 140, 172], [204, 194, 172], [164, 92, 80], [128, 146, 118]],
-  log: [[150, 104, 64], [134, 92, 58]],
+  log: [[166, 118, 74], [152, 106, 66]],
   stone: [[170, 166, 160], [160, 152, 140], [182, 176, 168]],
   adobe: [[220, 184, 136], [208, 168, 120], [230, 200, 156]],
   brick: [[178, 92, 70], [160, 84, 66]],
-  wood: [[120, 80, 50]],
+  wood: [[138, 96, 60]],
   canvas: [[236, 228, 212]],
   forge: [[110, 104, 110]],
 };
 const ROOF_TINT: Record<RoofMat, RGB3[]> = {
   tile: [[196, 70, 52], [214, 112, 56], [168, 60, 56], [190, 96, 70]],
   thatch: [[196, 160, 86], [180, 146, 76], [206, 174, 100]],
-  slate: [[86, 98, 128], [72, 82, 104], [100, 104, 120]],
-  shingle: [[132, 90, 60], [112, 78, 54], [150, 104, 68]],
-  moss: [[101, 116, 77], [88, 104, 69]],
+  slate: [[98, 110, 140], [88, 98, 122], [112, 116, 132]],
+  shingle: [[146, 102, 68], [128, 90, 62], [160, 114, 74]],
+  moss: [[112, 128, 86], [100, 116, 78]],
   flat: [[204, 170, 120]],
   canvas: [[236, 228, 212]],
   lead: [[96, 104, 118]],
@@ -461,7 +461,7 @@ function designCastle(r: Rnd, st: Style): Model {
  * vertical axis, ground depth (y) is drawn at FORE of its length and heights (z) at full length,
  * so screen y = y·FORE − z. Vertical edges stay vertical, proportions stay the same at any turn.
  */
-export const FORE = 0.72;
+export const FORE = 0.64;
 export interface Placed { tw: number; th: number; mask: string[]; door: [number, number] }
 
 const rot = (x: number, y: number, a: number): [number, number] => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
@@ -476,7 +476,7 @@ function corners(v: Vol, withOver: boolean): [number, number][] {
  * Turn the model by `angle`, find its tile box, the solid tiles under its walls and the tile in
  * front of its door. Mutates and returns the model.
  */
-export function place(m: Model, angle: number): Model {
+export function place(m: Model, angle: number, fixed?: [number, number]): Model {
   m.angle = angle;
   const solid = m.vols.filter((v) => !v.open);
   const all = m.vols;
@@ -493,7 +493,7 @@ export function place(m: Model, angle: number): Model {
   // re-centre so the turned building sits in the middle of its tile box
   const [mx, my] = rot((ex0 + ex1) / 2, (ey0 + ey1) / 2 / FORE, -angle);
   lc[0] += mx; lc[1] += my;
-  const tw = Math.max(1, Math.ceil((ex1 - ex0) / 16)), th = Math.max(1, Math.ceil((ey1 - ey0) / 16));
+  const tw = fixed ? fixed[0] : Math.max(1, Math.ceil((ex1 - ex0) / 16)), th = fixed ? fixed[1] : Math.max(1, Math.ceil((ey1 - ey0) / 16));
   const bc: [number, number] = [tw * 8, th * 8];
   // a tile is solid when most of it lies under a wall volume
   const inVol = (px: number, py: number) => {
@@ -518,6 +518,12 @@ export function place(m: Model, angle: number): Model {
     const v = m.vols[d.vol];
     const c = d.u + d.w / 2;
     const [px, py, nx, ny] = d.face === 0 ? [v.x + c, v.y + v.d, 0, 1] : d.face === 1 ? [v.x + v.w, v.y + v.d - c, 1, 0] : d.face === 2 ? [v.x + v.w - c, v.y, 0, -1] : [v.x, v.y + c, -1, 0];
+    // the stretch of wall the door is set in is always solid
+    {
+      const [rx, ry] = rot(px - nx * 3 - lc[0], py - ny * 3 - lc[1], angle);
+      const tx = Math.floor((rx + bc[0]) / 16), ty = Math.floor((ry * FORE + bc[1]) / 16);
+      if (tx >= 0 && ty >= 0 && tx < tw && ty < th) mask[ty] = mask[ty].slice(0, tx) + '#' + mask[ty].slice(tx + 1);
+    }
     for (let step = 6; step <= 30; step += 4) {
       const [rx, ry] = rot(px + nx * step - lc[0], py + ny * step - lc[1], angle);
       const tx = Math.floor((rx + bc[0]) / 16), ty = Math.floor((ry * FORE + bc[1]) / 16);
@@ -551,3 +557,65 @@ export const TRADE_LOOK: Record<string, { awning: RGB3 | null; goods: RGB3[]; si
   bank: { awning: null, goods: [[250, 214, 90], [190, 140, 40]], sign: [250, 214, 90], wall: 'stone' },
   guild: { awning: [150, 40, 46], goods: [[226, 230, 238], [250, 200, 70]], sign: [250, 200, 70], wall: 'timber' },
 };
+
+// ------------------------------------------------------------------ small structures
+/**
+ * Models for the smaller things of a settlement - market stalls, tents, lean-tos and sheds,
+ * fences, watchtowers, guardhouses - sized to the tile box they were given. Instances of the same
+ * kind and variant share one model so their sprites are drawn once.
+ */
+export function propModel(kind: string, w: number, h: number, variant: number, theme: string | undefined, angle = 0): Model | null {
+  const r = (() => { let a = (variant * 2654435761 + kind.length * 97 + w * 31 + h * 7) >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
+  const W = w * 16, D = (h * 16) / FORE;
+  const vols: Vol[] = [], open: Opening[] = [];
+  const wood: RGB3 = [138, 96, 60];
+  const post = (x: number, y: number, hgt: number) => vols.push({ x, y, z: 0, w: 2, d: 2, h: hgt, wall: 'wood', tint: wood, roof: null, open: true });
+  switch (kind) {
+    case 'stall': {
+      const stripe: RGB3 = pick(r, [[204, 56, 52], [66, 112, 210], [82, 132, 86], [220, 150, 40]]);
+      vols.push({ x: 2, y: D * 0.45, z: 0, w: W - 4, d: D * 0.4, h: 7, wall: 'plank', tint: [168, 120, 76], roof: null });
+      open.push({ vol: 0, face: 0, u: 1, v: 3, w: W - 6, h: 3, kind: 'shop', colors: [[230, 60, 60], [250, 200, 60], [120, 170, 90], [240, 140, 60]] });
+      post(1, 2, 15); post(W - 3, 2, 15); post(1, D - 3, 13); post(W - 3, D - 3, 13);
+      vols.push({ x: 0, y: 0, z: 13, w: W, d: D, h: 1, wall: 'canvas', tint: [236, 228, 212], roof: { kind: 'shed', axis: 0, rise: 4, over: 1, mat: 'canvas', tint: [236, 228, 212], stripe }, open: true });
+      break;
+    }
+    case 'tent': {
+      const mil = theme === 'military', bandit = theme === 'bandit';
+      const cloth: RGB3 = mil ? [236, 230, 214] : bandit ? pick(r, [[110, 94, 78], [116, 76, 64], [90, 98, 74]]) : pick(r, [[196, 170, 120], [127, 137, 98], [170, 90, 70]]);
+      const tw = Math.min(W - 2, w > 1 ? 30 : 20), td = Math.min(D - 2, 20);
+      vols.push({ x: (W - tw) / 2, y: (D - td) / 2, z: 0, w: tw, d: td, h: 3, wall: 'canvas', tint: cloth, roof: { kind: w > 1 ? 'gable' : 'pyramid', axis: 1, rise: w > 1 ? 14 : 15, over: 1, mat: 'canvas', tint: cloth, stripe: mil ? [190, 40, 50] : undefined } });
+      open.push({ vol: 0, face: 0, u: tw / 2 - 3, v: 0, w: 6, h: 3, kind: 'flap', colors: [bandit || mil ? [250, 170, 70] : [60, 40, 36]] });
+      break;
+    }
+    case 'leanto': case 'shed': {
+      const back: Vol = { x: 1, y: 1, z: 0, w: W - 2, d: D * 0.55, h: kind === 'shed' ? 16 : 13, wall: 'plank', tint: pick(r, [[178, 128, 82], [164, 116, 74]]), roof: null };
+      back.roof = { kind: 'shed', axis: 0, rise: 6, over: 2, mat: pick(r, ['shingle', 'thatch', 'moss'] as RoofMat[]), tint: pick(r, [[146, 102, 68], [190, 156, 86], [112, 128, 86]]) };
+      vols.push(back);
+      if (kind === 'shed') open.push({ vol: 0, face: 0, u: 3, v: 0, w: 9, h: 13, kind: 'door' });
+      else { post(2, D * 0.55, 12); post(W - 4, D * 0.55, 12); }
+      break;
+    }
+    case 'fence': case 'fencev': {
+      const along = kind === 'fence';
+      const len = along ? W : D;
+      const c = along ? D / 2 : W / 2;
+      for (let k = 1; k < len; k += 7) along ? post(k, c - 1, 9) : post(c - 1, k, 9);
+      for (const z of [3, 6]) vols.push(along ? { x: 0, y: c - 0.5, z, w: W, d: 1, h: 1, wall: 'wood', tint: [176, 128, 78], roof: null, open: true } : { x: c - 0.5, y: 0, z, w: 1, d: D, h: 1, wall: 'wood', tint: [176, 128, 78], roof: null, open: true });
+      break;
+    }
+    case 'watchtower': {
+      const sz = Math.min(W - 2, 15);
+      vols.push({ x: (W - sz) / 2, y: (D - sz) / 2, z: 0, w: sz, d: sz, h: 46, wall: 'stone', tint: [180, 174, 166], roof: null, crenel: true });
+      open.push({ vol: 0, face: 0, u: sz / 2 - 2, v: 24, w: 3, h: 7, kind: 'slit' });
+      open.push({ vol: 0, face: 0, u: sz / 2 - 3, v: 0, w: 6, h: 11, kind: 'door' });
+      break;
+    }
+    case 'guardhouse': {
+      const m = design(r, 'guardhouse', { base: 'town', region: '', snow: false });
+      return place(m, angle, [w, h]);
+    }
+    default: return null;
+  }
+  const m: Model = { vols, open, angle: 0, wear: 0.3, snow: false, seed: Math.floor(r() * 1e9), tw: 0, th: 0, mask: [], door: [0, 0], lc: [0, 0], bc: [0, 0] };
+  return place(m, angle, [w, h]);
+}

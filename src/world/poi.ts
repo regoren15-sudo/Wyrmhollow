@@ -1,5 +1,5 @@
 import { NameGen } from './names';
-import { Kind as ArchKind, Model, Style, TRADE_LOOK, design, place, snapAngle } from './arch';
+import { Kind as ArchKind, Model, Style, TRADE_LOOK, design, place, propModel, snapAngle } from './arch';
 import { P2, arcDist, inside as insideOutline, perimeter, radialOutline, resample } from './curves';
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
@@ -53,6 +53,12 @@ const WORKPLACE: Partial<Record<StructureKind, Job>> = {
 export function buildFeatures(w: World, addRamp: (a: number, b: number) => void): void {
   const f = new Features(w, addRamp);
   f.run();
+  // the smaller structures get 3D models too, so they share the buildings' projection and light
+  for (const st of w.structures) {
+    if (st.model) continue;
+    const m = propModel(st.kind, st.w, st.h, st.variant % 6, st.theme);
+    if (m) st.model = m;
+  }
 }
 
 class Features {
@@ -265,10 +271,30 @@ class Features {
     return design(this.rnd, ak, this.archStyle(), { size, simple, goods: look?.goods, awning: look ? look.awning : (kind === 'shop' ? [204, 56, 52] : null), sign: look?.sign, wall: look?.wall });
   }
 
-  /** Turn a building to face a direction (radians, world angle the front should look towards), slightly irregular. */
+  /**
+   * Turn a building to face a direction (world angle its front should look towards). Not every
+   * angle is equally likely: many buildings line up with the grid of the village, many follow the
+   * lane or square exactly, a few are turned a little or a lot more on their own.
+   */
   private facing(m: Model, towards: number, jitter = 0.45): Model {
-    const j = this.rnd() < jitter ? (this.rnd() < 0.5 ? -1 : 1) * (Math.PI / 12) * (this.rnd() < 0.3 ? 2 : 1) : 0;
-    return place(m, snapAngle(towards - Math.PI / 2 + j));
+    const STEP = Math.PI / 12, QUART = Math.PI / 2;
+    let a = towards;
+    const roll = this.rnd();
+    const nearQuart = Math.round(a / QUART) * QUART;
+    if (roll < 0.42 && Math.abs(Math.atan2(Math.sin(a - nearQuart), Math.cos(a - nearQuart))) < 0.62) a = nearQuart; // squared up
+    else if (roll > 1 - jitter * 0.35) a += (this.rnd() < 0.5 ? -1 : 1) * STEP * (this.rnd() < 0.35 ? 2 : 1); // its own way
+    return place(m, snapAngle(a - Math.PI / 2));
+  }
+
+  /** Which way is downhill here? Buildings put their back to a rise. Null on flat ground. */
+  private downhill(x: number, y: number, r = 4): number | null {
+    const L = this.lv(x, y);
+    let sx = 0, sy = 0, n = 0;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (!this.inb(x + dx, y + dy) || dx * dx + dy * dy > r * r) continue;
+      if (this.lv(x + dx, y + dy) > L) { sx -= dx; sy -= dy; n++; }
+    }
+    return n >= 3 ? Math.atan2(sy, sx) : null;
   }
 
   /**
@@ -280,7 +306,9 @@ class Features {
     for (let tries = 0; tries < 150; tries++) {
       const a = dir === undefined ? this.rnd() * Math.PI * 2 : dir + (this.rnd() * 2 - 1) * spread, d = dMin + this.rnd() * (dMax - dMin);
       const px = cx + Math.cos(a) * d, py = cy + Math.sin(a) * d * 0.85;
-      this.facing(m, Math.atan2(cy - py, cx - px));
+      // face the square, unless a slope behind says otherwise
+      const down = this.downhill(Math.round(px), Math.round(py));
+      this.facing(m, down ?? Math.atan2(cy - py, cx - px));
       const door = this.placeAt(kind, Math.round(px - m.tw / 2), Math.round(py - m.th / 2), m, L, trade);
       if (door) return door;
     }
@@ -387,8 +415,10 @@ class Features {
    * Line houses up along a lane on both sides, each turned to face the lane wherever it bends, so
    * the street shows fronts, sides and backs. Returns how many were placed.
    */
+  private rowAngle: [number | null, number | null] = [null, null];
   private houseRow(lane: Pt[], L: number, want: number, small: boolean): number {
     let made = 0;
+    this.rowAngle = [null, null];
     let k = 2;
     while (k < lane.length - 1 && made < want) {
       const p = lane[k];
@@ -398,10 +428,13 @@ class Features {
       for (const side of this.rnd() < 0.5 ? [1, -1] : [-1, 1]) {
         if (made >= want || (side === -1 && this.rnd() < 0.35)) continue;
         const nx = -ty * side, ny = tx * side; // from the lane out to the house
-        const m = this.facing(this.model('house', small ? 3 : 4, this.rnd() < 0.5 ? 2 : 3, undefined, small), Math.atan2(-ny, -nx), 0.5);
+        let m = this.facing(this.model('house', small ? 3 : 4, this.rnd() < 0.5 ? 2 : 3, undefined, small), Math.atan2(-ny, -nx), 0.5);
+        // neighbours along a street keep to much the same line
+        const prev = side > 0 ? this.rowAngle[0] : this.rowAngle[1];
+        if (prev !== null && Math.abs(Math.atan2(Math.sin(m.angle - prev), Math.cos(m.angle - prev))) < 0.5 && this.rnd() < 0.7) m = place(m, prev);
         const dist = Math.abs(nx) * m.tw / 2 + Math.abs(ny) * m.th / 2 + 1.2;
         const cx = p.x + 0.5 + nx * dist, cy = p.y + 0.5 + ny * dist;
-        if (this.placeAt('house', Math.round(cx - m.tw / 2), Math.round(cy - m.th / 2), m, L)) { made++; step = Math.max(step, Math.round(Math.abs(tx) * m.tw + Math.abs(ty) * m.th) + 1); }
+        if (this.placeAt('house', Math.round(cx - m.tw / 2), Math.round(cy - m.th / 2), m, L)) { this.rowAngle[side > 0 ? 0 : 1] = m.angle; made++; step = Math.max(step, Math.round(Math.abs(tx) * m.tw + Math.abs(ty) * m.th) + 1); }
       }
       k += step + Math.floor(this.rnd() * 2);
     }

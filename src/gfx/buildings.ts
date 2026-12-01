@@ -2241,7 +2241,7 @@ export class BuildingSprites {
   }
 
   private key(s: Structure): string {
-    if (s.model) return `${s.kind}:m${s.model.seed}:${s.model.angle.toFixed(3)}:${s.ruined ? 'R' : ''}`;
+    if (s.model) return `${s.kind}:${s.w}x${s.h}:m${s.model.seed}:${s.model.angle.toFixed(3)}:${s.ruined ? 'R' : ''}`;
     return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}:${s.form ?? ''}:${s.ruined ? 'R' : ''}:${s.trade ?? ''}`;
   }
 
@@ -2266,7 +2266,7 @@ export class BuildingSprites {
     if (s.model) {
       try {
         const out = renderModel(s.model);
-        collect.windows.push(...out.windows);
+        if (s.kind !== 'stall' && s.kind !== 'tent') collect.windows.push(...out.windows);
         collect.chimneys.push(...out.chimneys);
         p = out.pix.outlined();
       } catch (e) {
