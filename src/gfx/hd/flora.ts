@@ -90,7 +90,9 @@ function canopy(p: Pix, rnd: Rnd, clumps: { x: number; y: number; r: number; z: 
       s += -gx * 0.16 - gy * 0.3 + m.tone * 0.3 + bias - 0.08;
       // a cluster higher up throws shade on the one below it
       const up = y > Y0 ? own[i - W] : -1, ur = y > Y0 && x < X1 ? own[i - W + 1] : -1;
-      if ((up >= 0 && up !== k && hgt[i - W] > hgt[i] + 1.5) || (ur >= 0 && ur !== k && hgt[i - W + 1] > hgt[i] + 2)) s -= 0.3;
+      if ((up >= 0 && up !== k && hgt[i - W] > hgt[i] + 1.5) || (ur >= 0 && ur !== k && hgt[i - W + 1] > hgt[i] + 2)) s -= 0.36;
+      // depth: masses lower in the crown and further back sit in cooler shade
+      if (m.big && m.z < 3) s -= 0.12;
       const st = s < -0.5 ? 1 : s < -0.22 ? 2 : s < 0.05 ? 3 : s < 0.3 ? 4 : s < 0.5 ? 5 : s < 0.66 ? 6 : 7;
       p.set(x, y, pal[Math.min(pal.length - 1, st)]);
       mask[y * p.w + x] = 1;
@@ -114,38 +116,49 @@ function limb(p: Pix, ax: number, ay: number, bx: number, by: number, w0: number
 /** A trunk from the ground up: root flare, bark grooves in short runs, crown shade at the top. */
 function trunk(p: Pix, rnd: Rnd, x: number, base: number, top: number, wb: number, wt: number, lean: number, bark: RGB[], birch = false): (y: number) => number {
   const H = base - top;
-  const cxAt = (y: number) => x + lean * Math.sin(((base - y) / H) * Math.PI * 0.6);
+  // not a pole: a lean, a second bend higher up, and a width that swells and pinches
+  const bend = (rnd() - 0.5) * wb * 0.5, bendAt = 0.35 + rnd() * 0.3;
+  const cxAt = (y: number) => { const t = (base - y) / H; return x + lean * Math.sin(t * Math.PI * 0.6) + bend * Math.sin(Math.min(1, t / bendAt) * Math.PI) * (t < bendAt ? 1 : 0.4); };
+  const swell = Array.from({ length: 4 }, () => (rnd() - 0.5) * 0.18);
+  const knots = Array.from({ length: birch ? 0 : 1 + Math.floor(rnd() * 2) }, () => ({ t: 0.25 + rnd() * 0.55, side: rnd() < 0.5 ? -1 : 1 }));
   const grooves = Array.from({ length: Math.ceil(wb) + 6 }, () => rnd());
   for (let y = top; y <= base; y++) {
     const t = (base - y) / H;
-    let w = wb + (wt - wb) * t;
-    const flare = base - y < 7 ? (7 - (base - y)) * 0.55 : 0;
+    let w = (wb + (wt - wb) * t) * (1 + swell[Math.min(3, Math.floor(t * 4))] * Math.sin(t * Math.PI * 4));
+    const flare = base - y < 9 ? Math.pow((9 - (base - y)) / 9, 2) * wb * 0.55 : 0;
     w += flare;
     const c = cxAt(y), l = Math.round(c - w / 2), r = Math.round(c + w / 2);
     for (let xx = l; xx <= r; xx++) {
       const f = (xx - l) / Math.max(1, r - l);
-      let st = f < 0.3 ? 4 : f < 0.62 ? 3 : f < 0.85 ? 2 : 1;
+      let st = f < 0.25 ? 4 : f < 0.55 ? 3 : f < 0.82 ? 2 : 1;
       if (birch) {
         st = f < 0.3 ? 4 : f < 0.7 ? 3 : 2;
-        // dark lenticels: short horizontal marks in clusters
         const band = Math.floor((y + Math.floor(grooves[0] * 9)) / 5);
         if ((Math.sin(band * 12.9898 + grooves[1] * 7) * 43758.5453) % 1 > 0.55 && Math.abs(f - 0.3 - ((band * 0.37) % 0.5)) < 0.22) st = 0;
+        if (base - y < 6 && f > 0.4) st = Math.min(st, 1); // birches are dark and rough at the foot
       } else {
-        const g = grooves[(xx - Math.round(c)) & 7 ^ 0];
-        if (g < 0.42 && (y + Math.floor(g * 40)) % 11 < 8 && f > 0.12 && f < 0.9) st -= 1; // groove runs
+        const g = grooves[((xx - Math.round(c)) & 7) % grooves.length];
+        if (g < 0.42 && (y + Math.floor(g * 40)) % 11 < 8 && f > 0.12 && f < 0.9) st -= 1; // bark furrows in runs
         else if (g > 0.85 && f < 0.5 && (y + Math.floor(g * 30)) % 13 < 5) st += 1; // a lit ridge
       }
-      if (y - top < 4) st -= 1; // shade under the crown
-      p.set(xx, y, bark[Math.max(0, st)]);
+      for (const k of knots) {
+        const ky = base - k.t * H, kx = c + k.side * w * 0.3;
+        const d = Math.hypot(xx - kx, (y - ky) * 0.8);
+        if (d < 1.1) st = Math.max(1, st - 2); else if (d < 2.2) st = Math.min(5, st + (xx < kx ? 1 : -1));
+      }
+      if (y - top < 5) st -= 1; // shade under the crown
+      p.set(xx, y, bark[Math.max(0, Math.min(bark.length - 1, st))]);
     }
   }
-  // roots: two or three lumps spreading on the ground
-  for (const side of [-1, 1]) {
-    const len = 3 + Math.round(rnd() * 3);
-    for (let k = 0; k < len; k++) {
-      const xx = Math.round(x + side * (wb / 2 + 1 + k)), yy = base - (k < 2 ? 1 : 0);
-      p.set(xx, yy, bark[side < 0 ? 3 : 1]);
-      if (k < len - 2) p.set(xx, yy - 1, bark[side < 0 ? 4 : 2]);
+  // roots: three or four reaching out over the ground, lit on top, sinking in
+  const nR = birch ? 2 : 3 + Math.floor(rnd() * 2);
+  for (let k = 0; k < nR; k++) {
+    const side = k % 2 ? 1 : -1, len = wb * (0.5 + rnd() * 0.6) + 3, rise = 2 + rnd() * 2;
+    const sx = x + side * wb * (0.25 + rnd() * 0.2), dy = k > 1 ? 1 : 0;
+    for (let j = 0; j < len; j++) {
+      const f = j / len, xx = Math.round(sx + side * j), yy = Math.round(base + dy - (1 - f) * rise * 0.6);
+      const th = Math.max(1, Math.round((1 - f) * 3));
+      for (let q = 0; q < th; q++) p.set(xx, yy - q, bark[q === th - 1 ? (side < 0 ? 4 : 3) : side < 0 ? 2 : 1]);
     }
   }
   return cxAt;
@@ -191,11 +204,13 @@ export function oak(rnd: Rnd, A: number, size = 1, autumn = false): Sprite {
   // limbs: crooked, spreading unevenly, each forking once; the crown masses hang at their ends
   const nL = 3 + Math.floor(rnd() * 3);
   const skew = (rnd() - 0.5) * 0.5;
+  // each oak its own habit: broad and spreading, tall and oval, or lopsided
+  const habit = rnd(), wide = habit < 0.4 ? 1.25 : habit < 0.75 ? 0.85 : 1.05, tall = habit < 0.4 ? 0.85 : habit < 0.75 ? 1.2 : 1;
   for (let k = 0; k < nL; k++) {
     const a = -Math.PI / 2 + skew + (k / (nL - 1) - 0.5) * (2 + rnd() * 0.5) + (rnd() - 0.5) * 0.35;
     const len = (28 + rnd() * 22) * s;
-    const mx = fx + Math.cos(a) * len * 0.5 + (rnd() - 0.5) * 6 * s, my = forkY + Math.sin(a) * len * 0.5;
-    const ex = fx + Math.cos(a) * len, ey = forkY + Math.sin(a) * len * 0.8 - 6 * s;
+    const mx = fx + Math.cos(a) * len * 0.5 * wide + (rnd() - 0.5) * 6 * s, my = forkY + Math.sin(a) * len * 0.5 * tall;
+    const ex = fx + Math.cos(a) * len * wide, ey = forkY + Math.sin(a) * len * 0.8 * tall - 6 * s;
     limb(p, fx, forkY, mx, my, 7 * s, 4.5 * s, R.bark);
     limb(p, mx, my, ex, ey, 4.5 * s, 2 * s, R.bark);
     const a2 = a + (rnd() < 0.5 ? -0.7 : 0.7);
@@ -206,8 +221,8 @@ export function oak(rnd: Rnd, A: number, size = 1, autumn = false): Sprite {
     clumps.push({ x: sx, y: sy + 4 * s, r: (11 + rnd() * 5) * s, z: 0, tone: -0.35 });
   }
   // the dome over the fork, and a few masses filling the shape out unevenly
-  clumps.push({ x: fx + (rnd() - 0.5) * 12 * s, y: forkY - 48 * s, r: (20 + rnd() * 5) * s, z: 14 });
-  for (let k = 0; k < 3; k++) clumps.push({ x: fx + (rnd() - 0.5) * 56 * s, y: forkY - (24 + rnd() * 26) * s, r: (13 + rnd() * 6) * s, z: 6 + rnd() * 6, tone: -0.05 });
+  clumps.push({ x: fx + (rnd() - 0.5) * 12 * s, y: forkY - 48 * s * tall, r: (20 + rnd() * 5) * s, z: 14 });
+  for (let k = 0; k < 3; k++) clumps.push({ x: fx + (rnd() - 0.5) * 56 * s * wide, y: forkY - (24 + rnd() * 26) * s * tall, r: (13 + rnd() * 6) * s, z: 6 + rnd() * 6, tone: -0.05 });
   for (const c of clumps) { c.x = Math.max(c.r + 3, Math.min(W - c.r - 3, c.x)); c.y = Math.max(c.r + 3, c.y); }
   const pal = autumn ? R.autumn.concat([R.autumn[5], R.autumn[5]]) : R.oak;
   const crown = new Pix(W, H);
@@ -228,6 +243,17 @@ export function oak(rnd: Rnd, A: number, size = 1, autumn = false): Sprite {
       if (mask[y * W + x]) { const i = (y * W + x) * 4; p.set(x, y, [crown.data[i], crown.data[i + 1], crown.data[i + 2]]); }
       else if (!p.alpha(x, y) && y < forkY && isInside(mask, W, H, x, y)) p.set(x, y, pal[1]);
     }
+  // twigs: a few bare tips poking out of the crown's edge, mostly on the shaded side and below
+  for (let k = 0; k < 5; k++) {
+    const c = clumps[Math.floor(rnd() * clumps.length)], a = (rnd() < 0.7 ? 0.2 : -2.6) + rnd() * 1.6;
+    let tx = c.x + Math.cos(a) * c.r * 0.8, ty = c.y + Math.sin(a) * c.r * 0.8;
+    for (let j = 0; j < 7 * s; j++) {
+      tx += Math.cos(a) * 0.9; ty += Math.sin(a) * 0.9 - 0.15;
+      const xi = Math.round(tx), yi = Math.round(ty);
+      if (xi < 1 || yi < 1 || xi >= W - 1 || yi >= H - 1) break;
+      if (!mask[yi * W + xi]) p.set(xi, yi, R.bark[j < 3 ? 1 : 2]);
+    }
+  }
   return finish(p, ax, ay, mask, (y) => Math.max(0, ay - y), 11 * s, 0.34);
 }
 
@@ -483,4 +509,27 @@ export function cabbage(rnd: Rnd, A: number): Sprite {
   const ax = Math.round(W / 2), ay = H - 2;
   const mask = canopy(p, rnd, [{ x: ax, y: ay - 4 * s, r: 5 * s, z: 2 }], R.birch, 1.8 * s, 0.1);
   return finish(p, ax, ay, mask, () => 2, 0, 0);
+}
+
+/** A fallen log, moss on its back, the cut end showing its rings. */
+export function fallenLog(rnd: Rnd, A: number): Sprite {
+  const s = A / 2;
+  const W = Math.round(52 * s), H = Math.round(18 * s);
+  const p = new Pix(W, H);
+  const ax = Math.round(W / 2), ay = H - 2, r = 5 * s, x0 = 3 * s, x1 = W - 8 * s;
+  for (let x = Math.round(x0); x < x1; x++)
+    for (let j = -r; j <= r; j++) {
+      const y = Math.round(ay - r + j), f = (j + r) / (2 * r);
+      let st = f < 0.25 ? 4 : f < 0.55 ? 3 : f < 0.85 ? 2 : 1;
+      if ((x * 7 + Math.floor(j)) % 9 === 0) st -= 1;
+      const moss = f < 0.3 && ((x >> 2) * 13) % 7 < 4;
+      p.set(x, y, moss ? R.oak[st + 1] : R.bark[st]);
+    }
+  for (let j = -r; j <= r; j++) for (let i = -r * 0.5; i <= r * 0.5; i++) {
+    const d = Math.hypot(i / (r * 0.5), j / r);
+    if (d <= 1) p.set(Math.round(x1 + i), Math.round(ay - r + j), d > 0.8 ? R.bark[2] : Math.round(d * 3 + rnd() * 0.2) % 2 ? R.wood[5] : R.wood[4]);
+  }
+  const mask = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) mask[i] = p.data[i * 4 + 3] ? 1 : 0;
+  return finish(p, ax, ay, mask, (y) => Math.max(0, ay - y), 0, 0.3);
 }

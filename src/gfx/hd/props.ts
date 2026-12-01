@@ -81,3 +81,18 @@ export function bridgeArt(L: number, D: number, A: number, seed = 1): BridgeArt 
     footN: 2 * A, footS: D + A,
   };
 }
+
+/** A stone doorstep, lying on the ground in front of a door: worn in the middle, lit on its top edge. */
+export function doorStep(w: number, A: number): Pix {
+  const h = 4 * A, p = new Pix(w, h + A);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const edge = x === 0 || x === w - 1;
+      let st = y === 0 ? 5 : y >= h - A ? 2 : 4;
+      if (!edge && y > 0 && y < h - A && Math.abs(x - w / 2) < w * 0.25) st -= 1; // worn hollow
+      if (edge) st -= 1;
+      p.set(x, y, R.stone[st]);
+    }
+  for (let x = 1; x < w + 1; x++) for (let y = h; y < h + A; y++) p.set(Math.min(w - 1, x), y, R.ink[1]);
+  return snap(p);
+}

@@ -10,8 +10,8 @@ import { Biome, Paving, Structure, World } from '../src/world/types';
 import { PERSON, WPos, moveBody } from '../src/world/space';
 import { backEdge, groundShadowCached, renderModel } from '../src/gfx/render3d';
 import { GroundHint, groundPix, paintGround, waterPixels } from '../src/gfx/hd/ground';
-import { bridgeArt } from '../src/gfx/hd/props';
-import { SUN, Sprite, birch, boulder, bush, cabbage, deadTree, fern, haystack, oak, reeds, spruce, stump, woodpile } from '../src/gfx/hd/flora';
+import { bridgeArt, doorStep } from '../src/gfx/hd/props';
+import { SUN, Sprite, fallenLog, birch, boulder, bush, cabbage, deadTree, fern, haystack, oak, reeds, spruce, stump, woodpile } from '../src/gfx/hd/flora';
 import { R, SHADOW, snap } from '../src/gfx/hd/palette';
 import { Pix } from '../src/gfx/pixel';
 import { fromPx, setArt, toPx } from '../src/gfx/scale';
@@ -89,6 +89,8 @@ building('smithy', 5, 23, 29, Math.PI, { size: 1, roof: 'slate', roofTint: R.sla
 building('house', 7, 7, 30, 0, { size: 0, ...thatch, wall: 'stone', wallTint: R.stone[4] });
 
 prop('well', 17, 15);
+prop('leanto', 4, 14, 2, 2, 0);
+prop('shed', 29, 27, 2, 2, 1);
 prop('stall', 19, 16, 2, 1, 1);
 prop('barrel', 32, 14); prop('barrel', 32, 15, 1, 1, 1); prop('crate', 31, 15, 1, 1, 1);
 prop('table', 28, 18); prop('logseat', 27, 18);
@@ -134,8 +136,9 @@ const kinds: Record<string, (k: number) => Sprite> = {
   sapling: (k) => oak(mulberry32(1100 + k), A, 0.5),
   saplingB: (k) => birch(mulberry32(1200 + k), A, 0.55),
   saplingS: (k) => spruce(mulberry32(1300 + k), A, 0.45),
+  log: (k) => fallenLog(mulberry32(1400 + k), A),
 };
-const VARIANTS: Record<string, number> = { sapling: 2, saplingB: 2, saplingS: 2, oak: 5, autumn: 2, birch: 4, spruce: 5, dead: 1, bush: 4, fern: 3, reeds: 3, boulder: 3, stump: 1, hay: 1, wood: 1, cabbage: 3 };
+const VARIANTS: Record<string, number> = { log: 2, sapling: 2, saplingB: 2, saplingS: 2, oak: 5, autumn: 2, birch: 4, spruce: 5, dead: 1, bush: 4, fern: 3, reeds: 3, boulder: 3, stump: 1, hay: 1, wood: 1, cabbage: 3 };
 function sprite(kind: string): Sprite {
   let pool = pools.get(kind);
   if (!pool) { pool = Array.from({ length: VARIANTS[kind] }, (_, k) => kinds[kind](k)); pools.set(kind, pool); }
@@ -178,6 +181,7 @@ for (let gy = 0; gy < VIEW_H + 1; gy += 1.9)
     }
     // young trees and fallen wood where the forest gives way to the meadow
     if (f > -2 && f < 0.4 && rnd() < 0.3) plant(rnd() < 0.5 ? 'sapling' : rnd() < 0.6 ? 'saplingB' : 'saplingS', gx + rnd() * 2, gy + rnd() * 1.8 + 0.6);
+    if (f > -0.5 && rnd() < 0.08) plant('log', gx + rnd() * 2, gy + rnd() * 1.8 + 0.6);
     // undergrowth: bushes, ferns, now and then a boulder, thickest just outside the trees
     const ux = gx + rnd() * 2, uy = gy + rnd() * 1.8 + 0.5, uf = forest(ux, uy);
     if (uf > -2.2 && uf < 1.5 && rnd() < 0.7) plant(rnd() < 0.5 ? 'bush' : rnd() < 0.85 ? 'fern' : 'boulder', ux, uy);
@@ -291,6 +295,12 @@ class Sample extends Phaser.Scene {
       const left = Math.round(toPx(st.x + st.w / 2) - r.pix.w / 2) - 1, top = toPx(st.y + st.h) - r.pix.h - 1;
       if (['house', 'smithy', 'inn'].includes(st.kind)) this.split(st.model, img, left, top, toPx(st.x), toPx(st.y));
       else this.addPix(img, left, top, 10 + (toPx(st.y + st.h) - T / 2) / 1e5);
+    }
+    // a stone step at every door
+    for (const st of w.structures) {
+      if (!st.door || !['house', 'inn', 'smithy'].includes(st.kind)) continue;
+      const step = doorStep(14 * A, A);
+      this.addPix(step, toPx(st.door.x + 0.5) - step.w / 2, toPx(st.door.y) - T + 2 * A, 0.8);
     }
     for (const p of plants) {
       const fx = Math.round(toPx(p.x)), fy = Math.round(toPx(p.y));

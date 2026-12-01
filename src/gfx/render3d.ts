@@ -198,6 +198,13 @@ function wallSample(v: Vol, u: number, vv: number, seed: number, wear: number, s
   }
   // stone footing under plastered and boarded walls
   if (Vr < 3 && (v.wall === 'timber' || v.wall === 'plank' || v.wall === 'painted' || v.wall === 'adobe')) out = S(BASE.footing, 4 + atD(SW.stone, fu, Vr + 1));
+  if (DET > 1 && v.wall !== 'canvas' && v.wall !== 'glass') {
+    // plaster fallen off in places, the rubble under it showing
+    if (v.wall === 'timber' && out.r !== S(BASE.beam).r && vn(u / 6, vv / 5, seed + 31) > 0.83 && Vr > 4) out = S(BASE.footing, 3 + atD(SW.stone, fu * 1.3, fv * 1.3));
+    // splash and damp at the foot, higher in some places than others
+    if (vv < 2 + vn(u / 4, 0, seed + 33) * 3.5) out.i -= 1;
+    return out;
+  }
   // weathering: damp at the foot, a few darker patches
   if (v.wall !== 'canvas' && v.wall !== 'glass') {
     if (Vr < 2) out.i -= 1;
@@ -208,7 +215,13 @@ function wallSample(v: Vol, u: number, vv: number, seed: number, wear: number, s
 
 function roofSample(rf: Roof, u: number, v: number, slant: number, seed: number, wear: number, snow: boolean, su: number, sv: number): Smp {
   const base = rf.tint as RGB;
-  const fu = fit(u, su), fv = fit(v, sv), V = Math.floor(v);
+  let fu = fit(u, su), fv = fit(v, sv);
+  const V = Math.floor(v);
+  if (DET > 1 && rf.mat !== 'canvas') {
+    // every roof laid by its own hand: shifted, and its courses gently wavering
+    fu += (seed % 17) * 3.3 + Math.sin(v * 0.33 + seed) * 0.9;
+    fv += (seed % 11) * 1.7 + Math.sin(u * 0.21 + seed * 0.7) * 0.6 + Math.sin(u * 0.047 + seed) * 1.2;
+  }
   const t = Math.max(0, Math.min(1, v / Math.max(1, slant)));
   const lip = Math.max(1, Math.ceil(sv));
   let out: Smp;
@@ -232,6 +245,10 @@ function roofSample(rf: Roof, u: number, v: number, slant: number, seed: number,
     else {
       const w2 = vn(u / 10, v / 7, seed + 3);
       if (w2 < 0.28) out.i -= 1; else if (w2 > 0.8) out.i += 1;
+      // a newer, lighter repair in an old roof
+      if (vn(u / 7, v / 5, seed + 21) > 0.84) out.i += 1;
+      // water runs down in shallow channels on old thatch and shingle
+      if (rf.mat !== 'slate' && hh(Math.floor(u / 4), 0, seed + 23) < 0.18 && vn(u / 2, v / 9, seed + 24) > 0.6) out.i -= 1;
       if (t < 0.4 && rf.mat !== 'slate' && vn(u / 2.2, v / 1.6, seed + 9) > 0.86 - wear * 0.06) out = S(BASE.moss, out.i - 1);
     }
     if (snow && t > 0.2) out = S([236, 242, 250], 4 + Math.min(1, atD(SW.slate, fu, fv)));
@@ -430,7 +447,11 @@ function renderAt(m: Model, A: number): Rendered {
               let ou = u;
               if (v.round) { const rad = v.w / 2, perim = 2 * Math.PI * rad; ou = u - (((o.face % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) * rad + o.w / 2; if (ou < -perim / 2) ou += perim; }
               const os = openingSample(o, ou, vv);
-              if (!os) continue;
+              if (!os) {
+                // rain runs off the sill: faint streaks down the wall under a window
+                if (DET > 1 && o.kind === 'window' && ou >= o.u && ou < o.u + o.w && vv < o.v - 2 && vv > o.v - 2 - (4 + hh(Math.floor(ou), 1, seed) * 10) && hh(Math.floor(ou * DET), 2, seed) < 0.3) smp = { r: smp.r, i: smp.i - 1 };
+                continue;
+              }
               smp = os;
               if (o.kind === 'window' || o.kind === 'shop' || o.kind === 'rose') {
                 const lu = ou - o.u, lv = vv - o.v;
