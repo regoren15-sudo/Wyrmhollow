@@ -434,8 +434,11 @@ function rock(r: Rnd, tone: Tone, w: number, h: number, moss = false): Pix {
  * A stone half sunk into the ground: only the upper part of a bigger boulder shows, cut along an
  * uneven line with grass (or sand, snow...) growing against it.
  */
-function sunkRock(r: Rnd, tone: Tone, w: number, h: number, moss: boolean, ground: RGB[]): Pix {
-  const full = rockBody(r, tone, w, Math.round(h * 1.7), moss);
+function sunkRock(r: Rnd, tone: Tone, w: number, fullH: number, moss: boolean, ground: RGB[]): Pix {
+  // only a part of the stone shows: from a low hump barely breaking the turf to most of it
+  const show = 0.22 + r() * 0.5;
+  const h = Math.max(3, Math.round(fullH * show));
+  const full = rockBody(r, tone, w, fullH, moss);
   const p = new Pix(w, h);
   const cut: number[] = [];
   for (let x = 0; x < w; x++) cut.push(h - 1 - Math.round((Math.sin(x * 0.9 + r() * 2) + 1) * 0.8));
@@ -689,8 +692,12 @@ function crag(r: Rnd, pal: MountainPal, w: number, h: number, snow: boolean): Pi
   }
   // small stones in front
   for (let k = 0; k < ri(r, 1, 3); k++) {
-    const sw = ri(r, 5, Math.max(6, Math.round(w * 0.3))), sh = Math.max(3, Math.round(sw * 0.55));
-    parts.push([rockBody(r, tone, sw, sh), ri(r, 0, w - sw), h - sh]);
+    // stones in front, mostly buried: only their tops show
+    const sw = ri(r, 5, Math.max(6, Math.round(w * 0.3))), sh = Math.max(3, Math.round(sw * 0.7));
+    const body = rockBody(r, tone, sw, sh), cut = Math.max(2, Math.round(sh * (0.3 + r() * 0.3)));
+    const top = new Pix(sw, cut);
+    for (let y = 0; y < cut; y++) for (let x = 0; x < sw; x++) { const i = (y * sw + x) * 4; if (body.data[i + 3]) top.set(x, y, [body.data[i], body.data[i + 1], body.data[i + 2]]); }
+    parts.push([top, ri(r, 0, w - sw), h - cut]);
   }
   for (const [q, x, y] of parts) paste(q, x, y);
   // snow caps the upward-facing surfaces; strata lines across the big slab
@@ -700,6 +707,8 @@ function crag(r: Rnd, pal: MountainPal, w: number, h: number, snow: boolean): Pi
     if (top < 0) continue;
     if (snow) { const d = 1 + ((x * 5) % 3); for (let k = 0; k < d; k++) p.set(x, top + k, k === d - 1 ? pal.snowD : pal.snowL); }
   }
+  // the outcrop's foot is buried: soil and tufts against the bottom rows
+  for (let x = 0; x < w; x++) for (let k = 0; k < 2; k++) if (p.alpha(x, h - 1 - k) && (k === 0 || r() < 0.4)) p.set(x, h - 1 - k, k ? pal.mid : pal.dark);
   for (let y = h - bh + 4; y < h - 3; y += ri(r, 4, 6))
     for (let x = bx + 1; x < bx + bw - 1; x++) if (p.alpha(x, y) && r() < 0.6) { const i = (y * w + x) * 4; p.set(x, y, [p.data[i] * 0.82, p.data[i + 1] * 0.82, p.data[i + 2] * 0.86]); }
   return p.outlined();
@@ -761,9 +770,10 @@ export class NatureSprites {
     this.cacti = variants(5, 11, (r) => cactus(r));
     Object.entries(ROCKS).forEach(([name, tone], k) => {
       this.rocks.set(name, {
-        small: variants(6, 20 + k, (r, i) => i % 2 ? sunkRock(r, tone, ri(r, 8, 10), ri(r, 4, 5), name === 'moss', GROUND[name]) : rock(r, tone, ri(r, 7, 9), ri(r, 5, 7), name === 'moss')),
-        mid: variants(6, 30 + k, (r, i) => i % 2 ? sunkRock(r, tone, ri(r, 12, 16), ri(r, 6, 8), name !== 'sand' && name !== 'snow', GROUND[name]) : rock(r, tone, ri(r, 11, 14), ri(r, 8, 10), (name === 'grey' && i % 4 === 0) || name === 'moss')),
-        big: variants(6, 40 + k, (r, i) => i % 3 === 2 ? sunkRock(r, tone, ri(r, 20, 26), ri(r, 10, 13), name !== 'sand' && name !== 'snow', GROUND[name]) : rock(r, tone, ri(r, 18, 24), ri(r, 13, 17), (name === 'grey' && i % 3 !== 2) || name === 'moss')),
+        // most stones sit deep in the ground, each showing a different amount; a few lie on top
+        small: variants(8, 20 + k, (r, i) => i % 5 === 4 ? rock(r, tone, ri(r, 7, 9), ri(r, 5, 7), name === 'moss') : sunkRock(r, tone, ri(r, 7, 11), ri(r, 7, 9), name === 'moss', GROUND[name])),
+        mid: variants(8, 30 + k, (r, i) => i % 5 === 4 ? rock(r, tone, ri(r, 11, 14), ri(r, 8, 10), name === 'moss') : sunkRock(r, tone, ri(r, 11, 17), ri(r, 10, 13), name !== 'sand' && name !== 'snow' && i % 2 === 0, GROUND[name])),
+        big: variants(8, 40 + k, (r, i) => i % 4 === 3 ? rock(r, tone, ri(r, 18, 24), ri(r, 13, 17), name === 'grey' || name === 'moss') : sunkRock(r, tone, ri(r, 18, 28), ri(r, 16, 22), name !== 'sand' && name !== 'snow', GROUND[name])),
         pebbles: variants(3, 50 + k, (r) => pebbles(r, tone)),
       });
     });
