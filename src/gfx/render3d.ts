@@ -1,4 +1,4 @@
-import type { Model, Opening, Roof, Vol } from '../world/arch';
+import { FORE, type Model, type Opening, type Roof, type Vol } from '../world/arch';
 import { mulberry32 } from '../world/rng';
 import { Pix, RGB } from './pixel';
 
@@ -320,10 +320,13 @@ export function renderModel(m: Model): Rendered {
   vols.forEach((v, i) => (v.round ? roundFaces(faces, i, v) : boxFaces(faces, i, v)));
   // turn into the box's frame
   const ca = Math.cos(m.angle), sa = Math.sin(m.angle);
-  const tr = (p: V3): V3 => { const x = p[0] - m.lc[0], y = p[1] - m.lc[1]; return [x * ca - y * sa + m.bc[0], x * sa + y * ca + m.bc[1], p[2]]; };
+  // turned model space (true proportions): lighting, culling and depth are worked out here
+  const rotP = (p: V3): V3 => { const x = p[0] - m.lc[0], y = p[1] - m.lc[1]; return [x * ca - y * sa, x * sa + y * ca, p[2]]; };
+  // screen: ground depth foreshortened by FORE, heights at full length
+  const tr = (p: V3): V3 => { const q = rotP(p); return [q[0] + m.bc[0], q[1] * FORE + m.bc[1], q[2]]; };
   for (const f of faces) {
-    f.p = f.p.map(tr);
-    const a = f.p[0], b = f.p[1], c = f.p[2];
+    const pr = f.p.map(rotP);
+    const a = pr[0], b = pr[1], c = pr[2];
     const e1: V3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2: V3 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
     let n: V3 = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]];
     const k = Math.hypot(...n) || 1; n = [n[0] / k, n[1] / k, n[2] / k];
@@ -331,15 +334,16 @@ export function renderModel(m: Model): Rendered {
     else {
       // outward: away from the volume's centre
       const v = vols[f.vol];
-      const [vcx, vcy] = tr([v.x + v.w / 2, v.y + v.d / 2, 0]);
-      const mx = f.p.reduce((s, p) => s + p[0], 0) / f.p.length, my = f.p.reduce((s, p) => s + p[1], 0) / f.p.length;
+      const [vcx, vcy] = rotP([v.x + v.w / 2, v.y + v.d / 2, 0]);
+      const mx = pr.reduce((s, p) => s + p[0], 0) / pr.length, my = pr.reduce((s, p) => s + p[1], 0) / pr.length;
       if (n[0] * (mx - vcx) + n[1] * (my - vcy) < 0) n = [-n[0], -n[1], -n[2]];
     }
     f.n = n;
+    f.p = f.p.map(tr);
     const lam = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2];
     f.light = Math.round((0.6 + 0.55 * Math.max(0, lam)) / 0.05) * 0.05;
   }
-  const visible = faces.filter((f) => f.n[1] + f.n[2] > 0.02);
+  const visible = faces.filter((f) => f.n[1] * FORE + f.n[2] > 0.02);
   // sprite frame: the tile box sits at the bottom, roofs and towers rise above it
   let minX = 0, maxX = m.tw * 16, minY = 0;
   for (const f of visible) for (const p of f.p) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1] - p[2]); }
@@ -425,4 +429,83 @@ export function renderModel(m: Model): Rendered {
   const windows = [...winBox.values()].filter((b) => (b[2] - b[0] + 1) * (b[3] - b[1] + 1) >= 6).map((b) => [b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1] as [number, number, number, number]);
   void mulberry32;
   return { pix, windows, chimneys };
+}
+
+// ------------------------------------------------------------------ ground shadows
+export interface GroundShade { x0: number; y0: number; w: number; h: number; data: Uint8Array }
+
+function hull(pts: [number, number][]): [number, number][] {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cross = (o: [number, number], a: [number, number], b: [number, number]) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo: [number, number][] = [], up: [number, number][] = [];
+  for (const q of p) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = p.length - 1; i >= 0; i--) { const q = p[i]; while (up.length >= 2 && cross(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+
+function inPoly(poly: [number, number][], x: number, y: number): boolean {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+function segDist(px: number, py: number, a: [number, number], b: [number, number]): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / l2));
+  return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy);
+}
+
+/**
+ * The shade a model throws on the ground, computed from its 3D shape: every volume's outline cast
+ * along the sun (kx, ky ground px per px of height), plus contact darkening hugging the real
+ * footprint and a soft occlusion ring. Coordinates are ground pixels in the model's tile box.
+ * Levels: 1 occlusion, 2 soft shadow, 3 shadow, 4 contact.
+ */
+export function groundShadow(m: Model, kx: number, ky: number, soft: boolean): GroundShade {
+  const ca = Math.cos(m.angle), sa = Math.sin(m.angle);
+  const tr = (x: number, y: number): [number, number] => { const a = x - m.lc[0], b = y - m.lc[1]; return [a * ca - b * sa + m.bc[0], (a * sa + b * ca) * FORE + m.bc[1]]; };
+  const casts: [number, number][][] = [], bases: [number, number][][] = [];
+  for (const v of m.vols) {
+    if (v.chimney) continue;
+    const corners: [number, number][] = v.round
+      ? Array.from({ length: 8 }, (_, k) => [v.x + v.w / 2 + Math.cos((k / 8) * Math.PI * 2) * v.w / 2, v.y + v.d / 2 + Math.sin((k / 8) * Math.PI * 2) * v.d / 2])
+      : [[v.x, v.y], [v.x + v.w, v.y], [v.x + v.w, v.y + v.d], [v.x, v.y + v.d]];
+    const top = v.z + v.h;
+    const pts3: [number, number, number][] = [];
+    for (const [x, y] of corners) { pts3.push([x, y, v.z], [x, y, top]); }
+    const rf = v.roof;
+    if (rf && rf.rise > 0) {
+      const zr = top + rf.rise;
+      if (rf.kind === 'cone' || rf.kind === 'pyramid') pts3.push([v.x + v.w / 2, v.y + v.d / 2, zr]);
+      else if (rf.kind === 'shed') {
+        const hi: [number, number][] = rf.axis === 0 ? [[v.x, v.y], [v.x + v.w, v.y]] : rf.axis === 1 ? [[v.x, v.y], [v.x, v.y + v.d]] : rf.axis === 2 ? [[v.x, v.y + v.d], [v.x + v.w, v.y + v.d]] : [[v.x + v.w, v.y], [v.x + v.w, v.y + v.d]];
+        for (const [x, y] of hi) pts3.push([x, y, zr]);
+      } else if (rf.axis === 0) pts3.push([v.x, v.y + v.d / 2, zr], [v.x + v.w, v.y + v.d / 2, zr]);
+      else pts3.push([v.x + v.w / 2, v.y, zr], [v.x + v.w / 2, v.y + v.d, zr]);
+    }
+    casts.push(hull(pts3.map(([x, y, z]) => { const [gx, gy] = tr(x, y); return [gx + kx * z, gy + ky * z]; })));
+    if (!v.open && v.z === 0) bases.push(corners.map(([x, y]) => tr(x, y)));
+  }
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const poly of [...casts, ...bases]) for (const [x, y] of poly) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  x0 = Math.floor(x0) - 6; y0 = Math.floor(y0) - 6; x1 = Math.ceil(x1) + 6; y1 = Math.ceil(y1) + 6;
+  const w = x1 - x0, h = y1 - y0, data = new Uint8Array(w * h);
+  const lvl = soft ? 2 : 3;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const px = x0 + x + 0.5, py = y0 + y + 0.5;
+      if (bases.some((b) => inPoly(b, px, py))) continue; // under the building itself
+      let d = Infinity;
+      for (const b of bases) for (let k = 0; k < b.length; k++) d = Math.min(d, segDist(px, py, b[k], b[(k + 1) % b.length]));
+      let v = 0;
+      if (d <= 1.5) v = 4;
+      else if (casts.some((c) => inPoly(c, px, py))) v = lvl;
+      else if (d <= 5 && ((x0 + x + y0 + y) & 1 || d <= 3)) v = 1;
+      data[y * w + x] = v;
+    }
+  return { x0, y0, w, h, data };
 }

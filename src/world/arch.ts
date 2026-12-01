@@ -456,6 +456,12 @@ function designCastle(r: Rnd, st: Style): Model {
 }
 
 // ------------------------------------------------------------------ placement
+/**
+ * The camera: one orthographic view for every building. After a building is turned about the
+ * vertical axis, ground depth (y) is drawn at FORE of its length and heights (z) at full length,
+ * so screen y = y·FORE − z. Vertical edges stay vertical, proportions stay the same at any turn.
+ */
+export const FORE = 0.72;
 export interface Placed { tw: number; th: number; mask: string[]; door: [number, number] }
 
 const rot = (x: number, y: number, a: number): [number, number] => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
@@ -480,17 +486,18 @@ export function place(m: Model, angle: number): Model {
   // rotated extents of the walls (overhangs may poke out a little; the sprite allows for it)
   let ex0 = Infinity, ey0 = Infinity, ex1 = -Infinity, ey1 = -Infinity;
   for (const v of all) for (const [x, y] of corners(v, false)) {
-    const [rx, ry] = rot(x - lc[0], y - lc[1], angle);
+    const [rx, ry0] = rot(x - lc[0], y - lc[1], angle);
+    const ry = ry0 * FORE;
     ex0 = Math.min(ex0, rx); ey0 = Math.min(ey0, ry); ex1 = Math.max(ex1, rx); ey1 = Math.max(ey1, ry);
   }
   // re-centre so the turned building sits in the middle of its tile box
-  const [mx, my] = rot((ex0 + ex1) / 2, (ey0 + ey1) / 2, -angle);
+  const [mx, my] = rot((ex0 + ex1) / 2, (ey0 + ey1) / 2 / FORE, -angle);
   lc[0] += mx; lc[1] += my;
   const tw = Math.max(1, Math.ceil((ex1 - ex0) / 16)), th = Math.max(1, Math.ceil((ey1 - ey0) / 16));
   const bc: [number, number] = [tw * 8, th * 8];
   // a tile is solid when most of it lies under a wall volume
   const inVol = (px: number, py: number) => {
-    const [x, y] = rot(px - bc[0], py - bc[1], -angle);
+    const [x, y] = rot(px - bc[0], (py - bc[1]) / FORE, -angle);
     const qx = x + lc[0], qy = y + lc[1];
     return solid.some((v) => qx >= v.x && qx <= v.x + v.w && qy >= v.y && qy <= v.y + v.d);
   };
@@ -513,7 +520,7 @@ export function place(m: Model, angle: number): Model {
     const [px, py, nx, ny] = d.face === 0 ? [v.x + c, v.y + v.d, 0, 1] : d.face === 1 ? [v.x + v.w, v.y + v.d - c, 1, 0] : d.face === 2 ? [v.x + v.w - c, v.y, 0, -1] : [v.x, v.y + c, -1, 0];
     for (let step = 6; step <= 30; step += 4) {
       const [rx, ry] = rot(px + nx * step - lc[0], py + ny * step - lc[1], angle);
-      const tx = Math.floor((rx + bc[0]) / 16), ty = Math.floor((ry + bc[1]) / 16);
+      const tx = Math.floor((rx + bc[0]) / 16), ty = Math.floor((ry * FORE + bc[1]) / 16);
       const inside = tx >= 0 && ty >= 0 && tx < tw && ty < th;
       if (!inside || mask[ty][tx] === '.') { door = [tx, ty]; break; }
     }
