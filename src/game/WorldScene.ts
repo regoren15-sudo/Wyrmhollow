@@ -151,6 +151,7 @@ export class WorldScene extends Phaser.Scene {
       (window as unknown as { __wyrm: unknown }).__wyrm = {
         teleport: (x: number, y: number) => { this.path = []; this.tile = { x, y }; this.hero.setPosition(x * TILE + 8, y * TILE + 8); this.emitMove(); },
         pois: () => this.world.pois.map((p) => [p.x, p.y + 2]),
+        poiInfo: () => this.world.pois.map((p) => ({ kind: p.kind, x: p.x, y: p.y, name: p.name })),
         tile: () => [this.tile.x, this.tile.y],
         // where the hero lands on screen (device pixels from the centre): for jitter measurements
         heroOnScreen: () => {

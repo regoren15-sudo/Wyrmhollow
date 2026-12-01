@@ -189,3 +189,12 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   uličky/návsi, sousedé v řadě drží úhel, svah za zády, jen menšina natočená „po svém“.
   3D modely mají i stánky, stany, přístřešky, kůlny, ploty, strážní věže a strážnice. Mosty jsou dál dlažba
   v terénu, palisády a hradby kůly po křivce.
+- **Sjednocený styl (hybrid: generovaný tvar + ručně kreslené předlohy):** `gfx/materials.ts` obsahuje ručně
+  nakreslené navazující vzorky materiálů (pálené tašky, šindel, břidlice, došky, omítka, prkna, kulatiny, kámen,
+  cihla, nepálená hlína, sudové dužiny, plátno) a razítka detailů (okna 2/4 tabulky, dveře, klenuté dveře).
+  Vzorky neukládají barvy, ale kroky v paletě; každý materiál má 8stupňovou paletu se stíny posunutými do
+  modrofialova a světly do žluta, takže světlo i stín jsou posun v paletě, ne násobení (barevné stíny).
+  Rasterizér předlohy jen „pokládá“ na plochy 3D modelu. Proporce: domy převážně přízemní, nízké a široké,
+  ploché sklony a přesah střech 4–6 px; kamenný sokl, vystupující trámy hrázděných stěn, parapety a okenice,
+  komíny kamenné/cihlové/štíhlé/se stříškou, mech a vlhkost u země. Do stejné projekce převedeny i studna,
+  větrný mlýn, maják, věže, sudy a bedny (dál ve 2D zůstávají drobnosti jako lavičky, hromady dříví, úly).

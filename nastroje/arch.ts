@@ -1,5 +1,5 @@
 // Dev tool: `npx vite` and open /nastroje/arch.html — a sheet of generated buildings at different turns.
-import { design, place, Kind, Style } from '../src/world/arch';
+import { design, place, propModel, Kind, Model, Style } from '../src/world/arch';
 import { renderModel } from '../src/gfx/render3d';
 import { mulberry32 } from '../src/world/rng';
 
@@ -22,7 +22,9 @@ for (let i = 0; i < Number(params.get('n') ?? 24); i++) {
   cells.push({ kind, style: styles[i % styles.length], angle: deg(a), label: `${CS[kind]} ${a}° · ${styles[i % styles.length].region}`, size: i % 3 });
 }
 if (params.has('castle')) for (let i = 0; i < Number(params.get('castles') ?? 4); i++) cells.unshift({ kind: 'castle', style: styles[i % styles.length], angle: 0, label: 'hrad · ' + styles[i % styles.length].region });
-const rendered = cells.map((c, i) => {
+const PROPS: [string, number, number, string?][] = [['well', 1, 1], ['windmill', 2, 2], ['lighthouse', 1, 1], ['tower', 1, 1], ['darktower', 1, 1], ['barrel', 1, 1], ['crate', 1, 1], ['stall', 2, 1], ['tent', 2, 1], ['tent', 1, 1, 'military'], ['shed', 2, 1], ['leanto', 2, 1], ['fence', 3, 1], ['watchtower', 1, 1], ['guardhouse', 3, 2], ['well', 1, 1]];
+const propCells = params.has('props') ? PROPS.map(([k, w, h, th], i) => ({ label: `${k} ${[0, 30, -30, 90][i % 4]}°`, m: propModel(k, w, h, i, th, deg([0, 30, -30, 90][i % 4])) as Model })) : [];
+const rendered = params.has('props') ? propCells.map((c) => ({ ...c, img: renderModel(c.m).pix.outlined().toCanvas() })) : cells.map((c, i) => {
   const r = mulberry32(seed * 1000 + i * 7919);
   const m = place(design(r, c.kind, c.style, { size: c.size, goods: [[230, 60, 60], [250, 200, 60]], awning: [66, 112, 210], sign: [190, 40, 50] }), c.angle);
   const out = renderModel(m);

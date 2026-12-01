@@ -1,6 +1,6 @@
 import { FORE, type Model, type Opening, type Roof, type Vol } from '../world/arch';
-import { mulberry32 } from '../world/rng';
 import { Pix, RGB } from './pixel';
+import { BASE, Ramp, STAMP, SW, Stamp, at, ramp, stampAt } from './materials';
 
 /**
  * A tiny software rasteriser that turns a parametric building (world/arch.ts) into pixel art.
@@ -17,15 +17,12 @@ type UV = [number, number];
 type Surf = 'wall' | 'roof' | 'top';
 interface Face { p: V3[]; uv: UV[]; surf: Surf; vol: number; face: number; slant: number; n: V3; light: number }
 
-const LIGHT: V3 = (() => { const l: V3 = [-0.6, -0.45, 0.66]; const k = Math.hypot(...l); return [l[0] / k, l[1] / k, l[2] / k]; })();
+const LIGHT: V3 = (() => { const l: V3 = [-0.66, 0.05, 0.75]; const k = Math.hypot(...l); return [l[0] / k, l[1] / k, l[2] / k]; })();
 const hh = (x: number, y: number, s = 0): number => {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 2246822519);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
-const dk = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f];
-const lt = (c: RGB, d: number): RGB => [Math.min(255, c[0] + d), Math.min(255, c[1] + d), Math.min(255, c[2] + d * 0.8)];
-const mix = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 // ------------------------------------------------------------------ geometry
 function wallQuad(faces: Face[], vol: number, face: number, a: [number, number], b: [number, number], z0: number, z1: number): void {
@@ -142,187 +139,160 @@ function merlons(vols: Vol[], v: Vol): Vol[] {
 }
 
 // ------------------------------------------------------------------ materials
+/** A sampled surface pixel: which ramp, and which step of it (4 = base). */
+interface Smp { r: Ramp; i: number }
+const S = (base: RGB, i = 4): Smp => ({ r: ramp(base), i });
+
 /**
- * Pattern sizes are given in face units (pixels on the wall); su/sv say how many face units one
- * screen pixel spans here. Joints are made at least one screen pixel wide and blocks at least a
- * few pixels long, so a wall turned away from us keeps crisp, readable courses instead of noise.
+ * Swatches are laid in face units; on a face turned away from us one screen pixel spans su face
+ * units, so the swatch is stretched by that much: joints never shrink below a pixel.
  */
-function wallColor(v: Vol, u: number, vv: number, seed: number, wear: number, su: number, sv: number): RGB {
-  const base = v.tint as RGB;
-  const U = Math.floor(u), Vv = Math.floor(vv);
-  const jw = Math.max(1, Math.ceil(su - 0.15)), jh = Math.max(1, Math.ceil(sv - 0.15));
-  const blk = (n: number) => Math.max(n, Math.ceil(n * su * 0.8)); // block length in face units
-  const mod = (a: number, n: number) => ((a % n) + n) % n;
-  let c: RGB = base;
-  switch (v.wall) {
-    case 'plank': case 'painted': {
-      const rh = Math.max(3, Math.ceil(3 * sv)), row = Math.floor(Vv / rh), ly = mod(Vv, rh);
-      const len = blk(9 + Math.floor(hh(row, 1, seed) * 10)), shift = Math.floor(hh(row, 0, seed) * 17);
-      const board = Math.floor((U + shift) / len), bx = mod(U + shift, len);
-      c = dk(base, 0.93 + hh(board, row, seed + 3) * 0.1);
-      if (ly < jh) c = dk(base, 0.72); else if (ly === rh - 1) c = lt(c, 8);
-      if (bx < jw) c = dk(base, 0.8);
-      if (v.wall === 'painted' && hh(U >> 2, Vv >> 2, seed + 9) < 0.03) c = mix(c, [150, 120, 96], 0.4);
-      break;
-    }
-    case 'log': {
-      const rh = Math.max(4, Math.ceil(4 * sv)), ly = mod(Vv, rh);
-      c = ly === rh - 1 ? lt(base, 24) : ly < jh ? dk(base, 0.68) : dk(base, 0.94 + hh(Math.floor(Vv / rh), 2, seed) * 0.1);
-      break;
-    }
-    case 'stone': case 'brick': case 'forge': {
-      const brick = v.wall === 'brick';
-      const rh = Math.max(brick ? 3 : 4, Math.ceil((brick ? 3 : 4) * sv));
-      const row = Math.floor(Vv / rh), ly = mod(Vv, rh);
-      const shift = Math.floor(hh(row, 7, seed) * 9), bw = blk(brick ? 6 : 5 + Math.floor(hh(row, 8, seed) * 4));
-      const col = Math.floor((U + shift) / bw), lx = mod(U + shift, bw);
-      c = dk(base, 0.9 + hh(col, row, seed + 1) * 0.16);
-      if (ly < jh || lx < jw) c = dk(base, 0.7);
-      else if (ly === rh - 1) c = lt(c, 12); // lit top edge of each stone
-      if (v.wall === 'forge' && Vv >= v.h - 3) c = (U + Vv) % 3 ? [255, 150, 50] : [255, 220, 120];
-      break;
-    }
-    case 'adobe': c = dk(base, 0.96 + hh(U >> 3, Vv >> 2, seed) * 0.06); break;
-    case 'wood': c = mod(U, blk(3)) < jw ? dk(base, 0.78) : base; break;
-    case 'canvas': c = base; break;
-    default: { // timber frame: plaster between dark beams, the beams with a lit edge
-      c = dk(base, 0.97 + hh(U >> 2, Vv >> 2, seed) * 0.04);
-      const beam: RGB = [104, 70, 46], beamL: RGB = [140, 98, 64];
-      const bay = blk(12 + Math.floor(hh(0, 0, seed) * 6)), bw2 = Math.max(2, jw + 1);
-      const ub = mod(U, bay);
-      const beamV = Vv <= 2 || Vv >= v.h - 2 || (v.h >= 40 && Math.abs(Vv - 21) <= 1);
-      if (ub < bw2) c = ub === 0 ? beamL : beam;
-      else if (beamV) c = Vv === v.h - 2 || Vv === 22 ? beamL : beam;
-      else if (Math.floor(U / bay) % 3 === 1 && Math.abs((ub / bay) * 18 - ((Vv - 3) % 18)) < 1.2 * Math.max(1, su)) c = beam;
-    }
-  }
-  // stone footing under wooden and plastered walls, damp low down
-  if (Vv < 3 && v.wall !== 'stone' && v.wall !== 'brick' && v.wall !== 'log' && v.wall !== 'wood' && v.wall !== 'canvas') c = Vv === 2 ? [176, 172, 176] : [146, 142, 150];
-  if (Vv < 3 + wear * 3 && v.wall !== 'canvas') c = dk(c, 0.84 + (Vv / 8) * 0.16);
-  return c;
+const fit = (q: number, s: number) => q / Math.max(1, s * 0.85);
+
+function timberBeam(U: number, V: number, h: number, bay: number): boolean {
+  const ub = ((U % bay) + bay) % bay;
+  if (ub < 2) return true; // posts
+  if (V <= 3 || V >= h - 2 || (h >= 34 && Math.abs(V - 18) <= 1)) return true; // sill, head and floor rails
+  // braces in every third bay
+  if (Math.floor(U / bay) % 3 === 1 && V > 3 && V < Math.min(h - 2, 18)) return Math.abs(ub - ((V - 3) * (bay - 2)) / 14) < 1.1;
+  return false;
 }
 
-function roofColor(rf: Roof, u: number, v: number, slant: number, seed: number, wear: number, snow: boolean, su: number, sv: number): RGB {
+function wallSample(v: Vol, u: number, vv: number, seed: number, wear: number, su: number, sv: number): Smp {
+  const base = v.tint as RGB;
+  const fu = fit(u, su), fv = fit(vv, sv);
+  const U = Math.floor(fu), Vr = Math.floor(vv);
+  let out: Smp;
+  switch (v.wall) {
+    case 'plank': case 'painted': out = S(base, 4 + at(SW.plank, fu + (seed % 7), fv)); break;
+    case 'log': out = S(base, 4 + at(SW.log, fu + (seed % 5), fv)); break;
+    case 'stone': case 'forge': out = S(base, 4 + at(SW.stone, fu + (seed % 9), fv)); if (v.wall === 'forge' && Vr >= v.h - 3) out = S([250, 150, 60], 4 + ((U + Vr) % 3 ? 0 : 2)); break;
+    case 'brick': out = S(base, 4 + at(SW.brick, fu + (seed % 6), fv)); break;
+    case 'adobe': out = S(base, 4 + at(SW.adobe, fu, fv)); break;
+    case 'wood': out = S(base, 4 + at(SW.wood, fu, fv)); break;
+    case 'canvas': out = S(base, 4 + at(SW.canvas, fu, fv)); break;
+    case 'barrel': out = S(base, 4 + at(SW.barrel, fu, fv * 0.75)); break;
+    case 'stripes': out = Math.floor(Vr / 8) % 2 ? S([214, 70, 62], 4 + at(SW.plaster, fu, fv)) : S([238, 232, 220], 4 + at(SW.plaster, fu, fv)); break;
+    case 'glass': out = S([250, 220, 120], 5); break;
+    default: {
+      // timber frame: lime plaster between protruding oak beams
+      const bay = Math.max(12, Math.round(14 * Math.max(1, su * 0.85)));
+      if (timberBeam(U, Vr, v.h, bay)) { const edge = timberBeam(U - 1, Vr, v.h, bay) ? 0 : 1; out = S(BASE.beam, 4 + edge); }
+      else {
+        out = S(base, 4 + at(SW.plaster, fu, fv));
+        // the beam stands proud of the plaster: a step of shade beside and under it
+        if (timberBeam(U - 1, Vr, v.h, bay) || timberBeam(U, Vr + 1, v.h, bay)) out.i -= 1;
+      }
+    }
+  }
+  // stone footing under plastered and boarded walls
+  if (Vr < 3 && (v.wall === 'timber' || v.wall === 'plank' || v.wall === 'painted' || v.wall === 'adobe')) out = S(BASE.footing, 4 + at(SW.stone, fu, Vr + 1));
+  // weathering: damp at the foot, a few darker patches
+  if (v.wall !== 'canvas' && v.wall !== 'glass') {
+    if (Vr < 2) out.i -= 1;
+    if (hh(Math.floor(fu / 5), Math.floor(fv / 4), seed + 19) < wear * 0.12) out.i -= 1;
+  }
+  return out;
+}
+
+function roofSample(rf: Roof, u: number, v: number, slant: number, seed: number, wear: number, snow: boolean, su: number, sv: number): Smp {
   const base = rf.tint as RGB;
-  const U = Math.floor(u), V = Math.floor(v);
+  const fu = fit(u, su), fv = fit(v, sv), V = Math.floor(v);
   const t = Math.max(0, Math.min(1, v / Math.max(1, slant)));
-  const mod = (a: number, n: number) => ((a % n) + n) % n;
-  const jw = Math.max(1, Math.ceil(su - 0.15)), jh = Math.max(1, Math.ceil(sv - 0.15));
-  // courses at least 3 screen pixels apart, however steeply the slope is seen
-  const course = (n: number) => Math.max(n, Math.ceil(3 * sv));
-  const across = (n: number) => Math.max(n, Math.ceil(n * su * 0.8));
-  let c = mix(dk(base, 0.9), lt(base, 16), t); // lighter towards the ridge
+  const lip = Math.max(1, Math.ceil(sv));
+  let out: Smp;
   switch (rf.mat) {
-    case 'tile': {
-      const rh = course(4), row = Math.floor(V / rh), tw = across(4), off = row % 2 ? Math.floor(tw / 2) : 0, ly = mod(V, rh);
-      c = dk(c, 0.95 + hh(Math.floor((U + off) / tw), row, seed) * 0.08);
-      if (ly < jh) c = dk(c, 0.72); else if (mod(U + off, tw) < jw) c = dk(c, 0.86); else if (ly === rh - 1) c = lt(c, 14);
-      break;
-    }
-    case 'slate': case 'lead': {
-      const rh = course(3), row = Math.floor(V / rh), off = Math.floor(hh(row, 0, seed) * 6), w = across(5 + Math.floor(hh(row, 1, seed) * 3));
-      c = dk(c, 0.92 + hh(Math.floor((U + off) / w), row, seed + 2) * 0.12);
-      if (mod(V, rh) < jh) c = dk(c, 0.74); else if (mod(U + off, w) < jw) c = dk(c, 0.86);
-      break;
-    }
-    case 'shingle': case 'moss': {
-      const rh = course(3), row = Math.floor(V / rh), off = Math.floor(hh(row, 2, seed) * 7), w = across(3 + Math.floor(hh(Math.floor((U + off) / 4), row, seed + 3) * 3));
-      c = dk(c, 0.9 + hh(Math.floor((U + off) / w), row, seed + 4) * 0.16);
-      if (mod(V, rh) < jh) c = dk(c, 0.72); else if (mod(U + off, w) < jw) c = dk(c, 0.86);
-      if (rf.mat === 'moss' && hh(U >> 1, V >> 1, seed + 5) < 0.08) c = [96, 126, 74];
-      break;
-    }
-    case 'thatch': {
-      const sw = across(2);
-      const streak = hh(Math.floor(U / sw), Math.floor(V / course(3)), seed + 6);
-      if (streak < 0.16) c = dk(c, 0.84); else if (streak > 0.86) c = lt(c, 14);
-      if (V < 2 * jh) c = dk(c, 0.78); // thick eave
-      break;
-    }
-    case 'canvas': c = rf.stripe ? (Math.floor(U / across(4)) % 2 ? (rf.stripe as RGB) : [240, 234, 220]) : (hh(Math.floor(U / across(3)), 0, seed) < 0.2 ? dk(base, 0.9) : base); if (V < jh) c = dk(c, 0.8); break;
-    default: c = hh(U >> 2, V >> 2, seed) < 0.08 ? dk(base, 0.94) : base;
+    case 'tile': out = S(base, 4 + at(SW.terracotta, fu, fv)); break;
+    case 'slate': case 'lead': out = S(base, 4 + at(SW.slate, fu + (seed % 5), fv)); break;
+    case 'shingle': out = S(base, 4 + at(SW.shingle, fu + (seed % 7), fv)); break;
+    case 'moss': out = S(base, 4 + at(SW.shingle, fu + (seed % 7), fv)); if (hh(Math.floor(fu / 3), Math.floor(fv / 3), seed + 5) < 0.16) out = S(BASE.moss, out.i); break;
+    case 'thatch': out = S(base, 4 + at(SW.thatch, fu, fv)); if (V < 2 * lip) out.i -= 1; break;
+    case 'canvas': out = rf.stripe ? S(Math.floor(fu / 4) % 2 ? (rf.stripe as RGB) : [240, 234, 220], 4) : S(base, 4 + at(SW.canvas, fu, fv)); break;
+    default: out = S(base, 4 + at(SW.plaster, fu, fv));
   }
   if (rf.mat !== 'canvas' && rf.mat !== 'flat') {
-    if (V >= Math.floor(slant) - Math.max(1, Math.ceil(sv))) c = lt(base, 38); // ridge cap
-    if (V < Math.max(1, Math.ceil(sv))) c = lt(base, 24); // the edge of the overhang catches the light
-    // weathering: moss near the eave, a slipped tile here and there
-    if (t < 0.4 && hh(U >> 1, V >> 1, seed + 8) < wear * 0.12) c = mix(c, [96, 126, 70], 0.6);
-    if (hh(U >> 1, V >> 1, seed + 9) < wear * 0.006) c = [52, 40, 40];
+    if (V >= Math.floor(slant) - lip) out = S(rf.mat === 'thatch' ? base : rf.mat === 'tile' ? base : [Math.min(255, base[0] * 0.9 + 20), Math.min(255, base[1] * 0.9 + 18), Math.min(255, base[2] * 0.9 + 16)], 5); // ridge cap
+    else if (V < lip) out.i += 1; // the lit lip of the overhang
+    // moss creeping up from the eave on old roofs
+    if (t < 0.35 && rf.mat !== 'slate' && hh(Math.floor(fu / 3), Math.floor(fv / 2), seed + 8) < wear * 0.08) out = S(BASE.moss, out.i);
   }
-  if (snow && t > 0.25 && rf.mat !== 'canvas') c = hh(U, V, seed + 10) < 0.15 ? [200, 214, 236] : [240, 246, 252];
-  return c;
+  if (snow && t > 0.2 && rf.mat !== 'canvas') out = S([236, 242, 250], 4 + Math.min(1, at(SW.slate, fu, fv)));
+  return out;
 }
 
-function topColor(v: Vol, u: number, vv: number, seed: number): RGB {
-  if (v.roof?.kind === 'flat') { const b = v.roof.tint as RGB; return hh(Math.floor(u) >> 1, Math.floor(vv) >> 1, seed) < 0.12 ? dk(b, 0.9) : b; }
-  if (v.chimney) return [40, 36, 40];
-  const b = lt(v.tint as RGB, 16);
-  return (Math.floor(u) + Math.floor(vv)) % 7 === 0 ? dk(b, 0.9) : b;
+function topSample(v: Vol, u: number, vv: number): Smp {
+  if (v.water) return S(BASE.water, 4 + (hh(Math.floor(u / 3), Math.floor(vv / 2), 7) < 0.2 ? 2 : 0));
+  if (v.roof?.kind === 'flat') return S(v.roof.tint as RGB, 4 + at(SW.plaster, u, vv));
+  if (v.chimney) return S([60, 54, 60], 2);
+  if (v.wall === 'barrel' || v.wall === 'wood' || v.wall === 'plank') return S(v.tint as RGB, 5 + (Math.floor(u) % 3 === 0 ? -1 : 0));
+  return S(v.tint as RGB, 5 + at(SW.plaster, u, vv));
 }
 
-/** Colour of an opening at (u, v) inside its rectangle, or null if (u, v) is outside it. */
-function openingColor(o: Opening, u: number, v: number): RGB | null | 'shutter' | 'sill' | 'flowers' {
+/** A pixel of a door, window or other opening at face position (u, v), or null outside it. */
+function openingSample(o: Opening, u: number, v: number): Smp | null {
   const lu = Math.floor(u - o.u), lv = Math.floor(v - o.v);
   const inside = lu >= 0 && lu < o.w && lv >= 0 && lv < o.h;
   if (!inside) {
     if (o.kind === 'window') {
-      if (lv >= 0 && lv < o.h && o.shutter && ((lu >= -3 && lu < -1) || (lu >= o.w + 1 && lu < o.w + 3))) return 'shutter';
-      if (lu >= -1 && lu <= o.w && lv >= -2 && lv < 0) return o.flowers && lv === -1 ? 'flowers' : 'sill';
+      // shutters: two boards each side
+      if (o.shutter && lv >= 0 && lv < o.h && ((lu >= -3 && lu < -1) || (lu >= o.w + 1 && lu < o.w + 3))) return S(o.shutter as RGB, lv === 0 || lv === o.h - 1 ? 3 : (lu + 3) % 2 ? 4 : 5);
+      // stone sill and its shadow, flowers on some
+      if (lu >= -1 && lu <= o.w && lv === -1) return o.flowers && lu >= 0 && lu < o.w ? S(lu % 2 ? [226, 84, 104] : [92, 146, 80], 4) : S(BASE.sill, 5);
+      if (lu >= -1 && lu <= o.w && lv === -2) return S(BASE.sill, 2);
+      if (lu >= 0 && lu < o.w && lv === o.h) return S(BASE.beam, 4); // lintel
     }
     return null;
   }
-  const edge = lu === 0 || lu === o.w - 1 || lv === o.h - 1 || (lv === 0 && o.kind !== 'door' && o.kind !== 'gate' && o.kind !== 'arch' && o.kind !== 'bigdoor' && o.kind !== 'stall');
-  const frame: RGB = [70, 48, 34];
+  const stamp = (stp: Stamp): Smp | null => {
+    const ch = stampAt(stp, lu, lv, o.w, o.h);
+    switch (ch) {
+      case 'f': return S(BASE.frame, 3); case 'F': return S(BASE.frame, 5);
+      case 'g': return S(BASE.glass, 4); case 'G': return S(BASE.glass, 2); case 'w': return S(BASE.glass, 7);
+      case 'd': return S(BASE.door, 4); case 'D': return S(BASE.door, 2);
+      case 'b': return S(BASE.iron, 4); case 'h': return S(BASE.gold, 5);
+      default: return null;
+    }
+  };
   switch (o.kind) {
-    case 'window': {
-      if (edge) return lu === 0 || lv === o.h - 1 ? [128, 94, 64] : frame;
-      if (lu === Math.floor(o.w / 2) || lv === Math.floor(o.h / 2)) return frame;
-      return lu + lv < 3 ? [220, 236, 250] : lv < 2 ? [70, 100, 146] : [108, 150, 196];
-    }
-    case 'door': {
-      if (edge) return [64, 42, 30];
-      if (lu === o.w - 3 && lv === Math.floor(o.h / 2)) return [240, 200, 90];
-      return lu % 3 === 2 ? [96, 62, 40] : [128, 82, 50];
-    }
+    case 'window': return stamp(o.w >= 7 ? STAMP.window4 : STAMP.window2);
+    case 'door': return stamp(o.h >= 17 ? STAMP.doorArch : STAMP.door);
     case 'bigdoor': {
-      if (edge || lu === Math.floor(o.w / 2)) return [236, 230, 220];
+      const edge = lu === 0 || lu === o.w - 1 || lv === o.h - 1 || lu === Math.floor(o.w / 2);
       const half = o.w / 2, x = lu % half;
-      if (Math.abs(x - (lv * half) / o.h) < 1 || Math.abs(half - x - (lv * half) / o.h) < 1) return [236, 230, 220];
-      return [120, 60, 46];
+      if (edge || Math.abs(x - (lv * half) / o.h) < 1 || Math.abs(half - x - (lv * half) / o.h) < 1) return S([226, 218, 204], 4);
+      return S([150, 70, 54], 3 + (lu % 3 === 0 ? -1 : 0));
     }
     case 'gate': case 'arch': {
-      const cx = o.w / 2, top = o.h - Math.max(0, Math.round(Math.sqrt(Math.max(0, cx * cx - (lu + 0.5 - cx) ** 2)) * 0.8));
+      const cx = o.w / 2;
       if (lv >= o.h - (cx - Math.sqrt(Math.max(0, cx * cx - (lu + 0.5 - cx) ** 2)))) return null;
-      void top;
-      if (o.kind === 'gate') return lu % 3 === 1 || lv % 4 === 0 ? [60, 56, 64] : [20, 16, 22];
-      return lu === 0 || lu === o.w - 1 ? [64, 42, 30] : lu % 3 === 2 ? [96, 62, 40] : [128, 82, 50];
+      if (o.kind === 'gate') return lu % 3 === 1 || lv % 4 === 0 ? S([70, 66, 74], 3) : S([30, 24, 32], 3);
+      return lu === 0 || lu === o.w - 1 ? S(BASE.frame, 3) : S(BASE.door, lu % 3 === 2 ? 2 : 4);
     }
-    case 'loft': return lv < 3 ? [214, 180, 90] : [40, 30, 30];
-    case 'flap': { const g = (o.colors?.[0] ?? [60, 40, 36]) as RGB; return lv < 1 ? g : mix([40, 26, 24], g, 0.5); }
-    case 'stall': return lv < 8 ? (lu % 5 === 0 || lv === 7 ? [100, 66, 40] : [140, 96, 58]) : edge ? [64, 42, 30] : [40, 30, 28];
+    case 'loft': return lv < 3 ? S([214, 180, 90], 4) : S([46, 34, 34], 3);
+    case 'flap': { const g = (o.colors?.[0] ?? [60, 40, 36]) as RGB; return lv < 1 ? S(g, 5) : S(g, 1); }
+    case 'stall': return lv < 8 ? S(BASE.wood, lu % 5 === 0 || lv === 7 ? 2 : 4) : S([46, 34, 32], lu === 0 || lu === o.w - 1 ? 2 : 3);
     case 'shop': {
-      if (edge || lu === Math.floor(o.w / 2)) return frame;
-      const shelf = lv === 2 || lv === 7;
-      if (shelf) return [96, 66, 44];
+      if (lu === 0 || lu === o.w - 1 || lv === o.h - 1 || lv === 0 || lu === Math.floor(o.w / 2)) return S(BASE.frame, lv === o.h - 1 ? 5 : 3);
+      if (lv === 2 || lv === 7) return S(BASE.wood, 3);
       const cols = (o.colors ?? [[200, 160, 90]]) as RGB[];
-      if ((lv === 3 || lv === 4 || lv === 8) && (lu % 3) !== 0) return cols[(lu * 7 + lv) % cols.length];
-      return lv > 9 ? [130, 166, 200] : [48, 44, 52];
+      if ((lv === 3 || lv === 4 || lv === 8) && lu % 3 !== 0) return S(cols[(lu * 7 + lv) % cols.length], lv === 4 ? 5 : 4);
+      return lv > 9 ? S(BASE.glass, 5) : S([52, 46, 56], 4);
     }
     case 'sign': {
-      if (lv === o.h - 1) return [110, 72, 44]; // bracket
-      if (lv === o.h - 2) return lu === 1 || lu === o.w - 2 ? [60, 56, 60] : null;
-      if (lv < 1 || lu === 0 || lu === o.w - 1) return [110, 72, 44];
+      if (lv === o.h - 1) return S(BASE.beam, 4);
+      if (lv === o.h - 2) return lu === 1 || lu === o.w - 2 ? S(BASE.iron, 4) : null;
+      if (lv < 1 || lu === 0 || lu === o.w - 1) return S(BASE.beam, 3);
       const ic = (o.colors?.[0] ?? [200, 160, 90]) as RGB;
-      return lu >= 2 && lu <= o.w - 3 && lv >= 2 && lv <= o.h - 4 ? ic : [176, 128, 78];
+      return lu >= 2 && lu <= o.w - 3 && lv >= 2 && lv <= o.h - 4 ? S(ic, 4) : S(BASE.wood, 5);
     }
     case 'rose': {
       const r = o.w / 2, d = Math.hypot(lu + 0.5 - r, lv + 0.5 - r);
       if (d > r) return null;
-      if (d > r - 1.2) return frame;
+      if (d > r - 1.2) return S(BASE.sill, 4);
       const cols = (o.colors ?? [[200, 60, 80]]) as RGB[];
-      return cols[Math.floor((Math.atan2(lv - r, lu - r) + Math.PI) / (Math.PI / 3)) % cols.length];
+      return S(cols[Math.floor((Math.atan2(lv - r, lu - r) + Math.PI) / (Math.PI / 3)) % cols.length], 4);
     }
-    case 'slit': return lu === 0 || lu === o.w - 1 ? null : [24, 20, 28];
+    case 'slit': return lu === 0 || lu === o.w - 1 ? null : S([30, 24, 34], 2);
   }
   return null;
 }
@@ -335,7 +305,6 @@ export function renderModel(m: Model): Rendered {
   for (const v of m.vols) if (v.crenel) vols.push(...merlons(vols, v));
   const faces: Face[] = [];
   vols.forEach((v, i) => (v.round ? roundFaces(faces, i, v) : boxFaces(faces, i, v)));
-  // turn into the box's frame
   const ca = Math.cos(m.angle), sa = Math.sin(m.angle);
   // turned model space (true proportions): lighting, culling and depth are worked out here
   const rotP = (p: V3): V3 => { const x = p[0] - m.lc[0], y = p[1] - m.lc[1]; return [x * ca - y * sa, x * sa + y * ca, p[2]]; };
@@ -349,19 +318,18 @@ export function renderModel(m: Model): Rendered {
     const k = Math.hypot(...n) || 1; n = [n[0] / k, n[1] / k, n[2] / k];
     if (f.surf !== 'wall') { if (n[2] < 0) n = [-n[0], -n[1], -n[2]]; }
     else {
-      // outward: away from the volume's centre
       const v = vols[f.vol];
       const [vcx, vcy] = rotP([v.x + v.w / 2, v.y + v.d / 2, 0]);
-      const mx = pr.reduce((s, p) => s + p[0], 0) / pr.length, my = pr.reduce((s, p) => s + p[1], 0) / pr.length;
+      const mx = pr.reduce((s2, p) => s2 + p[0], 0) / pr.length, my = pr.reduce((s2, p) => s2 + p[1], 0) / pr.length;
       if (n[0] * (mx - vcx) + n[1] * (my - vcy) < 0) n = [-n[0], -n[1], -n[2]];
     }
     f.n = n;
     f.p = f.p.map(tr);
+    // light as a step along the material's ramp: west faces and roofs lit, fronts plain, east in shade
     const lam = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2];
-    f.light = Math.round((0.74 + 0.4 * Math.max(0, lam)) / 0.04) * 0.04;
+    f.light = lam > 0.6 ? 1 : lam > -0.2 ? 0 : lam > -0.75 ? -1 : -2;
   }
   const visible = faces.filter((f) => f.n[1] * FORE + f.n[2] > 0.02);
-  // sprite frame: the tile box sits at the bottom, roofs and towers rise above it
   let minX = 0, maxX = m.tw * 16, minY = 0;
   for (const f of visible) for (const p of f.p) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1] - p[2]); }
   const pad = Math.ceil(Math.max(-minX, maxX - m.tw * 16)) + 1;
@@ -369,21 +337,20 @@ export function renderModel(m: Model): Rendered {
   const W = m.tw * 16 + pad * 2, H = m.th * 16 + top;
   const ox = pad, oy = top;
   const zb = new Float32Array(W * H).fill(-1e9), fid = new Int32Array(W * H).fill(-1);
-  const col = new Float32Array(W * H * 3);
+  const rmp: (Ramp | null)[] = new Array(W * H).fill(null);
+  const idx = new Int8Array(W * H);
   const winBox = new Map<number, [number, number, number, number]>();
   const opens = m.open.map((o, k) => ({ o, k }));
   const seed = m.seed;
-  // rasterise
   visible.forEach((f, fi) => {
     const v = vols[f.vol];
-    const S = f.p.map((p) => [p[0] + ox, p[1] - p[2] + oy, p[1] + p[2]] as V3);
+    const Sp = f.p.map((p) => [p[0] + ox, p[1] - p[2] + oy, p[1] + p[2]] as V3);
     const myOpen = f.surf === 'wall' ? opens.filter(({ o }) => o.vol === f.vol && (v.round ? f.face === 100 : o.face === f.face)) : [];
-    for (let t = 1; t + 1 < S.length; t++) {
-      const A = S[0], B = S[t], C = S[t + 1];
+    for (let t = 1; t + 1 < Sp.length; t++) {
+      const A = Sp[0], B = Sp[t], C = Sp[t + 1];
       const ua = f.uv[0], ub = f.uv[t], uc = f.uv[t + 1];
       const den = (B[1] - C[1]) * (A[0] - C[0]) + (C[0] - B[0]) * (A[1] - C[1]);
       if (Math.abs(den) < 1e-6) continue;
-      // how many face units one screen pixel spans on this triangle
       const l1x = (B[1] - C[1]) / den, l1y = (C[0] - B[0]) / den, l2x = (C[1] - A[1]) / den, l2y = (A[0] - C[0]) / den;
       const dux = ua[0] * l1x + ub[0] * l2x - uc[0] * (l1x + l2x), duy = ua[0] * l1y + ub[0] * l2y - uc[0] * (l1y + l2y);
       const dvx = ua[1] * l1x + ub[1] * l2x - uc[1] * (l1x + l2x), dvy = ua[1] * l1y + ub[1] * l2y - uc[1] * (l1y + l2y);
@@ -401,63 +368,63 @@ export function renderModel(m: Model): Rendered {
           const i = y * W + x;
           if (depth <= zb[i]) continue;
           const u = l1 * ua[0] + l2 * ub[0] + l3 * uc[0], vv = l1 * ua[1] + l2 * ub[1] + l3 * uc[1];
-          let c: RGB;
-          let light = f.light;
-          if (f.surf === 'roof') c = roofColor(v.roof!, u, vv, f.slant, seed + f.vol * 31, m.wear, m.snow, su, sv);
-          else if (f.surf === 'top') c = topColor(v, u, vv, seed);
+          let smp: Smp;
+          if (f.surf === 'roof') smp = roofSample(v.roof!, u, vv, f.slant, seed + f.vol * 31, m.wear, m.snow, su, sv);
+          else if (f.surf === 'top') smp = topSample(v, u, vv);
           else {
-            c = wallColor(v, u, vv, seed + f.vol * 17, m.wear, su, sv);
+            smp = wallSample(v, u, vv, seed + f.vol * 17, m.wear, su, sv);
             for (const { o, k } of myOpen) {
               let ou = u;
               if (v.round) { const rad = v.w / 2, perim = 2 * Math.PI * rad; ou = u - (((o.face % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) * rad + o.w / 2; if (ou < -perim / 2) ou += perim; }
-              const oc = openingColor(o, ou, vv);
-              if (oc === null) continue;
-              if (oc === 'shutter') c = (o.shutter ?? [90, 70, 50]) as RGB;
-              else if (oc === 'sill') c = [176, 170, 160];
-              else if (oc === 'flowers') c = (Math.floor(ou) % 2 ? [240, 90, 110] : [88, 141, 80]) as RGB;
-              else {
-                c = oc;
-                if (o.kind === 'window' || o.kind === 'shop' || o.kind === 'rose') {
+              const os = openingSample(o, ou, vv);
+              if (!os) continue;
+              smp = os;
+              if (o.kind === 'window' || o.kind === 'shop' || o.kind === 'rose') {
+                const lu = ou - o.u, lv = vv - o.v;
+                if (lu >= 0 && lu < o.w && lv >= 0 && lv < o.h) {
                   const b = winBox.get(k) ?? [x, y, x, y];
                   winBox.set(k, [Math.min(b[0], x), Math.min(b[1], y), Math.max(b[2], x), Math.max(b[3], y)]);
                 }
-                if (o.kind === 'slit' || o.kind === 'gate') light = 1;
               }
               break;
             }
           }
           zb[i] = depth; fid[i] = fi;
-          // sunlit faces a touch warm, faces in shade a touch cool
-          const warm = Math.max(0, Math.min(1, (light - 0.82) / 0.3));
-          col[i * 3] = c[0] * light * (0.95 + warm * 0.08); col[i * 3 + 1] = c[1] * light * (0.98 + warm * 0.02); col[i * 3 + 2] = c[2] * light * (1.07 - warm * 0.1);
+          rmp[i] = smp.r; idx[i] = smp.i + f.light;
         }
     }
   });
-  // creases and eave shadows: where faces meet, the darker one gets a dark seam;
-  // a wall right under a roof edge lies in its shadow
+  // folds, catch-lights and the shade under the eaves, all as steps along the same ramps
   const pix = new Pix(W, H);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = y * W + x, f = fid[i];
       if (f < 0) continue;
-      let k = 1, add = 0;
       const F = visible[f];
-      const fr = x + 1 < W ? fid[i + 1] : -1, fd = y + 1 < H ? fid[i + W] : -1;
-      const fl = x > 0 ? fid[i - 1] : -1, fu = y > 0 ? fid[i - W] : -1;
-      // a fold: dark seam on the darker face, a thin catch-light on the brighter face's edge
-      if ((fr >= 0 && fr !== f && visible[fr].light > F.light + 0.04) || (fd >= 0 && fd !== f && visible[fd].light > F.light + 0.04)) k = 0.8;
-      else if ((fl >= 0 && fl !== f && visible[fl].light + 0.04 < F.light) || (fr >= 0 && fr !== f && visible[fr].light + 0.04 < F.light && F.surf === 'wall')) add = 16;
-      // roof overhang: its lower edge lit, the wall beneath it in shadow
-      if (F.surf === 'roof' && fd >= 0 && visible[fd].surf === 'wall') add = 22;
-      if (F.surf === 'wall') for (let s2 = 1; s2 <= 2; s2++) { const fu2 = y - s2 >= 0 ? fid[i - s2 * W] : -1; if (fu2 >= 0 && visible[fu2].surf === 'roof') { k *= s2 === 1 ? 0.66 : 0.84; break; } }
-      void fu;
-      pix.set(x, y, [Math.min(255, col[i * 3] * k + add), Math.min(255, col[i * 3 + 1] * k + add), Math.min(255, col[i * 3 + 2] * k + add * 0.8)]);
+      let d = 0;
+      const fr = x + 1 < W ? fid[i + 1] : -1, fd = y + 1 < H ? fid[i + W] : -1, fl = x > 0 ? fid[i - 1] : -1;
+      if ((fr >= 0 && fr !== f && visible[fr].light > F.light) || (fd >= 0 && fd !== f && visible[fd].light > F.light && F.surf === visible[fd].surf)) d = -1;
+      else if ((fl >= 0 && fl !== f && visible[fl].light < F.light) || (fr >= 0 && fr !== f && visible[fr].light < F.light && F.surf === 'wall')) d = 1;
+      if (F.surf === 'roof' && fd >= 0 && visible[fd].surf === 'wall') d = 1;
+      if (F.surf === 'wall') for (let s2 = 1; s2 <= 3; s2++) { const fu2 = y - s2 >= 0 ? fid[i - s2 * W] : -1; if (fu2 >= 0 && visible[fu2].surf === 'roof') { d -= s2 <= 2 ? 2 : 1; break; } }
+      const r = rmp[i]!;
+      pix.set(x, y, r[Math.max(0, Math.min(7, idx[i] + d))]);
     }
-  // where the smoke comes out
   const chimneys: [number, number][] = [];
   vols.forEach((v) => { if (v.chimney) { const p = tr([v.x + v.w / 2, v.y + v.d / 2, v.z + v.h]); chimneys.push([Math.round(p[0] + ox), Math.round(p[1] - p[2] + oy) - 1]); } });
   const windows = [...winBox.values()].filter((b) => (b[2] - b[0] + 1) * (b[3] - b[1] + 1) >= 6).map((b) => [b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1] as [number, number, number, number]);
-  void mulberry32;
+  // windmill sails turn in front of the cap
+  if (m.sails) {
+    const p = tr(m.sails as V3), cx = p[0] + ox, cy = p[1] - p[2] + oy;
+    const sail = ramp([236, 228, 210]), wood = ramp(BASE.beam);
+    for (const [ax, ay] of [[1, 1], [1, -1], [-1, 1], [-1, -1]])
+      for (let k = 2; k < 25; k++) {
+        const x = Math.round(cx + ax * k), y = Math.round(cy + ay * k * 0.9);
+        pix.set(x, y, wood[3]);
+        if (k > 5) { pix.set(x - ax, y, sail[ax < 0 ? 5 : 4]); pix.set(x, y - ay, sail[3]); }
+      }
+    pix.rect(Math.round(cx) - 1, Math.round(cy) - 1, Math.round(cx) + 1, Math.round(cy) + 1, wood[2]);
+  }
   return { pix, windows, chimneys };
 }
 
