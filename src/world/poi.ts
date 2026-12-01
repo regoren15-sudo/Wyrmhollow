@@ -53,12 +53,64 @@ const WORKPLACE: Partial<Record<StructureKind, Job>> = {
 export function buildFeatures(w: World, addRamp: (a: number, b: number) => void): void {
   const f = new Features(w, addRamp);
   f.run();
-  // the smaller structures get 3D models too, so they share the buildings' projection and light
-  for (const st of w.structures) {
-    if (st.model) continue;
-    const m = propModel(st.kind, st.w, st.h, st.variant % 6, st.theme);
-    if (m) st.model = m;
+  // the smaller structures get 3D models too, so they share the buildings' projection and light,
+  // turned the way their purpose and surroundings suggest
+  orientProps(w, w.structures.filter((st) => !st.model));
+}
+
+/** Pieces that get a turned 3D model from propModel (buildings have their own designs). */
+export const TURNED_PROPS = new Set<string>(['tent', 'commandtent', 'stall', 'leanto', 'shed', 'lookout', 'watchtower', 'gatearch', 'table', 'logseat',
+  'workbench', 'hiderack', 'meatrack', 'weaponrack', 'cage', 'banner']);
+
+/**
+ * Turn small structures to face what they are for: camp gear the fire, a camp gate out of the camp,
+ * towers the inside of their walls, stalls the middle of the square, tents of a war camp its fire;
+ * otherwise the nearest way. Wide pieces stay roughly along their footprint. Others keep the front view.
+ * Gives each structure its prop model (or rebuilds it turned); returns how many were turned.
+ */
+export function orientProps(w: World, list: Structure[]): number {
+  const fires = w.structures.filter((q) => q.kind === 'campfire' || q.kind === 'bonfire');
+  let turned = 0;
+  for (const st of list) {
+    let angle = 0;
+    if (TURNED_PROPS.has(st.kind)) {
+      const cx = st.x + st.w / 2, cy = st.y + st.h / 2;
+      const near = (q: { x: number; y: number }) => Math.hypot(q.x - cx, q.y - cy);
+      const place = w.pois.filter((p) => near(p) <= p.radius + 6).sort((a, b) => near(a) - near(b))[0];
+      const fire = fires.filter((f) => near({ x: f.x + 0.5, y: f.y + 0.5 }) < 9).sort((a, b) => near(a) - near(b))[0];
+      let to: { x: number; y: number } | null = null, away = false;
+      if (place?.kind === 'camp') { to = { x: place.x + 0.5, y: place.y + 0.5 }; away = st.kind === 'gatearch'; }
+      else if (fire && st.kind !== 'stall' && st.kind !== 'watchtower') to = { x: fire.x + 0.5, y: fire.y + 0.5 };
+      else if (place) to = { x: place.x + 0.5, y: place.y + 0.5 };
+      if (!to) {
+        // the nearest road, path or square
+        let bd = 7;
+        for (let y = Math.floor(cy) - 6; y <= cy + 6; y++) for (let x = Math.floor(cx) - 6; x <= cx + 6; x++) {
+          if (x < 0 || y < 0 || x >= w.size || y >= w.size) continue;
+          const pv = w.paving[y * w.size + x];
+          if ((pv === Paving.Road || pv === Paving.Path || pv === Paving.Plaza) && near({ x: x + 0.5, y: y + 0.5 }) < bd) { bd = near({ x: x + 0.5, y: y + 0.5 }); to = { x: x + 0.5, y: y + 0.5 }; }
+        }
+      }
+      if (to && near(to) > 0.6) {
+        // the front (south side at angle 0) looks at the target
+        let a = Math.atan2(to.y - cy, to.x - cx) - Math.PI / 2 + (away ? Math.PI : 0);
+        a = Math.atan2(Math.sin(a), Math.cos(a));
+        if (st.w !== st.h) {
+          // a wide footprint keeps its long side across: at most 30° off the box, maybe turned round
+          const base = st.w > st.h ? (Math.abs(a) <= Math.PI / 2 ? 0 : Math.PI) : (a >= 0 ? Math.PI / 2 : -Math.PI / 2);
+          const off = Math.atan2(Math.sin(a - base), Math.cos(a - base));
+          a = base + Math.max(-Math.PI / 6, Math.min(Math.PI / 6, off));
+        }
+        angle = snapAngle(a);
+      }
+    }
+    if (!TURNED_PROPS.has(st.kind) && st.model) continue;
+    // pieces built along x stand in a tall footprint turned a quarter round
+    const tall = st.h > st.w && Math.abs(Math.sin(angle)) > 0.5;
+    const m = tall ? propModel(st.kind, st.h, st.w, st.variant % 6, st.theme, angle, [st.w, st.h]) : propModel(st.kind, st.w, st.h, st.variant % 6, st.theme, angle);
+    if (m) { st.model = m; if (angle) turned++; }
   }
+  return turned;
 }
 
 class Features {
@@ -1611,9 +1663,14 @@ class Features {
     // the gate itself: an arch when it faces north or south, posts and torches otherwise
     const southish = Math.abs(uy) > 0.7;
     const gt = { x: Math.floor(gateP[0]), y: Math.floor(gateP[1]) };
-    const archFree = [-1, 0, 1].every((dx) => !this.w.solid[this.i(gt.x + dx, gt.y)] || wallTiles.includes(this.i(gt.x + dx, gt.y)))
-      && !this.w.structures.some((q) => q.y <= gt.y && q.y + q.h > gt.y && q.x <= gt.x + 1 && q.x + q.w > gt.x - 1);
-    if (arch !== 'makeshift' && arch !== 'horseshoe' && southish && uy > 0 && archFree) { const g = this.put('gatearch', gt.x - 1, gt.y, 3, 1, false, 0); g.theme = 'bandit'; }
+    const across = (k: number) => (southish ? { x: gt.x + k, y: gt.y } : { x: gt.x, y: gt.y + k });
+    const archFree = [-1, 0, 1].every((k) => { const t = across(k); return !this.w.solid[this.i(t.x, t.y)] || wallTiles.includes(this.i(t.x, t.y)); })
+      && !this.w.structures.some((q) => [-1, 0, 1].some((k) => { const t = across(k); return q.x <= t.x && q.x + q.w > t.x && q.y <= t.y && q.y + q.h > t.y; }));
+    if (arch !== 'makeshift' && arch !== 'horseshoe' && archFree) {
+      // the arch spans the opening; its footprint lies across the way in
+      const g = southish ? this.put('gatearch', gt.x - 1, gt.y, 3, 1, false, 0) : this.put('gatearch', gt.x, gt.y - 1, 1, 3, false, 0);
+      g.theme = 'bandit';
+    }
     for (const side of [-1, 1]) {
       const t = { x: Math.round(gateP[0] + ux * 1.2 - uy * side * 1.6 - 0.5), y: Math.round(gateP[1] + uy * 1.2 + ux * side * 1.6 - 0.5) };
       if (this.fits(t.x, t.y, 1, 1, L) && !this.w.solid[this.i(t.x, t.y)]) this.put('torch', t.x, t.y, 1, 1);
@@ -1781,7 +1838,7 @@ class Features {
       else poi = this.banditCamp(p.x, p.y) ? this.w.pois[this.w.pois.length - 1] ?? null : null;
       if (!poi || this.w.pois.length === n) { undo(); continue; }
       // smaller pieces get their 3D models, as in buildFeatures
-      for (const st of this.w.structures.slice(ns)) if (!st.model) { const m = propModel(st.kind, st.w, st.h, st.variant % 6, st.theme); if (m) st.model = m; }
+      orientProps(this.w, this.w.structures.slice(ns).filter((st) => !st.model));
       if (o.connect && kind !== 'camp') this.connect(this.endpoints.get(poi.id) ?? { x: poi.x, y: poi.y + 1 }, 160);
       return poi;
     }

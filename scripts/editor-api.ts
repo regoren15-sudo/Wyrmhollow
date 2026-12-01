@@ -104,6 +104,18 @@ export function editorApi(): Plugin {
     name: 'wyrmhollow-editor-api',
     apply: 'serve',
     configureServer(server) {
+      // the published map straight from disk: publishing swaps the whole folder, which Vite's own list
+      // of public files does not notice
+      server.middlewares.use('/world', (req, res, next) => {
+        try {
+          const p = safePath(decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname));
+          const f = join(LIVE, p);
+          if (!existsSync(f)) return next();
+          res.setHeader('cache-control', 'no-cache');
+          res.setHeader('content-type', p.endsWith('.png') ? 'image/png' : 'application/json');
+          res.end(readFileSync(f));
+        } catch { next(); }
+      });
       server.middlewares.use('/__editor', async (req, res) => {
         try {
           ensureWorking();

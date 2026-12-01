@@ -589,7 +589,7 @@ export const TRADE_LOOK: Record<string, { awning: RGB3 | null; goods: RGB3[]; si
  * fences, watchtowers, guardhouses - sized to the tile box they were given. Instances of the same
  * kind and variant share one model so their sprites are drawn once.
  */
-export function propModel(kind: string, w: number, h: number, variant: number, theme: string | undefined, angle = 0): Model | null {
+export function propModel(kind: string, w: number, h: number, variant: number, theme: string | undefined, angle = 0, box: [number, number] = [w, h]): Model | null {
   const r = (() => { let a = (variant * 2654435761 + kind.length * 97 + w * 31 + h * 7) >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
   const W = w * 16, D = (h * 16) / FORE;
   const vols: Vol[] = [], open: Opening[] = [];
@@ -677,6 +677,76 @@ export function propModel(kind: string, w: number, h: number, variant: number, t
       open.push({ vol: 0, face: Math.PI / 2 + 0.6, u: -2, v: dark ? 30 : 24, w: 3, h: 7, kind: 'slit' });
       break;
     }
+    case 'commandtent': {
+      // the leader's tent: a big ridge tent with a door flap and a banner pole beside it
+      const cloth: RGB3 = pick(r, [[150, 64, 54], [118, 92, 70], [96, 104, 78]]);
+      const tw = W - 8, td = Math.min(D - 8, 30);
+      vols.push({ x: 4, y: (D - td) / 2, z: 0, w: tw, d: td, h: 5, wall: 'canvas', tint: cloth, roof: { kind: 'gable', axis: 0, rise: 17, over: 2, mat: 'canvas', tint: cloth, stripe: [210, 180, 120] } });
+      open.push({ vol: 0, face: 0, u: tw / 2 - 4, v: 0, w: 8, h: 5, kind: 'flap', colors: [[250, 170, 70]] });
+      vols.push({ x: W - 4, y: (D + td) / 2 - 2, z: 0, w: 2, d: 2, h: 34, wall: 'wood', tint: wood, roof: null, open: true });
+      vols.push({ x: W - 12, y: (D + td) / 2 - 1.5, z: 24, w: 8, d: 1, h: 9, wall: 'canvas', tint: [170, 40, 46], roof: null, open: true });
+      break;
+    }
+    case 'lookout': {
+      // a timber lookout: four posts, a ladder, a railed platform under a little roof
+      const s0 = 14, x0 = (W - s0) / 2, y0 = (D - s0) / 2;
+      for (const [px, py] of [[0, 0], [s0 - 3, 0], [0, s0 - 3], [s0 - 3, s0 - 3]]) vols.push({ x: x0 + px, y: y0 + py, z: 0, w: 3, d: 3, h: 26, wall: 'log', tint: [150, 104, 64], roof: null, open: true });
+      vols.push({ x: x0 - 1, y: y0 - 1, z: 24, w: s0 + 2, d: s0 + 2, h: 2, wall: 'plank', tint: [176, 128, 82], roof: null });
+      for (const [px, py, pw, pd] of [[0, s0, s0 + 2, 1], [0, 0, s0 + 2, 1], [0, 0, 1, s0 + 2], [s0 + 1, 0, 1, s0 + 2]]) vols.push({ x: x0 - 1 + px, y: y0 - 1 + py, z: 26, w: pw, d: pd, h: 5, wall: 'plank', tint: [164, 116, 74], roof: null, open: true });
+      for (const [px, py] of [[0, 0], [s0 - 1, 0], [0, s0 - 1], [s0 - 1, s0 - 1]]) vols.push({ x: x0 + px, y: y0 + py, z: 26, w: 1, d: 1, h: 10, wall: 'wood', tint: wood, roof: null, open: true });
+      vols.push({ x: x0 - 1, y: y0 - 1, z: 36, w: s0 + 2, d: s0 + 2, h: 1, wall: 'wood', tint: wood, roof: { kind: 'pyramid', axis: 0, rise: 8, over: 2, mat: pick(r, ['thatch', 'shingle'] as RoofMat[]), tint: pick(r, [[176, 146, 80], [134, 96, 64]]) }, open: true });
+      vols.push({ x: x0 + s0 / 2 - 3, y: y0 + s0, z: 0, w: 6, d: 1, h: 24, wall: 'plank', tint: [150, 104, 64], roof: null, open: true });
+      break;
+    }
+    case 'gatearch': {
+      // two log posts and a crossbeam across the opening; the way through stays open
+      for (const px of [1, W - 5]) vols.push({ x: px, y: D / 2 - 2, z: 0, w: 4, d: 4, h: 30, wall: 'log', tint: [140, 96, 60], roof: null, open: true });
+      vols.push({ x: 0, y: D / 2 - 2, z: 27, w: W, d: 4, h: 4, wall: 'log', tint: [150, 104, 64], roof: null, open: true });
+      vols.push({ x: W / 2 - 5, y: D / 2 + 2, z: 21, w: 10, d: 1, h: 6, wall: 'plank', tint: [120, 84, 54], roof: null, open: true });
+      break;
+    }
+    case 'table': case 'workbench': {
+      const bench = kind === 'workbench';
+      const tw = 13, td = bench ? 9 : 10, x0 = (W - tw) / 2, y0 = (D - td) / 2;
+      for (const [px, py] of [[0, 0], [tw - 2, 0], [0, td - 2], [tw - 2, td - 2]]) vols.push({ x: x0 + px, y: y0 + py, z: 0, w: 2, d: 2, h: 7, wall: 'wood', tint: wood, roof: null, open: true });
+      vols.push({ x: x0 - 1, y: y0 - 1, z: 7, w: tw + 2, d: td + 2, h: 2, wall: 'plank', tint: bench ? [150, 106, 66] : [184, 136, 88], roof: null });
+      if (bench) vols.push({ x: x0 + 2, y: y0 + 2, z: 9, w: 5, d: 3, h: 2, wall: 'stone', tint: [140, 136, 140], roof: null, open: true });
+      else vols.push({ x: x0 + 4, y: y0 + 3, z: 9, w: 3, d: 3, h: 3, wall: 'barrel', tint: [170, 120, 70], roof: null, round: 8, open: true });
+      break;
+    }
+    case 'logseat': {
+      vols.push({ x: (W - 14) / 2, y: D / 2 - 3, z: 0, w: 14, d: 6, h: 5, wall: 'log', tint: [146, 100, 62], roof: null });
+      break;
+    }
+    case 'hiderack': case 'meatrack': {
+      // a drying frame: two posts, a pole across, hides or strips of meat hanging from it
+      const hide = kind === 'hiderack', fw = Math.min(W - 4, hide ? 26 : 13);
+      for (const px of [0, fw - 2]) vols.push({ x: (W - fw) / 2 + px, y: D / 2 - 1, z: 0, w: 2, d: 2, h: 17, wall: 'wood', tint: wood, roof: null, open: true });
+      vols.push({ x: (W - fw) / 2, y: D / 2 - 0.5, z: 16, w: fw, d: 1, h: 2, wall: 'wood', tint: [120, 84, 54], roof: null, open: true });
+      if (hide) for (let k = 0; k < 2; k++) vols.push({ x: (W - fw) / 2 + 3 + k * ((fw - 6) / 2), y: D / 2, z: 4, w: (fw - 8) / 2, d: 1, h: 12, wall: 'canvas', tint: pick(r, [[166, 120, 80], [140, 98, 66], [186, 150, 110]]), roof: null, open: true });
+      else for (let k = 0; k < 3; k++) vols.push({ x: (W - fw) / 2 + 3 + k * 3, y: D / 2, z: 8, w: 2, d: 1, h: 7, wall: 'canvas', tint: [170, 70, 60], roof: null, open: true });
+      break;
+    }
+    case 'weaponrack': {
+      vols.push({ x: (W - 14) / 2, y: D / 2 - 1, z: 0, w: 2, d: 2, h: 14, wall: 'wood', tint: wood, roof: null, open: true });
+      vols.push({ x: (W + 14) / 2 - 2, y: D / 2 - 1, z: 0, w: 2, d: 2, h: 14, wall: 'wood', tint: wood, roof: null, open: true });
+      vols.push({ x: (W - 14) / 2, y: D / 2 - 0.5, z: 11, w: 14, d: 1, h: 2, wall: 'wood', tint: [120, 84, 54], roof: null, open: true });
+      for (let k = 0; k < 4; k++) vols.push({ x: (W - 14) / 2 + 3 + k * 3, y: D / 2 + 1, z: 0, w: 1, d: 1, h: k % 2 ? 16 : 13, wall: 'stone', tint: [196, 198, 206], roof: null, open: true });
+      break;
+    }
+    case 'cage': {
+      const cs = 12, x0 = (W - cs) / 2, y0 = (D - cs) / 2;
+      vols.push({ x: x0, y: y0, z: 0, w: cs, d: cs, h: 2, wall: 'plank', tint: [140, 98, 60], roof: null });
+      for (let k = 0; k < cs; k += 3) for (const [px, py] of [[k, 0], [k, cs - 1], [0, k], [cs - 1, k]]) vols.push({ x: x0 + px, y: y0 + py, z: 2, w: 1, d: 1, h: 10, wall: 'wood', tint: [110, 76, 50], roof: null, open: true });
+      vols.push({ x: x0, y: y0, z: 12, w: cs, d: cs, h: 2, wall: 'plank', tint: [150, 104, 64], roof: null, open: true });
+      break;
+    }
+    case 'banner': {
+      const c: RGB3 = theme === 'bandit' ? [60, 50, 50] : pick(r, [[170, 40, 46], [50, 70, 150]]);
+      vols.push({ x: W / 2 - 1, y: D / 2 - 1, z: 0, w: 2, d: 2, h: 36, wall: 'wood', tint: wood, roof: null, open: true });
+      vols.push({ x: W / 2 + 1, y: D / 2 - 0.5, z: 18, w: 9, d: 1, h: 16, wall: 'canvas', tint: c, roof: null, open: true });
+      break;
+    }
     case 'guardhouse': {
       const m = design(r, 'guardhouse', { base: 'town', region: '', snow: false });
       return place(m, angle, [w, h]);
@@ -685,5 +755,5 @@ export function propModel(kind: string, w: number, h: number, variant: number, t
   }
   const m: Model = { vols, open, angle: 0, wear: 0.3, snow: false, seed: Math.floor(r() * 1e9), tw: 0, th: 0, mask: [], door: [0, 0], lc: [0, 0], bc: [0, 0] };
   if (kind === 'windmill') m.sails = [W / 2, D / 2 + 15, 27];
-  return place(m, angle, [w, h]);
+  return place(m, angle, box);
 }

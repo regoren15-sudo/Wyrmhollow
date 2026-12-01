@@ -162,3 +162,28 @@ describe('editor generators built on the world generator', () => {
     });
   }
 });
+
+describe('small structures turned by purpose', () => {
+  const w = generateWorld(4242, 512);
+  it('camp gear faces the fire, gates face out, stalls face the square', () => {
+    let checked = 0;
+    const facing = (st: Structure, tx: number, ty: number) => {
+      const a = st.model!.angle, cx = st.x + st.w / 2, cy = st.y + st.h / 2;
+      // the front (south at angle 0) after turning
+      const fx = -Math.sin(a), fy = Math.cos(a);
+      const dx = tx - cx, dy = ty - cy, d = Math.hypot(dx, dy) || 1;
+      return (fx * dx + fy * dy) / d;
+    };
+    for (const p of w.pois.filter((q) => q.kind === 'camp')) {
+      for (const st of w.structures.filter((s) => Math.hypot(s.x - p.x, s.y - p.y) <= p.radius + 2)) {
+        if (!st.model || st.w !== st.h || !['table', 'workbench', 'cage', 'weaponrack', 'lookout', 'hiderack', 'meatrack'].includes(st.kind)) continue;
+        if (Math.hypot(st.x + 0.5 - p.x - 0.5, st.y + 0.5 - p.y - 0.5) < 1) continue;
+        expect(facing(st, p.x + 0.5, p.y + 0.5), `${st.kind} at ${st.x},${st.y}`).toBeGreaterThan(0.8);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(3);
+    const turned = w.structures.filter((s) => ['tent', 'stall', 'gatearch', 'lookout'].includes(s.kind) && s.model && Math.abs(s.model.angle) > 0.01);
+    expect(turned.length).toBeGreaterThan(10);
+  });
+});

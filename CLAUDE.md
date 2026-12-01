@@ -18,6 +18,7 @@
   Mapa je zdroj pravdy – neměň ji omylem; změny generátoru se do hry dostanou až novým zapečením.
   Formát, ID, migrace a stav hráčů: `src/world/store/` a `docs/trvaly-svet.md`. `?seed=N` = vývojářský náhled
   generátoru, `?mainpaint` = kreslení v hlavním vlákně. Po změně formátu: zvýšit verzi + migrace v `migrate.ts`.
+- Údržba mapy: `npm run orient` natočí drobné objekty uložené mapy (zachová ID, přeskočí zamčené a ručně upravené).
 - **Editor světa** (vývojářský nástroj, jen `npx vite` → `/nastroje/editor.html`, není v buildu): `src/editor/`,
   logika úprav `src/world/edit/` (bez Phaseru/DOM), ukládání `scripts/editor-api.ts` (vite plugin jen pro serve).
   Pracovní mapa `mapa/pracovni/`, zálohy `mapa/zalohy/`, publikace do `public/world/`. Návod a plán: `docs/editor.md`.

@@ -210,3 +210,8 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   cesty (A* a pokládání z generátoru), řeky, terén a biomy pomocí funkcí vyjmutých z `generator.ts`
   (`fieldSampler`, `biomeFor`, `decoPicker`, `traceRiver`, `paintRiver`, `computeLevels`) – generovaný svět
   ze seedu zůstal beze změny (ověřeno proti uložené mapě).
+- **Natáčení drobných objektů podle účelu:** stany, velitelský stan, hláska, brána tábora, stůl, sedátko, ponk,
+  sušáky, stojan zbraní, klec, prapor, stánky a strážní věže mají 3D modely (`propModel`) a `orientProps`
+  (poi.ts) je natočí: vybavení tábora k ohni, brána ven, věže dovnitř opevnění, stánky do středu návsi,
+  jinak k nejbližší cestě; široké objekty nejvýš 30° od svého půdorysu. Uložená mapa převedena nástrojem
+  `npm run orient` (revize 2, ID a kolize beze změny). Brána tábora už může stát i u bočního vchodu.
