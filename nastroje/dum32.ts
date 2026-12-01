@@ -24,6 +24,8 @@ setProportions(PROPORTIONS_A);
 const T = 16 * A;
 
 // ------------------------------------------------------------------ three identical plots
+/** ?gen=10,11,12: imported houses on all three plots, for comparing several generated sprites. */
+const GENS = params.get('gen')?.split(',').slice(0, 3) ?? null;
 const PLOT = 14, SIZE = 44, VIEW_H = 17, N = SIZE * SIZE, FRONT = 10;
 const w: World = {
   seed: 32, size: SIZE, biome: new Uint8Array(N).fill(Biome.Grass), deco: new Uint8Array(N), elevation: new Float32Array(N).fill(0.45), level: new Uint8Array(N),
@@ -41,7 +43,7 @@ const put = (sp: Sprite, x: number, y: number, solid = true) => { plants.push({ 
 // the house: walls 132×70 px from the front-left corner at (ox + 4, FRONT); the door 85 px in from the left
 const houseAt = (k: number) => k * PLOT + 1 + 4;
 for (let k = 0; k < 3; k++) {
-  const ox = k * PLOT + 1, hx = houseAt(k), ext = k === 1;
+  const ox = k * PLOT + 1, hx = houseAt(k), ext = GENS ? true : k === 1;
   // the imported house (plot 2) is bigger and brings its own barrel and firewood: its base, its door
   if (ext) { for (let y = FRONT - 3; y < FRONT; y++) for (let x = hx - 2; x < hx + 7; x++) w.solid[I(x, y)] = 1; }
   else for (let y = FRONT - 3; y < FRONT; y++) for (let x = hx; x < hx + 5; x++) w.solid[I(x, y)] = 1;
@@ -72,6 +74,7 @@ class HouseTest extends Phaser.Scene {
   constructor() { super('house'); }
 
   preload(): void {
+    for (const g of GENS ?? []) this.load.image(`dum-g${g}`, new URL(`../assets/test/dum-g${g}.png`, location.href).href);
     for (const v of ['a', 'm']) this.load.image(`dum-${v}`, new URL(`../assets/test/dum-${v}.png`, location.href).href);
     this.load.image('dum-ext', new URL(`../assets/test/${params.get('ext') === '2' ? 'dum-ext2' : params.has('raw') ? 'dum-ext-raw' : 'dum-ext'}.png`, location.href).href);
   }
@@ -93,8 +96,8 @@ class HouseTest extends Phaser.Scene {
     // the three houses, sorted with everything else by the line of their front wall
     const labels = dumText().labels;
     for (let k = 0; k < 3; k++) {
-      const v = ['a', 'ext', 'm'][k], fx = toPx(houseAt(k)), fy = toPx(FRONT);
-      if (v === 'ext' && this.textures.exists('dum-ext')) this.add.image(fx + 66 - 150, fy + 4 - 296, 'dum-ext').setOrigin(0).setDepth(10 + (fy + 4) / 1e5); // bottom centre on the plot
+      const v = GENS ? `g${GENS[k]}` : ['a', 'ext', 'm'][k], fx = toPx(houseAt(k)), fy = toPx(FRONT);
+      if ((v === 'ext' || v.startsWith('g')) && this.textures.exists(`dum-${v}`)) this.add.image(fx + 66 - 150, fy + 4 - 296, `dum-${v}`).setOrigin(0).setDepth(10 + (fy + 4) / 1e5); // bottom centre on the plot
       else if (this.textures.exists(`dum-${v}`)) this.add.image(fx - 35, fy - 255, `dum-${v}`).setOrigin(0).setDepth(10 + fy / 1e5);
       else {
         // the frame the external sprite must fill: canvas, wall footprint, anchor (front-left foot of the wall)
@@ -103,7 +106,7 @@ class HouseTest extends Phaser.Scene {
         g.lineStyle(2, 0xff5040, 1).lineBetween(fx - 4, fy, fx + 4, fy).lineBetween(fx, fy - 4, fx, fy + 4);
         this.add.text(fx + 66, fy - 140, dumText().missing, { fontFamily: 'monospace', fontSize: '8px', color: '#f4e6c0', backgroundColor: '#14101ccc', wordWrap: { width: 190 }, align: 'center', padding: { x: 3, y: 2 } }).setOrigin(0.5).setDepth(60).setResolution(3);
       }
-      this.add.text(toPx(k * PLOT + 1 + PLOT / 2 - 0.5), toPx(15.6), labels[k], { fontFamily: 'monospace', fontSize: '12px', color: '#f4e6c0', backgroundColor: '#14101ccc', padding: { x: 4, y: 2 } }).setOrigin(0.5).setDepth(60).setResolution(2);
+      this.add.text(toPx(k * PLOT + 1 + PLOT / 2 - 0.5), toPx(15.6), GENS ? `gen ${GENS[k]}` : labels[k], { fontFamily: 'monospace', fontSize: '12px', color: '#f4e6c0', backgroundColor: '#14101ccc', padding: { x: 4, y: 2 } }).setOrigin(0.5).setDepth(60).setResolution(2);
     }
     for (const p of plants) { const fx = Math.round(toPx(p.x)), fy = Math.round(toPx(p.y)); this.addPix(p.sp.pix, fx - p.sp.ax, fy - p.sp.ay, 10 + fy / 1e5); }
     this.shadow = this.add.ellipse(0, 0, 11 * A, 4 * A, Phaser.Display.Color.GetColor(...SHADOW), 0.45).setDepth(5);
