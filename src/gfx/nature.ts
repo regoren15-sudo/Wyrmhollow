@@ -722,6 +722,7 @@ const variants = (n: number, seed: number, f: (r: Rnd, i: number) => Pix) =>
 
 export class NatureSprites {
   private trees: HTMLCanvasElement[];
+  private fruit: HTMLCanvasElement[];
   private bigOaks: HTMLCanvasElement[];
   private autumn: HTMLCanvasElement[];
   private birches: HTMLCanvasElement[];
@@ -755,6 +756,8 @@ export class NatureSprites {
       const [w, h] = SIZES[i % SIZES.length];
       return broadleaf(r, LEAVES[i % LEAVES.length], { w: w + ri(r, -1, 1), h: h + ri(r, -1, 2), fruit: i % 9 === 7 ? [230, 60, 60] : undefined });
     });
+    // orchard trees: low, round crowns heavy with apples, pears or plums
+    this.fruit = variants(8, 9, (r, i) => broadleaf(r, LEAVES[i % LEAVES.length], { w: ri(r, 17, 21), h: ri(r, 22, 26), fruit: ([[226, 58, 50], [236, 196, 70], [128, 70, 150], [240, 120, 60]] as RGB[])[i % 4] }));
     this.bigOaks = variants(5, 2, (r, i) => broadleaf(r, LEAVES[i % 2], { w: ri(r, 34, 42), h: ri(r, 42, 50), trunk: [100, 66, 40] }));
     this.autumn = variants(9, 3, (r, i) => { const [w, h] = SIZES[(i * 2) % SIZES.length]; return broadleaf(r, AUTUMN[i % AUTUMN.length], { w, h }); });
     this.birches = variants(5, 4, (r) => birch(r));
@@ -833,6 +836,7 @@ export class NatureSprites {
     const rocks = this.rocks.get(this.rockTone(biome))!;
     switch (deco) {
       case Deco.Tree: return tall(one(this.trees));
+      case Deco.FruitTree: return tall(one(this.fruit));
       case Deco.BigOak: return tall(one(this.bigOaks));
       case Deco.AutumnTree: return tall(one(this.autumn));
       case Deco.Birch: return tall(one(this.birches));

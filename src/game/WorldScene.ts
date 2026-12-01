@@ -162,8 +162,9 @@ export class WorldScene extends Phaser.Scene {
       (window as unknown as { __wyrm: unknown }).__wyrm = {
         teleport: (x: number, y: number) => { this.path = []; this.tile = { x, y }; this.hero.setPosition(x * TILE + 8, y * TILE + 8); this.emitMove(); },
         pois: () => this.world.pois.map((p) => [p.x, p.y + 2]),
-        poiInfo: () => this.world.pois.map((p) => ({ kind: p.kind, x: p.x, y: p.y, name: p.name })),
+        poiInfo: () => this.world.pois.map((p) => ({ kind: p.kind, x: p.x, y: p.y, name: p.name, trait: p.trait })),
         tile: () => [this.tile.x, this.tile.y],
+        find: (kind: string) => this.world.structures.filter((s) => s.kind === kind).map((s) => [s.x, s.y, s.w, s.h]),
         // where the hero lands on screen (device pixels from the centre): for jitter measurements
         heroOnScreen: () => {
           const c = this.cameras.main;
@@ -260,7 +261,7 @@ export class WorldScene extends Phaser.Scene {
     } catch (e) {
       console.warn('ambient update failed', e);
     }
-    this.hero.setDepth(10 + this.hero.y / 100000);
+    this.hero.setDepth(10 + (this.hero.y + this.hero.displayHeight * (1 - this.hero.originY)) / 100000); // by the feet, like everyone
     this.heroShadow.setPosition(this.hero.x + 1, this.hero.y + 7);
     // open the see-through hole only while something tall stands in front of the hero
     const target = this.heroHidden() ? 1 : 0;

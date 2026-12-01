@@ -589,7 +589,11 @@ export const TRADE_LOOK: Record<string, { awning: RGB3 | null; goods: RGB3[]; si
  * fences, watchtowers, guardhouses - sized to the tile box they were given. Instances of the same
  * kind and variant share one model so their sprites are drawn once.
  */
-export function propModel(kind: string, w: number, h: number, variant: number, theme: string | undefined, angle = 0, box: [number, number] = [w, h]): Model | null {
+/** How a fence run ends: in the open, against a gate post, or joined to the next run. */
+export type FenceEnd = 'open' | 'gate' | 'join';
+export interface PropOpts { ends?: [FenceEnd, FenceEnd]; vertical?: boolean }
+
+export function propModel(kind: string, w: number, h: number, variant: number, theme: string | undefined, angle = 0, box: [number, number] = [w, h], opts: PropOpts = {}): Model | null {
   const r = (() => { let a = (variant * 2654435761 + kind.length * 97 + w * 31 + h * 7) >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; })();
   const W = w * 16, D = (h * 16) / FORE;
   const vols: Vol[] = [], open: Opening[] = [];
@@ -621,11 +625,33 @@ export function propModel(kind: string, w: number, h: number, variant: number, t
       break;
     }
     case 'fence': case 'fencev': {
+      // a split-rail fence on the tile grid: the line runs through the tile centres, a post every half
+      // tile, two rails; at a joined end the rails carry on to the neighbour's post, at a gate they stop
+      // at the gate post on the shared edge
       const along = kind === 'fence';
-      const len = along ? W : D;
+      const len = along ? W : D, unit = along ? 16 : 16 / FORE, half = unit / 2;
       const c = along ? D / 2 : W / 2;
-      for (let k = 1; k < len; k += 7) along ? post(k, c - 1, 9) : post(c - 1, k, 9);
-      for (const z of [3, 6]) vols.push(along ? { x: 0, y: c - 0.5, z, w: W, d: 1, h: 1, wall: 'wood', tint: [176, 128, 78], roof: null, open: true } : { x: c - 0.5, y: 0, z, w: 1, d: D, h: 1, wall: 'wood', tint: [176, 128, 78], roof: null, open: true });
+      const [e0, e1] = opts.ends ?? ['open', 'open'];
+      const r0 = e0 === 'join' ? -half : e0 === 'gate' ? 0 : half, r1 = e1 === 'join' ? len + half : e1 === 'gate' ? len : len - half;
+      const p0 = e0 === 'open' || !along ? half : 0, p1 = e1 === 'open' || !along ? len - half : len;
+      const tint: RGB3 = [176, 128, 78], postTint: RGB3 = [138, 96, 60];
+      // seen end-on, half-tile posts would merge into one bar: north-south runs get a post per tile
+      const step = along ? half : unit;
+      for (let q = p0; q <= p1 + 0.01; q += step) {
+        if ((q === 0 && e0 === 'join') || (Math.abs(q - len) < 0.01 && e1 === 'join')) continue; // the neighbour's post stands there
+        const hgt = Math.abs(q - Math.round(q / unit) * unit) < 0.01 ? 11 : 10;
+        vols.push(along ? { x: q - 1, y: c - 1, z: 0, w: 2, d: 2, h: hgt, wall: 'wood', tint: postTint, roof: null } : { x: c - 1.5, y: q - 1.5, z: 0, w: 3, d: 3, h: hgt + 2, wall: 'wood', tint: [120, 82, 52], roof: null });
+      }
+      // rails of a north-south run sit on the posts' east face, so they show beside the posts
+      for (const z of [3, 7]) vols.push(along ? { x: r0, y: c - 0.5, z, w: r1 - r0, d: 1, h: 1, wall: 'wood', tint, roof: null, open: true } : { x: c + 1.5, y: r0, z, w: 1, d: r1 - r0, h: 1.5, wall: 'wood', tint, roof: null, open: true });
+      break;
+    }
+    case 'gate': {
+      // a farm gateway: two stout posts on the tile edges joined by a crossbeam, the way through open
+      const v = !!opts.vertical, len = v ? D : W, c = v ? W / 2 : D / 2;
+      const gp = (q: number) => vols.push(v ? { x: c - 1.5, y: q, z: 0, w: 3, d: 3, h: 16, wall: 'log', tint: [128, 88, 56], roof: null } : { x: q, y: c - 1.5, z: 0, w: 3, d: 3, h: 16, wall: 'log', tint: [128, 88, 56], roof: null });
+      gp(-1); gp(len - 2);
+      vols.push(v ? { x: c - 1, y: -1, z: 14, w: 2, d: len + 1, h: 2, wall: 'plank', tint: [176, 128, 82], roof: null, open: true } : { x: -1, y: c - 1, z: 14, w: len + 1, d: 2, h: 2, wall: 'plank', tint: [176, 128, 82], roof: null, open: true });
       break;
     }
     case 'watchtower': {

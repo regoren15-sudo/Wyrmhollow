@@ -1,5 +1,5 @@
 import { NameGen } from './names';
-import { Kind as ArchKind, Model, Style, TRADE_LOOK, design, place, propModel, snapAngle } from './arch';
+import { FenceEnd, Kind as ArchKind, Model, Style, TRADE_LOOK, design, place, propModel, snapAngle } from './arch';
 import { P2, arcDist, inside as insideOutline, perimeter, radialOutline, resample } from './curves';
 import { Noise2D } from './noise';
 import { hash2, mulberry32 } from './rng';
@@ -56,6 +56,48 @@ export function buildFeatures(w: World, addRamp: (a: number, b: number) => void)
   // the smaller structures get 3D models too, so they share the buildings' projection and light,
   // turned the way their purpose and surroundings suggest
   orientProps(w, w.structures.filter((st) => !st.model));
+  fenceModels(w);
+}
+
+const FENCES = new Set<string>(['fence', 'fencev', 'gate']);
+
+/**
+ * Fences as one connected system: every run looks at the tiles beyond its two ends and is built to
+ * join the run or gate there (corners, T-joints, straight continuations), or to end with a post.
+ * Gates turn to the line of fence they sit in. Call again after fences were added or removed.
+ */
+export function fenceModels(w: World, only?: Structure[]): void {
+  const at = new Map<number, 'h' | 'v' | 'gate'>();
+  for (const st of w.structures) {
+    if (!FENCES.has(st.kind)) continue;
+    for (let y = st.y; y < st.y + st.h; y++) for (let x = st.x; x < st.x + st.w; x++) {
+      const k = y * w.size + x;
+      if (st.kind === 'gate') at.set(k, 'gate'); else if (!at.has(k)) at.set(k, st.kind === 'fence' ? 'h' : 'v');
+    }
+  }
+  const end = (x: number, y: number): FenceEnd => {
+    if (x < 0 || y < 0 || x >= w.size || y >= w.size) return 'open';
+    const t = at.get(y * w.size + x);
+    return t === 'gate' ? 'gate' : t ? 'join' : 'open';
+  };
+  for (const st of only ?? w.structures) {
+    if (!FENCES.has(st.kind)) continue;
+    let m: Model | null;
+    if (st.kind === 'gate') {
+      const h = at.get(st.y * w.size + st.x - 1) || at.get(st.y * w.size + st.x + 1);
+      const v = at.get((st.y - 1) * w.size + st.x) || at.get((st.y + 1) * w.size + st.x);
+      m = propModel('gate', 1, 1, 0, st.theme, 0, [1, 1], { vertical: !h && !!v });
+    } else if (st.kind === 'fence') m = propModel('fence', st.w, st.h, 0, st.theme, 0, [st.w, st.h], { ends: [end(st.x - 1, st.y), end(st.x + st.w, st.y)] });
+    else m = propModel('fencev', st.w, st.h, 0, st.theme, 0, [st.w, st.h], { ends: [end(st.x, st.y - 1), end(st.x, st.y + st.h)] });
+    // runs with other ends look different: their sprites must not share a cache entry
+    if (m) { m.seed = (m.seed ^ Math.imul(endCode(st, end, at, w), 2654435761)) >>> 0; st.model = m; }
+  }
+}
+
+function endCode(st: Structure, end: (x: number, y: number) => FenceEnd, at: Map<number, string>, w: World): number {
+  const k = (e: FenceEnd) => (e === 'open' ? 1 : e === 'gate' ? 2 : 3);
+  if (st.kind === 'gate') return 7 + (at.get(st.y * w.size + st.x - 1) || at.get(st.y * w.size + st.x + 1) ? 1 : 0);
+  return st.kind === 'fence' ? k(end(st.x - 1, st.y)) * 4 + k(end(st.x + st.w, st.y)) : 16 + k(end(st.x, st.y - 1)) * 4 + k(end(st.x, st.y + st.h));
 }
 
 /** Pieces that get a turned 3D model from propModel (buildings have their own designs). */
@@ -104,7 +146,7 @@ export function orientProps(w: World, list: Structure[]): number {
         angle = snapAngle(a);
       }
     }
-    if (!TURNED_PROPS.has(st.kind) && st.model) continue;
+    if ((!TURNED_PROPS.has(st.kind) && st.model) || FENCES.has(st.kind)) continue;
     // pieces built along x stand in a tall footprint turned a quarter round
     const tall = st.h > st.w && Math.abs(Math.sin(angle)) > 0.5;
     const m = tall ? propModel(st.kind, st.h, st.w, st.variant % 6, st.theme, angle, [st.w, st.h]) : propModel(st.kind, st.w, st.h, st.variant % 6, st.theme, angle);
@@ -393,15 +435,8 @@ class Features {
     this.taken[this.i(door.x, door.y)] = 1; // ...and nothing else may be put on it
     this.doors.push(door);
     if (['house', 'inn', 'smithy', 'shop', 'barn', 'stable', 'chapel'].includes(kind)) this.homes.push({ st, door });
-    // sometimes a fenced vegetable garden beside the house
-    if (kind === 'house' && this.rnd() < 0.4) {
-      const gw = 3, gh = 2, gx = this.rnd() < 0.5 ? bx - gw - 1 : bx + wdt + 1, gy = by + hgt - gh;
-      const blocks = door.x >= gx - 1 && door.x <= gx + gw && door.y >= gy - 1 && door.y <= gy + gh;
-      if (!blocks && this.room(gx, gy - 1, gw, gh + 1, L, 0)) {
-        for (let yy = gy; yy < gy + gh; yy++) for (let xx = gx; xx < gx + gw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Garden; this.w.deco[this.i(xx, yy)] = Deco.None; }
-        this.put('fence', gx, gy - 1, gw, 1);
-      }
-    }
+    // many houses keep a fenced kitchen garden beside them
+    if (kind === 'house' && this.rnd() < 0.35) this.kitchenGarden(st, door, L);
     // a small graveyard beside the chapel
     if (kind === 'chapel') {
       const side = this.rnd() < 0.5 ? -1 : 1;
@@ -544,13 +579,8 @@ class Features {
         if (n >= job.props.length) break;
         if (ok(c.x, c.y) && open(c.x, c.y) && this.rnd() < 0.8) { this.put(job.props[n], c.x, c.y, 1, 1); n++; }
       }
-      // a fence along one side of the plot
-      if (isHouse && this.rnd() < 0.45) {
-        const fx = this.rnd() < 0.5 ? bx - 2 : bx + w + 1;
-        let fine = true;
-        for (let y = by; y <= by + h; y++) if (!ok(fx, y) || !open(fx, y)) fine = false;
-        if (fine) this.put('fencev', fx, by, 1, h + 1, true, 0);
-      }
+      // farming households keep hens in a little fenced yard
+      if (isHouse && trait === 'farming' && this.rnd() < 0.3) this.smallYard(st, door, L);
       // fruit tree or a bush behind (quiet homes more often)
       if (this.rnd() < (job.props.length ? 0.35 : 0.7)) {
         const x = bx + Math.floor(this.rnd() * w), y = by - 2;
@@ -609,41 +639,247 @@ class Features {
     this.doors = [];
   }
 
-  private fields(cx: number, cy: number, rMin: number, rMax: number, L: number, n: number): void {
-    let made = 0;
-    for (let tries = 0; tries < n * 14 && made < n; tries++) {
-      const a = this.rnd() * Math.PI * 2, r = rMin + this.rnd() * (rMax - rMin);
-      const fw = 4 + Math.floor(this.rnd() * 4), fh = 3 + Math.floor(this.rnd() * 3);
-      const x = Math.round(cx + Math.cos(a) * r - fw / 2), y = Math.round(cy + Math.sin(a) * r * 0.85 - fh / 2);
-      const fenced = this.rnd() < 0.3;
-      // fields may lie on a neighbouring terrace too
-      const FL = this.inb(x, y, 3) ? this.lv(x, y) : L;
-      // a fenced field gets a fence on all four sides, so it needs a tile of room all round
-      const m = fenced ? 1 : 0;
-      if (Math.abs(FL - L) > 1 || !this.room(x - m, y - m, fw + 2 * m, fh + 2 * m, FL, 1)) continue;
-      let ok = true;
-      for (let yy = y; yy < y + fh && ok; yy++) for (let xx = x; xx < x + fw; xx++) if (![Biome.Grass, Biome.Forest, Biome.Hills].includes(this.b(xx, yy))) ok = false;
-      if (!ok) continue;
-      // open fields are ragged: rows start and end a little differently, corners bitten off
-      const cells: Pt[] = [];
-      for (let yy = y; yy < y + fh; yy++) {
-        const a0 = fenced ? 0 : Math.floor(this.rnd() * 2), a1 = fenced ? 0 : Math.floor(this.rnd() * 2);
-        const corner = !fenced && (yy === y || yy === y + fh - 1);
-        for (let xx = x + a0 + (corner && this.rnd() < 0.5 ? 1 : 0); xx < x + fw - a1; xx++) cells.push({ x: xx, y: yy });
-      }
-      for (const c of cells) { this.w.paving[this.i(c.x, c.y)] = Paving.Field; this.w.deco[this.i(c.x, c.y)] = Deco.None; }
-      if (fenced) {
-        this.put('fence', x - 1, y - 1, fw + 2, 1, true, 0);
-        // the bottom fence has a gap for a gate
-        const gx = x + Math.floor(this.rnd() * fw);
-        if (gx - (x - 1) > 0) this.put('fence', x - 1, y + fh, gx - (x - 1), 1, true, 0);
-        if (x + fw - gx > 0) this.put('fence', gx + 1, y + fh, x + fw - gx, 1, true, 0);
-        this.put('fencev', x - 1, y, 1, fh, true, 0);
-        this.put('fencev', x + fw, y, 1, fh, true, 0);
-      } else if (this.rnd() < 0.4 && this.fits(x + fw, y + fh - 1, 1, 1, FL)) this.put(this.rnd() < 0.7 ? 'hay' : 'wheelbarrow', x + fw, y + fh - 1, 1, 1);
-      if (this.rnd() < 0.35) { const c = cells[Math.floor(cells.length / 2)]; this.put('scarecrow', c.x, c.y, 1, 1); }
-      made++;
+  // ------------------------------------------------------------------ farmland
+  /** Tiles where farm work may go: flat, free, open ground of one level (fields clear trees and rocks). */
+  private arable(x: number, y: number, w: number, h: number, L: number, m = 1): boolean {
+    if (!this.room(x, y, w, h, L, m)) return false;
+    for (let yy = y - m; yy < y + h + m; yy++) for (let xx = x - m; xx < x + w + m; xx++) {
+      const i = this.i(xx, yy), b = this.w.biome[i];
+      if (b !== Biome.Grass && b !== Biome.Forest && b !== Biome.Hills) return false;
+      if (this.w.ramp[i]) return false;
+      const inside = xx >= x && xx < x + w && yy >= y && yy < y + h;
+      if (!inside && this.w.paving[i] && this.w.paving[i] !== Paving.Path && this.w.paving[i] !== Paving.Road) return false;
     }
+    return true;
+  }
+
+  /** Clear growth and stones from a rectangle (fields, yards and their edges are kept tidy). */
+  private tidy(x: number, y: number, w: number, h: number): void {
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) if (this.inb(xx, yy) && this.w.deco[this.i(xx, yy)] !== Deco.Peak) this.w.deco[this.i(xx, yy)] = Deco.None;
+  }
+
+  /**
+   * A block of fields: the rectangle is divided, like real strip and block fields, into rectangles of
+   * different sizes separated by narrow grass balks; each field gets its own crop when drawn.
+   */
+  private fieldBlock(x: number, y: number, w: number, h: number): { x: number; y: number; w: number; h: number }[] {
+    const out: { x: number; y: number; w: number; h: number }[] = [];
+    const split = (rx: number, ry: number, rw: number, rh: number, depth: number) => {
+      const long = rw >= rh ? rw : rh;
+      if (depth > 0 && long >= 8 && (long >= 11 || this.rnd() < 0.7)) {
+        const cut = 3 + Math.floor(this.rnd() * (long - 7)); // both parts at least 3 wide, 1 tile balk between
+        if (rw >= rh) { split(rx, ry, cut, rh, depth - 1); split(rx + cut + 1, ry, rw - cut - 1, rh, depth - 1); }
+        else { split(rx, ry, rw, cut, depth - 1); split(rx, ry + cut + 1, rw, rh - cut - 1, depth - 1); }
+        return;
+      }
+      out.push({ x: rx, y: ry, w: rw, h: rh });
+    };
+    split(x, y, w, h, 3);
+    this.tidy(x - 1, y - 1, w + 2, h + 2);
+    for (const f of out) for (let yy = f.y; yy < f.y + f.h; yy++) for (let xx = f.x; xx < f.x + f.w; xx++) this.w.paving[this.i(xx, yy)] = Paving.Field;
+    for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) this.taken[this.i(xx, yy)] = 1;
+    return out;
+  }
+
+  /**
+   * A closed fence round a rectangle (the fence stands on its border tiles) with a gate in the side
+   * that faces `toward`. Returns the tile just outside the gate.
+   */
+  private fenceRing(x0: number, y0: number, x1: number, y1: number, toward: Pt): Pt {
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+    const dx = toward.x - cx, dy = (toward.y - cy) * 1.2;
+    const side = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'e' : 'w') : dy > 0 ? 's' : 'n';
+    // the gate sits off-centre, never in a corner
+    const along = side === 'n' || side === 's' ? [x0 + 1, x1 - 1] : [y0 + 1, y1 - 1];
+    const g = along[0] + Math.floor(this.rnd() * (along[1] - along[0] + 1));
+    const gate = side === 'n' ? { x: g, y: y0 } : side === 's' ? { x: g, y: y1 } : side === 'w' ? { x: x0, y: g } : { x: x1, y: g };
+    const run = (kind: 'fence' | 'fencev', a: number, b: number, fixed: number) => {
+      // a straight run, interrupted by the gate if it lies on it
+      let s0 = a;
+      for (let t = a; t <= b + 1; t++) {
+        const isGate = t <= b && (kind === 'fence' ? gate.y === fixed && gate.x === t : gate.x === fixed && gate.y === t);
+        if (isGate || t > b) {
+          if (t > s0) kind === 'fence' ? this.put('fence', s0, fixed, t - s0, 1, true, 0) : this.put('fencev', fixed, s0, 1, t - s0, true, 0);
+          s0 = t + 1;
+        }
+      }
+    };
+    run('fence', x0, x1, y0); run('fence', x0, x1, y1);
+    run('fencev', y0 + 1, y1 - 1, x0); run('fencev', y0 + 1, y1 - 1, x1);
+    this.put('gate', gate.x, gate.y, 1, 1, false, 0);
+    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) this.taken[this.i(xx, yy)] = 1;
+    const out = side === 'n' ? { x: gate.x, y: y0 - 1 } : side === 's' ? { x: gate.x, y: y1 + 1 } : side === 'w' ? { x: x0 - 1, y: gate.y } : { x: x1 + 1, y: gate.y };
+    this.taken[this.i(out.x, out.y)] = 1;
+    this.doors.push(out); // a path leads to every gate
+    return out;
+  }
+
+  /** The level of farm ground at a spot: the village's own or a neighbouring terrace (-1: neither). */
+  private terrace(p: Pt, L: number): number {
+    if (!this.inb(p.x, p.y, 3)) return -1;
+    const FL = this.lv(p.x, p.y);
+    return Math.abs(FL - L) <= 1 ? FL : -1;
+  }
+
+  /** Spots on a ring round the village, in an order that spreads the farms out. */
+  private ringSpots(cx: number, cy: number, dMin: number, dMax: number, n = 70): Pt[] {
+    const out: Pt[] = [];
+    const a0 = this.rnd() * Math.PI * 2;
+    for (let k = 0; k < n; k++) {
+      const a = a0 + k * 2.399963, d = dMin + ((k * 0.618) % 1) * (dMax - dMin);
+      out.push({ x: Math.round(cx + Math.cos(a) * d), y: Math.round(cy + Math.sin(a) * d * 0.85) });
+    }
+    return out;
+  }
+
+  /** A farmstead: a barn with its yard, a block of fields behind it, hay and tools at hand. */
+  private farmstead(cx: number, cy: number, L: number, dMin: number, dMax: number): boolean {
+    for (const p of this.ringSpots(cx, cy, dMin, dMax)) {
+      const a = Math.atan2(p.y - cy, p.x - cx);
+      const W = 8 + Math.floor(this.rnd() * 7), H = 6 + Math.floor(this.rnd() * 5);
+      // the fields lie behind the barn, away from the village
+      const ux = Math.cos(a), uy = Math.sin(a);
+      const bx = Math.round(p.x + ux * (W / 2 + 4) - W / 2), by = Math.round(p.y + uy * (H / 2 + 4) - H / 2);
+      const FL = this.terrace(p, L);
+      if (FL < 0 || !this.arable(bx, by, W, H, FL)) continue;
+      const m = this.facing(this.model('barn', 4, 3), Math.atan2(cy - p.y, cx - p.x), 0.3);
+      const door = this.placeAt('barn', Math.round(p.x - m.tw / 2), Math.round(p.y - m.th / 2), m, FL);
+      if (!door) continue;
+      this.fieldBlock(bx, by, W, H);
+      this.fieldDetails(bx, by, W, H, FL);
+      return true;
+    }
+    return false;
+  }
+
+  /** Hay, a scarecrow, a cart or a lean-to at the edge of a field block, never inside the fields. */
+  private fieldDetails(x: number, y: number, w: number, h: number, L: number): void {
+    const edge: Pt[] = [];
+    for (let xx = x - 1; xx <= x + w; xx++) edge.push({ x: xx, y: y - 1 }, { x: xx, y: y + h });
+    for (let yy = y; yy < y + h; yy++) edge.push({ x: x - 1, y: yy }, { x: x + w, y: yy });
+    const kinds = this.shuffle<StructureKind>(['hay', 'hay', 'wheelbarrow', 'sacks', 'crate', 'tools']).slice(0, 2 + Math.floor(this.rnd() * 2));
+    for (const k of kinds) for (let t = 0; t < 8; t++) {
+      const e = edge[Math.floor(this.rnd() * edge.length)];
+      if (this.fits(e.x, e.y, 1, 1, L)) { this.put(k, e.x, e.y, 1, 1); this.taken[this.i(e.x, e.y)] = 1; break; }
+    }
+    // a lean-to at a corner, a scarecrow standing in one of the fields
+    if (this.rnd() < 0.4) {
+      const lx = this.rnd() < 0.5 ? x - 3 : x + w + 1, ly = y + h - 1;
+      if (this.fits(lx, ly, 2, 1, L) && this.room(lx, ly, 2, 1, L, 1)) { this.put('leanto', lx, ly, 2, 1); this.taken[this.i(lx, ly)] = this.taken[this.i(lx + 1, ly)] = 1; }
+    }
+    if (this.rnd() < 0.5) {
+      const sx = x + 1 + Math.floor(this.rnd() * Math.max(1, w - 2)), sy = y + 1 + Math.floor(this.rnd() * Math.max(1, h - 2));
+      if (this.w.paving[this.i(sx, sy)] === Paving.Field) this.put('scarecrow', sx, sy, 1, 1);
+    }
+  }
+
+  /** A fenced pasture with a gate towards the village; the herd comes with it. */
+  private pastureLot(cx: number, cy: number, L: number, dMin: number, dMax: number): boolean {
+    for (const p of this.ringSpots(cx, cy, dMin, dMax)) {
+      const w = 6 + Math.floor(this.rnd() * 4), h = 5 + Math.floor(this.rnd() * 3);
+      const x = p.x - (w >> 1), y = p.y - (h >> 1);
+      const FL = this.terrace(p, L);
+      if (FL < 0 || !this.arable(x, y, w, h, FL)) continue;
+      this.tidy(x - 1, y - 1, w + 2, h + 2);
+      for (let yy = y + 1; yy < y + h - 1; yy++) for (let xx = x + 1; xx < x + w - 1; xx++) this.w.paving[this.i(xx, yy)] = Paving.Pasture;
+      this.fenceRing(x, y, x + w - 1, y + h - 1, { x: cx, y: cy });
+      // hay for the animals inside, in a corner
+      if (this.rnd() < 0.7) this.put('hay', x + 1, y + 1, 1, 1);
+      return true;
+    }
+    return false;
+  }
+
+  /** An orchard: fruit trees in straight rows, beehives at its edge, sometimes fenced. */
+  private orchard(cx: number, cy: number, L: number, dMin: number, dMax: number): boolean {
+    for (const p of this.ringSpots(cx, cy, dMin, dMax)) {
+      const w = 7 + 2 * Math.floor(this.rnd() * 3), h = 6 + 2 * Math.floor(this.rnd() * 2);
+      const x = p.x - (w >> 1), y = p.y - (h >> 1);
+      const FL = this.terrace(p, L);
+      if (FL < 0 || !this.arable(x, y, w, h, FL)) continue;
+      const fenced = this.rnd() < 0.5;
+      this.tidy(x, y, w, h);
+      const inset = fenced ? 2 : 1;
+      // trees two tiles apart; mown grass between (pasture ground: sheep may graze here)
+      for (let yy = y + inset; yy < y + h - inset + 1; yy += 2) for (let xx = x + inset; xx < x + w - inset + 1; xx += 2) this.w.deco[this.i(xx, yy)] = Deco.FruitTree;
+      if (fenced) this.fenceRing(x, y, x + w - 1, y + h - 1, { x: cx, y: cy });
+      else for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) this.taken[this.i(xx, yy)] = 1;
+      for (let k = 0; k < 2; k++) {
+        const bx = x + w + (fenced ? 0 : 0), by = y + 1 + k * 2;
+        if (this.fits(bx, by, 1, 1, FL)) { this.put('beehive', bx, by, 1, 1); this.taken[this.i(bx, by)] = 1; }
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /** The windmill on open ground with grain fields round it and sacks at its door. */
+  private millFields(cx: number, cy: number, L: number): boolean {
+    for (const p of this.ringSpots(cx, cy, 15, 24)) {
+      const ML = this.terrace(p, L);
+      if (ML < 0) continue;
+      L = ML;
+      if (!this.room(p.x, p.y, 2, 2, L, 1)) continue;
+      // fields on one or two sides of the mill
+      const sides = this.shuffle([[1, 0], [-1, 0], [0, 1], [0, -1]]).slice(0, 2);
+      const blocks: [number, number, number, number][] = [];
+      for (const [sx, sy] of sides) {
+        const W = sx ? 6 + Math.floor(this.rnd() * 4) : 7 + Math.floor(this.rnd() * 5), H = sx ? 6 + Math.floor(this.rnd() * 4) : 5 + Math.floor(this.rnd() * 3);
+        const bx = sx > 0 ? p.x + 4 : sx < 0 ? p.x - 2 - W : p.x + 1 - (W >> 1), by = sy > 0 ? p.y + 4 : sy < 0 ? p.y - 2 - H : p.y + 1 - (H >> 1);
+        if (this.arable(bx, by, W, H, L)) blocks.push([bx, by, W, H]);
+      }
+      if (!blocks.length) continue;
+      this.put('windmill', p.x, p.y, 2, 2);
+      for (let yy = p.y - 1; yy <= p.y + 2; yy++) for (let xx = p.x - 1; xx <= p.x + 2; xx++) this.taken[this.i(xx, yy)] = 1;
+      for (const [bx, by, W, H] of blocks) { this.fieldBlock(bx, by, W, H); this.fieldDetails(bx, by, W, H, L); }
+      const door = { x: p.x + 1, y: p.y + 2 };
+      if (this.fits(door.x - 1, door.y, 1, 1, L)) this.put('sacks', door.x - 1, door.y, 1, 1);
+      this.doors.push(door);
+      return true;
+    }
+    return false;
+  }
+
+  /** A small farmyard beside a house: a fenced run with a coop, straw and a trough. */
+  private smallYard(house: Structure, door: Pt, L: number): boolean {
+    for (const side of this.shuffle([-1, 1])) {
+      const w = 4 + Math.floor(this.rnd() * 2), h = 4;
+      const x = side < 0 ? house.x - w - 1 : house.x + house.w + 1, y = house.y + house.h - h;
+      if (!this.arable(x, y, w, h, L, 0) || (door.x >= x - 1 && door.x <= x + w && door.y >= y - 1 && door.y <= y + h)) continue;
+      this.tidy(x, y, w, h);
+      for (let yy = y + 1; yy < y + h - 1; yy++) for (let xx = x + 1; xx < x + w - 1; xx++) this.w.paving[this.i(xx, yy)] = Paving.Yard;
+      this.fenceRing(x, y, x + w - 1, y + h - 1, door);
+      this.put('coop', x + 1, y + 1, 1, 1);
+      if (this.rnd() < 0.6) this.put('hay', x + w - 2, y + 1, 1, 1);
+      return true;
+    }
+    return false;
+  }
+
+  /** A fenced kitchen garden beside a house, its gate on the side of the house door. */
+  private kitchenGarden(house: Structure, door: Pt, L: number): boolean {
+    for (const side of this.shuffle([-1, 1])) {
+      const w = 5 + Math.floor(this.rnd() * 2), h = 4 + Math.floor(this.rnd() * 2);
+      const x = side < 0 ? house.x - w - 1 : house.x + house.w + 1, y = house.y + house.h - h + 1;
+      if (!this.arable(x, y, w, h, L, 0) || (door.x >= x - 1 && door.x <= x + w && door.y >= y - 1 && door.y <= y + h)) continue;
+      this.tidy(x, y, w, h);
+      for (let yy = y + 1; yy < y + h - 1; yy++) for (let xx = x + 1; xx < x + w - 1; xx++) this.w.paving[this.i(xx, yy)] = Paving.Garden;
+      this.fenceRing(x, y, x + w - 1, y + h - 1, door);
+      return true;
+    }
+    return false;
+  }
+
+  /** The farm country of a settlement: what it lives from decides how much and what kind. */
+  private farmland(cx: number, cy: number, L: number, trait: VillageTrait, big = false): void {
+    const plan: (() => boolean)[] = [];
+    const farms = big ? 2 : trait === 'farming' ? 2 + (this.rnd() < 0.5 ? 1 : 0) : trait === 'market' ? 1 : trait === 'lumber' ? (this.rnd() < 0.5 ? 1 : 0) : 0;
+    for (let k = 0; k < farms; k++) plan.push(() => this.farmstead(cx, cy, L, 14, 26));
+    if (trait === 'farming' || big) plan.push(() => this.pastureLot(cx, cy, L, 12, 22));
+    if (trait === 'farming' && this.rnd() < 0.6) plan.push(() => this.pastureLot(cx, cy, L, 14, 24));
+    if ((trait === 'farming' || trait === 'market' || big) && this.rnd() < 0.7) plan.push(() => this.orchard(cx, cy, L, 12, 22));
+    if ((trait === 'farming' && this.rnd() < 0.75) || ((trait === 'market' || big) && this.rnd() < 0.35)) plan.push(() => this.millFields(cx, cy, L));
+    for (const f of plan) f();
   }
 
   private squareProps(cx: number, cy: number, r: number, L: number, n: number): void {
@@ -743,22 +979,6 @@ class Features {
   }
 
   /** Fenced pasture with gates left open for the road. */
-  private pasture(cx: number, cy: number, L: number, dist: number): boolean {
-    for (let tries = 0; tries < 30; tries++) {
-      const a = this.rnd() * Math.PI * 2;
-      const pw = 5 + Math.floor(this.rnd() * 3), ph = 4 + Math.floor(this.rnd() * 2);
-      const x = Math.round(cx + Math.cos(a) * dist - pw / 2), y = Math.round(cy + Math.sin(a) * dist * 0.85 - ph / 2);
-      if (!this.room(x - 1, y - 1, pw + 2, ph + 2, L, 1)) continue;
-      for (let yy = y; yy < y + ph; yy++) for (let xx = x; xx < x + pw; xx++) { this.w.paving[this.i(xx, yy)] = Paving.Pasture; this.w.deco[this.i(xx, yy)] = Deco.None; }
-      this.put('fence', x - 1, y - 1, pw + 2, 1, true, 0);
-      this.put('fence', x - 1, y + ph, pw + 2, 1, true, 0);
-      this.put('fencev', x - 1, y, 1, ph, true, 0);
-      this.put('fencev', x + pw, y, 1, ph, true, 0);
-      return true;
-    }
-    return false;
-  }
-
   /** A mine in the nearest rock face, with rails to the village. */
   private mineWorks(cx: number, cy: number, L: number): void {
     let best: Pt | null = null, bd = Infinity;
@@ -875,7 +1095,7 @@ class Features {
         const a = this.rnd() * Math.PI * 2, d = square - 0.4 + this.rnd() * 0.8;
         const x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d);
         const i = this.i(x, y);
-        if (this.w.paving[i] === Paving.Plaza && !this.w.solid[i] && (x !== cx || y !== cy + 1)) { this.put('stall', x, y, 1, 1); n++; }
+        if (this.w.paving[i] === Paving.Plaza && !this.w.solid[i] && !this.taken[i] && (x !== cx || y !== cy + 1)) { this.put('stall', x, y, 1, 1); n++; }
       }
       for (let n = 0, tries = 0; n < 2 && tries < 20; tries++) {
         const a = this.rnd() * Math.PI * 2, x = Math.round(cx + Math.cos(a) * (square + 2)), y = Math.round(cy + Math.sin(a) * (square + 2));
@@ -889,25 +1109,16 @@ class Features {
       const a = this.rnd() * Math.PI * 2, d = square - 0.6;
       const x = Math.round(cx + Math.cos(a) * d), y = Math.round(cy + Math.sin(a) * d);
       const i = this.i(x, y);
-      if (this.w.paving[i] === Paving.Plaza && !this.w.solid[i] && Math.abs(x - cx) + Math.abs(y - cy) > 1) {
+      if (this.w.paving[i] === Paving.Plaza && !this.w.solid[i] && !this.taken[i] && Math.abs(x - cx) + Math.abs(y - cy) > 1) {
         this.put('stall', x, y, 1, 1); n++;
         const cx2 = x + (x < cx ? -1 : 1);
-        if (this.w.paving[this.i(cx2, y)] === Paving.Plaza && !this.w.solid[this.i(cx2, y)] && this.rnd() < 0.6) this.put(this.rnd() < 0.5 ? 'crate' : 'barrel', cx2, y, 1, 1);
+        if (this.w.paving[this.i(cx2, y)] === Paving.Plaza && !this.w.solid[this.i(cx2, y)] && !this.taken[this.i(cx2, y)] && this.rnd() < 0.6) this.put(this.rnd() < 0.5 ? 'crate' : 'barrel', cx2, y, 1, 1);
       }
     }
+    // the farm country round the village, then each household's yard, then paths to every door and gate
+    this.farmland(cx, cy, L, trait);
     this.homesteads(L, trait);
     this.footpaths(L);
-    if (trait === 'farming') {
-      // a patchwork of fields all round the village, pastures in between
-      for (let k = 0; k < 2; k++) this.pasture(cx, cy, L, 13 + k * 4);
-      this.fields(cx, cy, 11, 26, L, 9 + Math.floor(this.rnd() * 5));
-    } else if (trait !== 'fishing' && trait !== 'mining') this.fields(cx, cy, 12, 19, L, trait === 'market' ? 3 : 2);
-    if ((trait === 'farming' && this.rnd() < 0.75) || (trait === 'market' && this.rnd() < 0.3)) {
-      for (let tries = 0; tries < 20; tries++) {
-        const a = this.rnd() * Math.PI * 2, x = Math.round(cx + Math.cos(a) * 15), y = Math.round(cy + Math.sin(a) * 13);
-        if (this.room(x, y, 2, 2, L, 1)) { this.put('windmill', x, y, 2, 2); break; }
-      }
-    }
     this.endpoints.set(poi.id, { x: cx, y: cy + 1 });
     return poi;
   }
@@ -964,14 +1175,14 @@ class Features {
     // market day on the square: stalls, a notice board, banners and lamps
     for (const [dx, dy] of [[-3, -2], [3, -2], [-3, 2], [3, 2], [-2, 3], [2, 3], [-4, 0], [3, 0]]) {
       const x = cx + dx, y = cy + dy;
-      if (this.w.paving[this.i(x, y)] === Paving.Plaza && !this.w.solid[this.i(x, y)]) this.put('stall', x, y, 1, 1);
+      if (this.w.paving[this.i(x, y)] === Paving.Plaza && !this.w.solid[this.i(x, y)] && !this.taken[this.i(x, y)]) this.put('stall', x, y, 1, 1);
     }
     for (const sy of streets) for (const x of [cx - 3, cx + 2]) if (this.fits(x, sy - 1, 1, 1, L)) this.put('lamp', x, sy - 1, 1, 1);
     if (this.fits(cx + 2, cy - 5, 1, 1, L)) this.put('board', cx + 2, cy - 5, 1, 1);
     this.squareProps(cx, cy, 4, L, 6);
+    this.farmland(cx, cy, L, 'farming', true);
     this.homesteads(L, 'market');
     this.footpaths(L);
-    this.fields(cx, cy, 22, 30, L, 6);
     this.endpoints.set(poi.id, { x: cx, y: cy + 22 });
     return true;
   }
@@ -1670,6 +1881,7 @@ class Features {
       // the arch spans the opening; its footprint lies across the way in
       const g = southish ? this.put('gatearch', gt.x - 1, gt.y, 3, 1, false, 0) : this.put('gatearch', gt.x, gt.y - 1, 1, 3, false, 0);
       g.theme = 'bandit';
+      for (let yy = g.y; yy < g.y + g.h; yy++) for (let xx = g.x; xx < g.x + g.w; xx++) this.taken[this.i(xx, yy)] = 1;
     }
     for (const side of [-1, 1]) {
       const t = { x: Math.round(gateP[0] + ux * 1.2 - uy * side * 1.6 - 0.5), y: Math.round(gateP[1] + uy * 1.2 + ux * side * 1.6 - 0.5) };
@@ -1801,6 +2013,45 @@ class Features {
   }
 
   // ------------------------------------------------------------------ roads
+  // ------------------------------------------------------------------ farmland again (maintenance)
+  refarm(poi: Poi, blocked: (x: number, y: number) => boolean): void {
+    const R = poi.kind === 'capital' ? 40 : 34, near = (x: number, y: number) => Math.abs(x - poi.x) <= R && Math.abs(y - poi.y) <= R;
+    const FARM = new Set<number>([Paving.Field, Paving.Garden, Paving.Pasture]);
+    const oldFarm = (x: number, y: number) => this.inb(x, y) && FARM.has(this.w.paving[this.i(x, y)]);
+    const nextToFarm = (st: Structure) => { for (let y = st.y - 1; y <= st.y + st.h; y++) for (let x = st.x - 1; x <= st.x + st.w; x++) if (oldFarm(x, y)) return true; return false; };
+    const gone = new Set<Structure>();
+    for (const st of this.w.structures) {
+      if (st.locked || st.gen || !near(st.x, st.y) || blocked(st.x, st.y)) continue;
+      if (st.kind === 'fence' || st.kind === 'fencev' || st.kind === 'gate' || st.kind === 'scarecrow' || st.kind === 'windmill') gone.add(st);
+      else if ((st.kind === 'hay' || st.kind === 'wheelbarrow') && nextToFarm(st)) gone.add(st);
+    }
+    for (const st of gone) for (let y = st.y; y < st.y + st.h; y++) for (let x = st.x; x < st.x + st.w; x++) this.w.solid[this.i(x, y)] = 0;
+    this.w.structures = this.w.structures.filter((st) => !gone.has(st));
+    for (let y = poi.y - R; y <= poi.y + R; y++) for (let x = poi.x - R; x <= poi.x + R; x++) if (oldFarm(x, y) && !blocked(x, y)) this.w.paving[this.i(x, y)] = Paving.None;
+    // what stands keeps its ground: every building's box and doorstep, locked areas
+    this.mainland.fill(1);
+    for (const st of this.w.structures) {
+      for (let y = st.y; y < st.y + st.h; y++) for (let x = st.x; x < st.x + st.w; x++) if (this.inb(x, y)) this.taken[this.i(x, y)] = 1;
+      if (st.door && this.inb(st.door.x, st.door.y)) this.taken[this.i(st.door.x, st.door.y)] = 1;
+    }
+    for (let y = poi.y - R - 10; y <= poi.y + R + 10; y++) for (let x = poi.x - R - 10; x <= poi.x + R + 10; x++) if (this.inb(x, y) && blocked(x, y)) this.taken[this.i(x, y)] = 1;
+    const L = this.lv(poi.x, poi.y);
+    const house = this.w.structures.find((st) => st.kind === 'house' && near(st.x, st.y));
+    this.theme = house?.theme ?? this.styleFor(poi.trait ?? 'farming', poi.x, poi.y);
+    const ns = this.w.structures.length;
+    this.doors = [];
+    this.farmland(poi.x, poi.y, L, poi.kind === 'capital' ? 'farming' : poi.trait ?? 'farming', poi.kind === 'capital');
+    for (const st of this.w.structures.slice(0, ns)) {
+      if (st.kind !== 'house' || !st.door || !near(st.x, st.y) || st.ruined) continue;
+      if (this.rnd() < 0.35) this.kitchenGarden(st, st.door, this.lv(st.door.x, st.door.y));
+      else if (poi.trait === 'farming' && this.rnd() < 0.3) this.smallYard(st, st.door, this.lv(st.door.x, st.door.y));
+    }
+    this.homes = this.homes.filter((h) => h.st.kind === 'barn'); // new barns get their yards
+    this.homesteads(L, poi.trait ?? 'farming');
+    this.footpaths(L);
+    orientProps(this.w, this.w.structures.slice(ns).filter((st) => !st.model));
+  }
+
   // ------------------------------------------------------------------ editor tools
   site(kind: SiteKind, a: { x0: number; y0: number; x1: number; y1: number }, o: SiteOpts): Poi | null {
     this.mainland.fill(1);
@@ -1839,6 +2090,7 @@ class Features {
       if (!poi || this.w.pois.length === n) { undo(); continue; }
       // smaller pieces get their 3D models, as in buildFeatures
       orientProps(this.w, this.w.structures.slice(ns).filter((st) => !st.model));
+      fenceModels(this.w);
       if (o.connect && kind !== 'camp') this.connect(this.endpoints.get(poi.id) ?? { x: poi.x, y: poi.y + 1 }, 160);
       return poi;
     }
@@ -2019,4 +2271,14 @@ export function buildSite(w: World, kind: SiteKind, area: { x0: number; y0: numb
 /** Lay a road from a tile to the nearest existing road (within `reach` tiles). */
 export function buildRoad(w: World, from: { x: number; y: number }, reach: number, seed: number, addRamp: (a: number, b: number) => void, to?: { x: number; y: number }): boolean {
   return new Features(w, addRamp, seed).connect(from, reach, to);
+}
+
+/**
+ * Lay out a settlement's farm country again with the current farm generator (map maintenance and
+ * editor use): old fields, gardens, pastures, their fences, scarecrows and the mill go, new farmsteads,
+ * gardens, pastures, orchards and mill fields come, with paths to their gates. Locked objects and
+ * tiles for which `blocked` says so are kept and built round.
+ */
+export function rebuildFarmland(w: World, poi: Poi, seed: number, addRamp: (a: number, b: number) => void, blocked: (x: number, y: number) => boolean = () => false): void {
+  new Features(w, addRamp, seed).refarm(poi, blocked);
 }

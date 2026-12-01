@@ -215,3 +215,18 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   (poi.ts) je natočí: vybavení tábora k ohni, brána ven, věže dovnitř opevnění, stánky do středu návsi,
   jinak k nejbližší cestě; široké objekty nejvýš 30° od svého půdorysu. Uložená mapa převedena nástrojem
   `npm run orient` (revize 2, ID a kolize beze změny). Brána tábora už může stát i u bočního vchodu.
+- **Zemědělská krajina (přepracováno):**
+  - *Komplexy* (`farmland` v poi.ts): statek se stodolou, dvorem a blokem polí za ní; pole u mlýna;
+    oplocená pastvina s brankou ke vsi a zvířaty; ovocný sad (stromy v řadách po 2 dlaždicích, úly,
+    někdy oplocený); zahrádka u domu se záhony a brankou na straně dveří; dvorek s kurníkem.
+    Počet a druh podle obživy sídla, varianty velikosti a polohy, sousední terasa povolena, řeky,
+    budovy a dveře respektovány, ke každé brance a stavení vede pěšina.
+  - *Pole*: blok se dělí na obdélníková pole různé velikosti oddělená travnatými mezemi. Každé pole
+    má jednu plodinu (pšenice, mrkev, zelí, brambory, dýně), jednu fázi (zoráno, oseto, roste, zralé,
+    sklizeno) a jeden směr řádků; vše se odvozuje z rohu pole, takže řádky plynule navazují přes
+    dlaždice. Okraj: travnatý lem a ušlapaná souvrať. Uvnitř polí a na mezích žádné kameny ani keře.
+  - *Ploty*: úseky na mřížce dlaždic, sloupky v pravidelných rozestupech, `fenceModels` napojuje
+    rohy, odbočky a pokračování a ukončuje volné konce; branka = průchod se dvěma sloupky a břevnem.
+    Zadní hrana plotu pro dělení „před/za postavou“ leží na linii sloupků (dříve celý plot nad hráčem);
+    hráč, vesničané a zvířata se řadí podle nohou.
+  - Uložená mapa převedena nástrojem `npm run farms` (revize 3; ostatní objekty i místa mají stejná ID).

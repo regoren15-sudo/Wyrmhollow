@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "bake": "vite-node scripts/bake-world.ts --",
-    "orient": "vite-node scripts/orient-props.ts --"
+    "orient": "vite-node scripts/orient-props.ts --",
+    "farms": "vite-node scripts/farms.ts --"
   },
   "dependencies": {
     "phaser": "3.90.0"

@@ -124,21 +124,24 @@ describe('world editor core', () => {
 });
 
 describe('editor generators built on the world generator', () => {
-  const w = generateWorld(4321, 512);
-  bakeWorld(w, { id: 't', name: 'T', seed: 4321 });
+  const w = generateWorld(31337, 512);
+  bakeWorld(w, { id: "t", name: "T", seed: 31337 });
   const full = (w: World) => snap(w) + hashText(Array.from(w.biome).join(',') + Array.from(w.level).join(',')) + w.stakes.length + w.pois.length + w.roads.length;
   // open land far from places
-  const spot = () => {
+  const spot = (flat: boolean) => {
     for (let y = 40; y < 470; y += 5) for (let x = 40; x < 470; x += 5) {
-      if (w.pois.some((p) => Math.hypot(p.x - x, p.y - y) < 24)) continue;
+      if (w.pois.some((p) => Math.hypot(p.x - x, p.y - y) < 32)) continue;
       let ok = true;
       for (let dy = -6; dy <= 6 && ok; dy++) for (let dx = -6; dx <= 6 && ok; dx++) { const i = (y + dy) * w.size + x + dx; if (![5, 6, 9].includes(w.biome[i]) || w.paving[i] || w.solid[i]) ok = false; }
+      // flat ground (one level) far enough round for a castle
+      const L = w.level[y * w.size + x];
+      if (flat) for (let dy = -11; dy <= 11 && ok; dy++) for (let dx = -13; dx <= 13 && ok; dx++) { const i = (y + dy) * w.size + x + dx; if (w.level[i] !== L || [0, 1, 2].includes(w.biome[i])) ok = false; }
       if (ok) return { x0: x - 14, y0: y - 14, x1: x + 14, y1: y + 14 };
     }
     throw new Error('no open land');
   };
-  const area = spot();
-  const run = (id: string, p: Record<string, unknown> = {}, locked = noLocks, a: typeof area | null = area, selection: Structure[] = []) => {
+  const flatArea = spot(true), slope = spot(false);
+  const run = (id: string, p: Record<string, unknown> = {}, locked = noLocks, a: typeof flatArea | null = flatArea, selection: Structure[] = []) => {
     const g = GENERATORS.find((q) => q.id === id)!;
     const params = { ...Object.fromEntries(g.params.map((q) => [q.id, q.default])), ...p } as Record<string, string | number | boolean>;
     return runGenerator(g, { w, locked, area: a, selection, seed: 3, uid }, params);
@@ -146,8 +149,11 @@ describe('editor generators built on the world generator', () => {
 
   for (const [id, p] of [['site', { site: 'village' }], ['site', { site: 'camp' }], ['site', { site: 'castle' }], ['terrain', { relief: 'hills' }], ['terrain', { relief: 'lake' }], ['biome', { biome: 'swamp' }], ['river', {}], ['road', {}]] as const) {
     it(`${id} ${JSON.stringify(p)}: previews, cancels without a trace, keeps ids and locks`, () => {
+      const area = id === 'site' ? flatArea : slope;
       const before = full(w);
-      const { draft, result } = run(id, p);
+      // a castle needs a big flat spot: give it a larger area, as one would in the editor
+      const big = 'site' in p && p.site === 'castle' ? { x0: area.x0 - 14, y0: area.y0 - 14, x1: area.x1 + 14, y1: area.y1 + 14 } : area;
+      const { draft, result } = run(id, p, noLocks, big);
       expect(result.changed, JSON.stringify(result)).toBeGreaterThan(0);
       expect(full(w)).not.toBe(before);
       for (const s of w.structures) expect(s.uid).toBeTruthy();
@@ -155,7 +161,7 @@ describe('editor generators built on the world generator', () => {
       draft.discard();
       expect(full(w)).toBe(before);
       // the whole area locked: nothing happens
-      const locked = run(id, p, (x, y) => x >= area.x0 - 30 && x <= area.x1 + 30 && y >= area.y0 - 30 && y <= area.y1 + 30);
+      const locked = run(id, p, (x, y) => x >= area.x0 - 44 && x <= area.x1 + 44 && y >= area.y0 - 44 && y <= area.y1 + 44, big);
       expect(locked.draft.empty).toBe(true);
       locked.draft.discard();
       expect(full(w)).toBe(before);

@@ -317,3 +317,49 @@ describe('turned buildings', () => {
       }
   });
 });
+
+describe('farmland on several seeds', () => {
+  for (const seed of [7, 2024, 31337]) {
+    it(`seed ${seed}: rectangular fields, closed fences with gates, clean ground`, () => {
+      const w = generateWorld(seed, 512);
+      const at = (x: number, y: number) => w.paving[y * w.size + x];
+      // every field is an exact rectangle with nothing growing on it
+      const seen = new Uint8Array(w.size * w.size);
+      let fields = 0;
+      for (let y = 0; y < w.size; y++) for (let x = 0; x < w.size; x++) {
+        const i = y * w.size + x;
+        if (at(x, y) !== Paving.Field || seen[i]) continue;
+        let x1 = x, y1 = y;
+        while (at(x1 + 1, y) === Paving.Field) x1++;
+        while (at(x, y1 + 1) === Paving.Field) y1++;
+        for (let yy = y; yy <= y1; yy++) for (let xx = x; xx <= x1; xx++) {
+          expect(at(xx, yy)).toBe(Paving.Field);
+          expect(w.deco[yy * w.size + xx]).toBe(0);
+          seen[yy * w.size + xx] = 1;
+        }
+        // nothing joins a field from the side: neighbours across the rim are not field
+        for (let yy = y; yy <= y1; yy++) { expect(at(x - 1, yy)).not.toBe(Paving.Field); expect(at(x1 + 1, yy)).not.toBe(Paving.Field); }
+        fields++;
+      }
+      expect(fields).toBeGreaterThan(3);
+      // fences: every run ends in another run or a gate, every gate opens on both sides
+      const fence = new Map<number, string>();
+      for (const s of w.structures) if (s.kind === 'fence' || s.kind === 'fencev' || s.kind === 'gate') for (let y = s.y; y < s.y + s.h; y++) for (let x = s.x; x < s.x + s.w; x++) fence.set(y * w.size + x, s.kind);
+      let gates = 0;
+      for (const s of w.structures) {
+        // a horizontal run either continues beyond its end or turns a corner there (a run going down or up)
+        const turnsOrGoes = (ex: number, beyond: number, y: number) => fence.has(y * w.size + beyond) || fence.has((y + 1) * w.size + ex) || fence.has((y - 1) * w.size + ex);
+        if (s.kind === 'fence') { expect(turnsOrGoes(s.x, s.x - 1, s.y), `fence ${s.x},${s.y}`).toBe(true); expect(turnsOrGoes(s.x + s.w - 1, s.x + s.w, s.y)).toBe(true); }
+        if (s.kind === 'fencev') { expect(fence.has((s.y - 1) * w.size + s.x), `fencev ${s.x},${s.y}`).toBe(true); expect(fence.has((s.y + s.h) * w.size + s.x)).toBe(true); }
+        if (s.kind === 'gate') {
+          gates++;
+          expect(isWalkable(w, s.x, s.y)).toBe(true);
+          const horiz = fence.has(s.y * w.size + s.x - 1);
+          const [a, b] = horiz ? [[s.x, s.y - 1], [s.x, s.y + 1]] : [[s.x - 1, s.y], [s.x + 1, s.y]];
+          expect(isWalkable(w, a[0], a[1]) && isWalkable(w, b[0], b[1]), `gate ${s.x},${s.y}`).toBe(true);
+        }
+      }
+      expect(gates).toBeGreaterThan(2);
+    });
+  }
+});

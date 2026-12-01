@@ -235,7 +235,7 @@ export class Villagers {
   }
 
   private updateNpc(t: Town, n: Npc, dtMs: number, goHome: boolean): void {
-    n.s.setDepth(10 + n.s.y / 100000);
+    n.s.setDepth(10 + (n.s.y + n.s.displayHeight * (1 - n.s.originY)) / 100000); // by the feet
     n.sh.setPosition(n.s.x + 1, n.s.y + 7).setAlpha(n.s.alpha);
     if (n.inside) {
       // come back out in the morning
@@ -284,7 +284,7 @@ export class Villagers {
   }
 
   private updateAnimal(a: Animal, dtMs: number): void {
-    a.s.setDepth(10 + a.s.y / 100000);
+    a.s.setDepth(10 + (a.s.y + a.s.displayHeight * (1 - a.s.originY)) / 100000); // by the feet
     a.sh.setPosition(a.s.x + 1, a.s.y + 1);
     if (a.moving) return;
     a.wait -= dtMs;

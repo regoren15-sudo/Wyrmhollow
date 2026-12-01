@@ -526,7 +526,9 @@ export function groundShadowCached(m: Model, kx: number, ky: number, soft: boole
 export function backEdge(m: Model, x0: number, x1: number): Int16Array {
   const ca = Math.cos(m.angle), sa = Math.sin(m.angle);
   const tr = (x: number, y: number): [number, number] => { const a = x - m.lc[0], b = y - m.lc[1]; return [a * ca - b * sa + m.bc[0], (a * sa + b * ca) * FORE + m.bc[1]]; };
-  const bases = m.vols.filter((v) => !v.open && v.z === 0).map((v) => [[v.x, v.y], [v.x + v.w, v.y], [v.x + v.w, v.y + v.d], [v.x, v.y + v.d]].map(([x, y]) => tr(x, y)));
+  // the footprint's back edge: walls on the ground, or (light frames like fences and stalls) whatever stands on it
+  const ground = m.vols.filter((v) => !v.open && v.z === 0);
+  const bases = (ground.length ? ground : m.vols.filter((v) => v.z === 0)).map((v) => [[v.x, v.y], [v.x + v.w, v.y], [v.x + v.w, v.y + v.d], [v.x, v.y + v.d]].map(([x, y]) => tr(x, y)));
   const out = new Int16Array(x1 - x0).fill(-32768);
   for (let k = 0; k < out.length; k++) {
     const x = x0 + k + 0.5;

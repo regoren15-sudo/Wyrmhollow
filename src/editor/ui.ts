@@ -24,7 +24,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
 
 const ALL_KINDS = Object.keys(ed().kind) as StructureKind[];
 const OTHER_KINDS = ALL_KINDS.filter((k) => !(BUILDING_KINDS as string[]).includes(k) && !PROP_KINDS.includes(k) && !['castle', 'cave', 'mine', 'ruins'].includes(k));
-const DECOS = Array.from({ length: 27 }, (_, i) => i).filter((d) => d !== Deco.None && d !== Deco.Peak);
+const DECOS = Array.from({ length: 28 }, (_, i) => i).filter((d) => d !== Deco.None && d !== Deco.Peak);
 const rgb = (c: number[]) => `rgb(${c[0]},${c[1]},${c[2]})`;
 
 export class EditorUI {

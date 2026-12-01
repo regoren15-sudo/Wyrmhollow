@@ -13,7 +13,7 @@ import { Biome, Deco, Structure, World, isWaterBiome } from '../types';
 export interface Conflict { x: number; y: number; why: 'occupied' | 'water' | 'edge' | 'locked' }
 
 /** Objects that block nothing (you walk under or through them). */
-const OPEN_KINDS = new Set(['gatearch', 'flowers']);
+const OPEN_KINDS = new Set(['gatearch', 'flowers', 'gate']);
 const isBuilding = (st: Structure) => !!st.model && (BUILDING_KINDS as string[]).includes(st.kind);
 
 /** Tiles this object blocks, judged from how the generator places it. */

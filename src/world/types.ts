@@ -44,6 +44,8 @@ export const enum Deco {
   Lupin = 25,
   /** A low shrub covered in blossom. */
   FlowerBush = 26,
+  /** A fruit tree (apple, pear, plum) as planted in orchards. */
+  FruitTree = 27,
 }
 
 export const BIOME_COUNT = 12;
@@ -54,7 +56,7 @@ export function isWaterBiome(b: number): boolean {
 
 const BLOCKING_DECO = new Set<number>([
   Deco.Tree, Deco.Pine, Deco.SnowPine, Deco.Rock, Deco.Cactus, Deco.DeadTree, Deco.Peak,
-  Deco.Birch, Deco.AutumnTree, Deco.BigOak, Deco.Willow, Deco.Palm, Deco.Boulder, Deco.Log, Deco.Crag,
+  Deco.Birch, Deco.AutumnTree, Deco.BigOak, Deco.Willow, Deco.Palm, Deco.Boulder, Deco.Log, Deco.Crag, Deco.FruitTree,
 ]);
 
 export function isBlockingDeco(d: number): boolean {
@@ -203,7 +205,9 @@ export type StructureKind =
   // bandit camps
   | 'gatearch' | 'torch' | 'lookout' | 'bonfire' | 'logseat' | 'table' | 'hiderack'
   | 'brokencart' | 'debris' | 'fountain'
-  | 'commandtent' | 'sacks' | 'workbench' | 'cage' | 'leanto' | 'meatrack';
+  | 'commandtent' | 'sacks' | 'workbench' | 'cage' | 'leanto' | 'meatrack'
+  // farms
+  | 'gate';
 
 export interface Structure {
   /** Stable id in the saved map; never changes or gets reused. */

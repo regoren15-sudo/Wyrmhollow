@@ -43,7 +43,7 @@ export interface PropRecipe {
 export type Recipe = BuildingRecipe | PropRecipe;
 
 export const BUILDING_KINDS: ArchKind[] = ['house', 'inn', 'shop', 'smithy', 'barn', 'stable', 'chapel', 'guardhouse', 'sawmill', 'castle'];
-export const PROP_KINDS: StructureKind[] = ['well', 'windmill', 'lighthouse', 'tower', 'darktower', 'barrel', 'crate', 'stall', 'tent', 'shed', 'leanto', 'fence', 'fencev', 'watchtower'];
+export const PROP_KINDS: StructureKind[] = ['gate', 'well', 'windmill', 'lighthouse', 'tower', 'darktower', 'barrel', 'crate', 'stall', 'tent', 'shed', 'leanto', 'fence', 'fencev', 'watchtower'];
 export const BASES = ['meadow', 'forest', 'snow', 'desert', 'coast', 'town', 'mining', 'farm'];
 export const REGIONS = ['', 'oakvale', 'birchwood', 'goldwood', 'pinewood', 'heath', 'fen', 'dunes', 'frost', 'highland'];
 export const WALLS: WallMat[] = ['timber', 'plank', 'painted', 'log', 'stone', 'brick', 'adobe'];
