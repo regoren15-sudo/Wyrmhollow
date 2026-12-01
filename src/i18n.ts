@@ -5,6 +5,7 @@ export type Lang = 'cs' | 'en';
 const STRINGS = {
   cs: {
     loading: 'Tvořím svět…',
+    mapError: 'Mapu světa se nepodařilo načíst. Zkontroluj připojení a obnov stránku.',
     biome: ['Hlubiny', 'Moře', 'Řeka', 'Brod', 'Pláž', 'Louky', 'Les', 'Bažiny', 'Poušť', 'Vrchoviny', 'Sněžné pláně', 'Hory'],
     seed: 'Semínko světa',
     newWorld: 'Nový svět',
@@ -35,6 +36,7 @@ const STRINGS = {
   },
   en: {
     loading: 'Forging the world…',
+    mapError: 'The world map could not be loaded. Check your connection and reload the page.',
     biome: ['Deep sea', 'Sea', 'River', 'Ford', 'Beach', 'Meadows', 'Forest', 'Swamp', 'Desert', 'Highlands', 'Snowfields', 'Mountains'],
     seed: 'World seed',
     newWorld: 'New world',

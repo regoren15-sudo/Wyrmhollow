@@ -134,9 +134,12 @@ export class Hud {
   }
 
   private shopDoors: { x: number; y: number; trade: Trade }[] | null = null;
+  private shopCount = -1;
   /** The business whose door the hero is standing at, if any. */
   private shopHere(x: number, y: number): Trade | null {
-    if (!this.shopDoors) {
+    // (rebuilt when more of the saved map has streamed in)
+    if (!this.shopDoors || this.shopCount !== this.world.structures.length) {
+      this.shopCount = this.world.structures.length;
       const def: Partial<Record<string, Trade>> = { shop: 'general', smithy: 'smith', inn: 'tavern', chapel: 'temple', stable: 'stable' };
       this.shopDoors = [];
       for (const st of this.world.structures) {

@@ -5,7 +5,7 @@ import type { RGB } from '../gfx/pixel';
 import { TILE } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { mulberry32 } from '../world/rng';
-import { Paving, Poi, VillageTrait, World, canStep, doorOf, isWalkable } from '../world/types';
+import { Paving, Poi, areaLoaded, VillageTrait, World, canStep, doorOf, isWalkable } from '../world/types';
 import type { DayNight } from './DayNight';
 
 /**
@@ -223,7 +223,8 @@ export class Villagers {
     for (const poi of this.world.pois) {
       if (poi.kind !== 'village' && poi.kind !== 'port' && poi.kind !== 'capital' && poi.kind !== 'castle') continue;
       const d = Math.hypot(poi.x - hx, poi.y - hy);
-      if (d < 42 && !this.towns.has(poi.id)) this.spawnTown(poi);
+      // (only once the town's part of the saved map is in memory, or it would look empty)
+      if (d < 42 && !this.towns.has(poi.id) && areaLoaded(this.world, poi.x - poi.radius - 6, poi.y - poi.radius - 6, poi.x + poi.radius + 6, poi.y + poi.radius + 6)) this.spawnTown(poi);
       else if (d > 60 && this.towns.has(poi.id)) this.despawnTown(poi.id);
     }
     const night = (this.dayNight?.darkness ?? 0) > 0.6;

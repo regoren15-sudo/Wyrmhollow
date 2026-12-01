@@ -401,6 +401,10 @@ function alphaOf(img: HTMLCanvasElement): Uint8Array {
 }
 
 const stakeIndex = new WeakMap<World, Map<string, number[]>>();
+/** Forget the spatial indexes built over a world's structures, posts and roads (after more of it loaded). */
+export function invalidateWorldIndexes(w: World): void {
+  stakeIndex.delete(w); structIndex.delete(w); roadIndex.delete(w);
+}
 /** Indices of the stakes whose sprite may reach into chunk (cx, cy). */
 function stakesNear(w: World, cx: number, cy: number): number[] {
   if (!w.stakes?.length) return [];
@@ -1236,6 +1240,11 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
 
 /** Small overview image of the whole world (1 px per tile) for the minimap. */
 export function renderOverview(w: World): HTMLCanvasElement {
+  return overviewPix(w).toCanvas();
+}
+
+/** The world map picture: one pixel per tile (also baked into the saved map as overview.png). */
+export function overviewPix(w: World): Pix {
   const p = new Pix(w.size, w.size);
   const C: Record<number, RGB> = {
     [Biome.Deep]: [30, 54, 116], [Biome.Water]: [44, 90, 172], [Biome.River]: [74, 136, 214], [Biome.Ford]: [74, 136, 214],
@@ -1267,5 +1276,5 @@ export function renderOverview(w: World): HTMLCanvasElement {
       else if (pv === Paving.Rail) c = [110, 100, 100];
       p.set(x, y, cliff && !pv ? [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6] : pv || w.solid[i] ? c : [c[0] * f, c[1] * f, c[2] * f]);
     }
-  return p.toCanvas();
+  return p;
 }

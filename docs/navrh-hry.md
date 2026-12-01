@@ -198,3 +198,7 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   ploché sklony a přesah střech 4–6 px; kamenný sokl, vystupující trámy hrázděných stěn, parapety a okenice,
   komíny kamenné/cihlové/štíhlé/se stříškou, mech a vlhkost u země. Do stejné projekce převedeny i studna,
   větrný mlýn, maják, věže, sudy a bedny (dál ve 2D zůstávají drobnosti jako lavičky, hromady dříví, úly).
+- **Trvalý svět (etapa 1):** jeden svět pro všechny hráče uložený jako data (`public/world/`, po chuncích
+  64×64, stabilní ID, verze formátu, hash souborů, revize obsahu). Generátor slouží jako nástroj autora
+  (`npm run bake`), hra jen načítá okolí hrdiny. Statická mapa je oddělená od stavu světa a postupu hráčů.
+  Podrobnosti a plán editoru: `docs/trvaly-svet.md`.

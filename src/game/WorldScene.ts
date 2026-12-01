@@ -3,6 +3,7 @@ import { buildHeroSheet } from '../gfx/hero';
 import { NatureSprites } from '../gfx/nature';
 import { BuildingSprites } from '../gfx/buildings';
 import { GradeFX, gradeAt } from './GradeFX';
+import type { WorldStream } from '../world/store/stream';
 import { CHUNK, CHUNK_PX, ChunkLights, TILE, chunkLights, renderChunk, sunPhase } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { canStep8 } from '../world/types';
@@ -42,6 +43,9 @@ export class WorldScene extends Phaser.Scene {
   private ambient!: Ambient;
   /** Background thread that paints chunks (null: paint here). */
   private painter: Worker | null = null;
+  /** The saved map streaming in around the hero (null: a generated world, all in memory). */
+  private stream: WorldStream | null = null;
+  private streamTimer = 0;
   private pending = new Set<string>();
   private onReady: () => void = () => {};
   private ready = false;
@@ -57,14 +61,16 @@ export class WorldScene extends Phaser.Scene {
 
   constructor() { super('world'); }
 
-  init(data: { world: World; painter: Worker | null; onMove: (s: HeroState) => void; onReady?: () => void; onClock?: (c: ReturnType<DayNight['clock']>) => void }): void {
+  init(data: { world: World; painter: Worker | null; stream?: WorldStream | null; onMove: (s: HeroState) => void; onReady?: () => void; onClock?: (c: ReturnType<DayNight['clock']>) => void }): void {
     this.onClock = data.onClock ?? (() => {});
     this.world = data.world;
     this.onMove = data.onMove;
     this.painter = data.painter;
+    this.stream = data.stream ?? null;
     this.onReady = data.onReady ?? (() => {});
     this.painter?.addEventListener('message', (e: MessageEvent<FromWorker>) => {
       if (e.data.type === 'chunk') this.chunkArrived(e.data.cx, e.data.cy, e.data.sun, e.data.ground, e.data.over, e.data.lights);
+      if (e.data.type === 'chunkfail') this.pending.delete(`${e.data.cx},${e.data.cy}`); // asked again next frame
     });
     this.tile = { ...data.world.start };
   }
@@ -215,6 +221,12 @@ export class WorldScene extends Phaser.Scene {
   }
 
   update(time: number, delta: number): void {
+    // keep the saved map loaded well beyond the view: villages wake up within 42 tiles
+    this.streamTimer -= delta;
+    if (this.stream && this.streamTimer <= 0) {
+      this.streamTimer = 250;
+      this.stream.want(Math.floor(this.hero.x / TILE), Math.floor(this.hero.y / TILE), 96);
+    }
     if (!this.moving) this.tryStep();
     this.updateChunks(false);
     // cosmetic systems must never be able to stop the game
@@ -354,7 +366,16 @@ export class WorldScene extends Phaser.Scene {
         this.painter.postMessage({ type: 'chunk', cx, cy, sun } satisfies ToWorker);
       }
     } else {
-      for (const [cx, cy] of want.slice(0, all ? want.length : 1)) {
+      // painting here: only where the map data (and a margin for buildings reaching in) has arrived
+      const st = this.stream;
+      const ready = want.filter(([cx, cy]) => {
+        if (!st) return true;
+        const r = [cx * CHUNK - 24, cy * CHUNK - 24, (cx + 1) * CHUNK + 24, (cy + 1) * CHUNK + 24] as const;
+        if (st.rectReady(...r)) return true;
+        st.ensureRect(...r).catch(() => {});
+        return false;
+      });
+      for (const [cx, cy] of ready.slice(0, all ? ready.length : 1)) {
         const imgs = renderChunk(this.world, this.sprites, this.buildings, cx, cy, sun);
         const old = this.chunks.get(`${cx},${cy}`);
         if (old) this.reshade(cx, cy, sun, imgs.ground, old);

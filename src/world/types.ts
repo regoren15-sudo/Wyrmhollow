@@ -89,6 +89,22 @@ export interface World {
   region: Uint8Array;
   regions: Region[];
   start: { x: number; y: number };
+  /**
+   * Set when the world streams in from saved map data (world/store): which data chunks are in memory.
+   * Absent for a world generated whole in memory, where everything counts as loaded.
+   */
+  loaded?: { chunk: number; cols: number; flags: Uint8Array };
+}
+
+/** Is every tile of the rectangle (inclusive, tile units) already in memory? */
+export function areaLoaded(w: World, x0: number, y0: number, x1: number, y1: number): boolean {
+  const L = w.loaded;
+  if (!L) return true;
+  const c = L.chunk, max = L.cols - 1;
+  const cx0 = Math.max(0, Math.floor(x0 / c)), cx1 = Math.min(max, Math.floor(x1 / c));
+  const cy0 = Math.max(0, Math.floor(y0 / c)), cy1 = Math.min(max, Math.floor(y1 / c));
+  for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) if (!L.flags[cy * L.cols + cx]) return false;
+  return true;
 }
 
 export const enum Paving {
@@ -117,6 +133,8 @@ export const enum StakeKind { Wood = 0, Stone = 1 }
 export const STAKE_FALLEN = 1, STAKE_LEAN = 2, STAKE_TALL = 4;
 
 export interface RoadLine {
+  /** Stable id in the saved map. */
+  uid?: string;
   kind: 'road' | 'track' | 'path';
   pts: [number, number][];
 }
@@ -126,6 +144,8 @@ export type RegionKind = 'oakvale' | 'birchwood' | 'goldwood' | 'pinewood' | 'he
 
 export interface Region {
   id: number;
+  /** Stable id in the saved map. */
+  uid?: string;
   kind: RegionKind;
   /** Proper name, e.g. "Lipovsko". */
   name: string;
@@ -149,6 +169,10 @@ export type PoiKind = 'capital' | 'village' | 'port' | 'castle' | 'tower' | 'dar
 
 export interface Poi {
   id: number;
+  /** Stable id in the saved map (ids never change or get reused, unlike `id`). */
+  uid?: string;
+  /** Hand-edited: world tools must not regenerate it. */
+  locked?: boolean;
   kind: PoiKind;
   /** Proper name (same in every language). */
   name: string;
@@ -182,6 +206,10 @@ export type StructureKind =
   | 'commandtent' | 'sacks' | 'workbench' | 'cage' | 'leanto' | 'meatrack';
 
 export interface Structure {
+  /** Stable id in the saved map; never changes or gets reused. */
+  uid?: string;
+  /** Hand-edited: world tools must not regenerate or move it. */
+  locked?: boolean;
   kind: StructureKind;
   /** Top-left tile of the footprint. */
   x: number;

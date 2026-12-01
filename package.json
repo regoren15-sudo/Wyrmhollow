@@ -7,12 +7,14 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "bake": "vite-node scripts/bake-world.ts --"
   },
   "dependencies": {
     "phaser": "3.90.0"
   },
   "devDependencies": {
+    "@types/node": "^22.20.7",
     "typescript": "5.9.3",
     "vite": "6.4.6",
     "vitest": "3.2.7"
