@@ -2,6 +2,7 @@ import { Noise2D } from '../world/noise';
 import { hash2 } from '../world/rng';
 import { Biome, Deco, Paving, RoadLine, Structure, World, biomeAt, decoAt, isWaterBiome, levelAt, pavingAt, rampAt } from '../world/types';
 import { BuildingSprites } from './buildings';
+import { Field, drawPlants, fieldLook, soilPixel } from './fields';
 import { OUTLINE, Pix, RGB, makeCanvas } from './pixel';
 import { NatureSprites, mountainPal } from './nature';
 import { backEdge, groundShadowCached } from './render3d';
@@ -642,6 +643,8 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
     }
 
   const fieldCache = new Map<number, Field>();
+  /** irregular rim of fields: they fray into the grass instead of ending in a ruled line */
+  const wobble = (x: number, y: number) => nz.noise(x * 0.16 + 70, y * 0.16) + (hash2(x, y, seed, 642) - 0.5) * 0.5;
   /** The field rectangle a tile belongs to (fields are laid out as separate rectangles). */
   const fieldAt = (tx: number, ty: number, pv: number): Field => {
     const same = (x: number, y: number) => pavingAt(w, x, y) === pv;
@@ -670,7 +673,7 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
         const f = fieldAt(tx, ty, pv);
         for (let yy = 0; yy < 16; yy++)
           for (let xx = 0; xx < 16; xx++) {
-            const c = fieldPixel(f, tx * TILE + xx, ty * TILE + yy, seed);
+            const c = soilPixel(f, tx * TILE + xx, ty * TILE + yy, seed, wobble);
             if (c) p.set(X + xx, Y + yy, c);
           }
         continue;
@@ -769,6 +772,13 @@ function drawPaving(p: Pix, w: World, cx: number, cy: number, wetAt: (x: number,
       }
 
     }
+  // the crops stand on the earth: fields of this chunk, and those just below and beside it whose
+  // plants reach up into it
+  for (const [x, y] of [...Array(CHUNK + 2)].flatMap((_, k) => [[tx0 - 1 + k, ty0 + CHUNK], [tx0 - 1, ty0 + k - 1], [tx0 + CHUNK, ty0 + k - 1]])) {
+    const pv = pavingAt(w, x, y);
+    if (pv === Paving.Field || pv === Paving.Garden) fieldAt(x, y, pv);
+  }
+  for (const f of fieldCache.values()) drawPlants(p, f, tx0 * TILE, ty0 * TILE, seed, wobble);
 }
 
 /**
@@ -1222,112 +1232,6 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
 
 
 /** Small overview image of the whole world (1 px per tile) for the minimap. */
-// ------------------------------------------------------------------ fields and kitchen gardens
-export type Crop = 'wheat' | 'carrot' | 'cabbage' | 'potato' | 'pumpkin';
-/** ploughed, sown, growing, ripe, harvested */
-export type Stage = 0 | 1 | 2 | 3 | 4;
-interface Field { x0: number; y0: number; w: number; h: number; crop: Crop; stage: Stage; rows: 'h' | 'v'; garden: boolean }
-
-const CROPS: Crop[] = ['wheat', 'wheat', 'carrot', 'cabbage', 'potato', 'pumpkin', 'wheat'];
-const GARDEN_ROWS: Crop[] = ['carrot', 'cabbage', 'potato', 'carrot', 'pumpkin', 'cabbage'];
-
-/** What grows on a field and how far it is: fixed by the field's corner, so the same everywhere on it. */
-export function fieldLook(x0: number, y0: number, x1: number, y1: number, garden: boolean, seed: number): Field {
-  const w = (x1 - x0 + 1) * TILE, h = (y1 - y0 + 1) * TILE;
-  const r = hash2(x0, y0, seed, 610), s2 = hash2(x0, y0, seed, 611);
-  const crop = CROPS[Math.floor(r * CROPS.length)];
-  // wheat stands ripe or as stubble more often; ploughed and sown ground less
-  const stage = (garden ? (s2 < 0.75 ? 3 : 2) : s2 < 0.12 ? 0 : s2 < 0.24 ? 1 : s2 < 0.5 ? 2 : s2 < 0.84 ? 3 : 4) as Stage;
-  const rows = garden ? 'h' : w >= h ? (hash2(x0, y0, seed, 612) < 0.85 ? 'h' : 'v') : hash2(x0, y0, seed, 612) < 0.85 ? 'v' : 'h';
-  return { x0: x0 * TILE, y0: y0 * TILE, w, h, crop, stage, rows, garden };
-}
-
-const SOIL: RGB = [126, 88, 56], SOIL_L: RGB = [146, 104, 66], FURROW: RGB = [92, 62, 42], HEAD: RGB = [150, 116, 76];
-
-/** One pixel of a field (null: grass shows through at the very rim). */
-export function fieldPixel(f: Field, gx: number, gy: number, seed: number): RGB | null {
-  const lx = gx - f.x0, ly = gy - f.y0;
-  const edge = Math.min(lx, ly, f.w - 1 - lx, f.h - 1 - ly);
-  const hs = hash2(gx, gy, seed, 613);
-  // the rim: grass leans over the outermost pixel, then a trodden headland where the plough turned
-  if (edge === 0) return hs < 0.7 ? null : hs < 0.85 ? HEAD : [104, 140, 72];
-  if (f.garden) {
-    // kitchen garden: a plank edging, then beds of different vegetables, row by row
-    if (edge === 1) return hs < 0.5 ? [150, 104, 64] : [126, 86, 54];
-    if (edge === 2) return [104, 70, 46];
-    const row = Math.floor((ly - 3) / 5), crop = GARDEN_ROWS[(row + Math.floor(hash2(f.x0, f.y0, seed, 614) * 6)) % GARDEN_ROWS.length];
-    return plant(crop, f.stage, lx - 3, (ly - 3) % 5, 5, gx, gy, seed, row);
-  }
-  if (edge <= 2) return hs < 0.22 ? [112, 148, 76] : hs < 0.4 ? [134, 118, 74] : HEAD;
-  const along = f.rows === 'h' ? lx : ly, across = (f.rows === 'h' ? ly : lx) - 3;
-  const P = f.crop === 'cabbage' ? 5 : f.crop === 'pumpkin' ? 6 : 4;
-  const row = Math.floor(across / P);
-  return plant(f.crop, f.stage, along, ((across % P) + P) % P, P, gx, gy, seed, row);
-}
-
-/** A crop in its row: `a` runs along the row, `r` across it (0 = the furrow), `P` the row pitch. */
-function plant(crop: Crop, stage: Stage, a: number, r: number, P: number, gx: number, gy: number, seed: number, row: number): RGB {
-  const hs = hash2(gx, gy, seed, 615);
-  const soil: RGB = r === 0 ? FURROW : r === 1 ? SOIL_L : SOIL;
-  if (stage === 0) return hs < 0.06 ? SOIL_L : hs > 0.97 ? FURROW : soil; // fresh furrows with clods
-  if (stage === 1) return r === Math.floor(P / 2) && hs < 0.14 ? [120, 166, 84] : soil; // first green
-  if (crop === 'wheat') {
-    if (stage === 4) return r === 0 ? [168, 140, 84] : hs < 0.25 ? [214, 190, 120] : hs < 0.33 ? [150, 120, 70] : [196, 170, 104]; // stubble
-    // standing grain in rows: shade between the rows, stalks, then a band of ears lit from the upper left
-    const green = stage === 2;
-    const ear = ((a + row * 2) % 3 + 3) % 3; // ears sit in little clusters along the row
-    if (r === 0) return green ? [78, 116, 58] : hs < 0.5 ? [150, 112, 52] : [162, 124, 58];
-    if (r === 1) return green ? [108, 150, 72] : ear === 0 ? [248, 226, 146] : ear === 1 ? [232, 198, 106] : [214, 176, 86];
-    if (r === 2) return green ? (ear === 0 ? [138, 182, 92] : [122, 166, 82]) : ear === 2 ? [196, 156, 70] : hs < 0.2 ? [238, 208, 120] : [222, 186, 96];
-    return green ? [98, 140, 68] : hs < 0.5 ? [186, 146, 66] : [198, 158, 74];
-  }
-  if (stage === 4) {
-    // lifted: bare rows, a few leaves and leftovers
-    if (r === 0) return FURROW;
-    return hs < 0.04 ? (crop === 'pumpkin' ? [224, 124, 40] : [96, 136, 70]) : soil;
-  }
-  const small = stage === 2;
-  const mid = Math.floor(P / 2);
-  switch (crop) {
-    case 'carrot': {
-      // feathery tops every 3 pixels, the orange shoulders peeping out below
-      const k = ((a % 3) + 3) % 3;
-      if (small) return r === mid && k === 1 ? [108, 160, 85] : soil;
-      if (r === mid) return k === 1 ? [126, 178, 96] : [86, 132, 71];
-      if (r === mid - 1 && k === 1) return [108, 160, 85];
-      if (r === mid + 1 && k === 1) return [236, 130, 50];
-      return soil;
-    }
-    case 'cabbage': {
-      // round heads every 5 pixels, lit on the upper left
-      const k = ((a + (row % 2) * 2) % 5 + 5) % 5;
-      const dx = k - 2, dy = r - mid;
-      if (small) return Math.abs(dx) + Math.abs(dy) <= 1 ? [110, 156, 92] : soil;
-      if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) return dx < 0 && dy < 0 ? [176, 210, 146] : dx > 0 && dy > 0 ? [96, 138, 86] : [140, 186, 120];
-      if (Math.abs(dx) + Math.abs(dy) === 2 && r !== 0) return [82, 122, 74];
-      return soil;
-    }
-    case 'potato': {
-      // a continuous bushy ridge with small pale flowers
-      if (r === 0) return FURROW;
-      if (small) return r === mid && (a % 2 === 0) ? [100, 142, 72] : soil;
-      if (hs < 0.04 && r === mid) return hs < 0.02 ? [236, 232, 214] : [196, 170, 214];
-      return r === 1 ? [112, 152, 80] : hs < 0.3 ? [76, 112, 60] : [92, 130, 66];
-    }
-    case 'pumpkin': {
-      // vines along the row, broad leaves, a pumpkin every so often
-      const cell = Math.floor(a / 9), k = a - cell * 9;
-      const has = hash2(cell, row, seed, 616) < 0.6;
-      if (!small && has && k >= 3 && k <= 6 && r >= mid - 1 && r <= mid) return k === 3 && r === mid - 1 ? [250, 178, 80] : r === mid ? [196, 98, 34] : [228, 128, 44];
-      if (!small && has && k === 5 && r === mid - 2) return [96, 120, 50];
-      if (r === mid) return small ? (a % 4 === 0 ? [104, 146, 72] : soil) : [92, 134, 64];
-      if (!small && (r === mid - 1 || r === mid + 1) && (a % 5 < 2)) return [110, 156, 76];
-      return soil;
-    }
-  }
-  return soil;
-}
-
 export function renderOverview(w: World): HTMLCanvasElement {
   return overviewPix(w).toCanvas();
 }

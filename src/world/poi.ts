@@ -87,8 +87,18 @@ export function fenceModels(w: World, only?: Structure[]): void {
       const h = at.get(st.y * w.size + st.x - 1) || at.get(st.y * w.size + st.x + 1);
       const v = at.get((st.y - 1) * w.size + st.x) || at.get((st.y + 1) * w.size + st.x);
       m = propModel('gate', 1, 1, 0, st.theme, 0, [1, 1], { vertical: !h && !!v });
-    } else if (st.kind === 'fence') m = propModel('fence', st.w, st.h, 0, st.theme, 0, [st.w, st.h], { ends: [end(st.x - 1, st.y), end(st.x + st.w, st.y)] });
-    else m = propModel('fencev', st.w, st.h, 0, st.theme, 0, [st.w, st.h], { ends: [end(st.x, st.y - 1), end(st.x, st.y + st.h)] });
+    } else if (st.kind === 'fence') {
+      // where a run going up or down meets this one, its post is the shared corner post
+      const corners: number[] = [];
+      for (let k = 0; k < st.w; k++) if (at.has((st.y - 1) * w.size + st.x + k) || at.has((st.y + 1) * w.size + st.x + k)) corners.push(k);
+      m = propModel('fence', st.w, st.h, 0, st.theme, 0, [st.w, st.h], { ends: [end(st.x - 1, st.y), end(st.x + st.w, st.y)], corners });
+      if (m) m.seed = (m.seed ^ Math.imul(corners.reduce((h, k) => h * 31 + k + 1, 7), 40503)) >>> 0;
+    } else {
+      const corners: number[] = [];
+      for (let k = 0; k < st.h; k++) if (at.has((st.y + k) * w.size + st.x - 1) || at.has((st.y + k) * w.size + st.x + 1)) corners.push(k);
+      m = propModel('fencev', st.w, st.h, 0, st.theme, 0, [st.w, st.h], { ends: [end(st.x, st.y - 1), end(st.x, st.y + st.h)], corners });
+      if (m) m.seed = (m.seed ^ Math.imul(corners.reduce((h, k) => h * 31 + k + 1, 7), 40503)) >>> 0;
+    }
     // runs with other ends look different: their sprites must not share a cache entry
     if (m) { m.seed = (m.seed ^ Math.imul(endCode(st, end, at, w), 2654435761)) >>> 0; st.model = m; }
   }
@@ -664,12 +674,15 @@ class Features {
    */
   private fieldBlock(x: number, y: number, w: number, h: number): { x: number; y: number; w: number; h: number }[] {
     const out: { x: number; y: number; w: number; h: number }[] = [];
+    const gaps: [number, number, number, number][] = [];
     const split = (rx: number, ry: number, rw: number, rh: number, depth: number) => {
       const long = rw >= rh ? rw : rh;
       if (depth > 0 && long >= 8 && (long >= 11 || this.rnd() < 0.7)) {
         const cut = 3 + Math.floor(this.rnd() * (long - 7)); // both parts at least 3 wide, 1 tile balk between
         if (rw >= rh) { split(rx, ry, cut, rh, depth - 1); split(rx + cut + 1, ry, rw - cut - 1, rh, depth - 1); }
         else { split(rx, ry, rw, cut, depth - 1); split(rx, ry + cut + 1, rw, rh - cut - 1, depth - 1); }
+        // the strip between two fields: a trodden path now and then, otherwise a grass balk
+        if (this.rnd() < 0.5) gaps.push(rw >= rh ? [rx + cut, ry, rx + cut, ry + rh - 1] : [rx, ry + cut, rx + rw - 1, ry + cut]);
         return;
       }
       out.push({ x: rx, y: ry, w: rw, h: rh });
@@ -677,6 +690,10 @@ class Features {
     split(x, y, w, h, 3);
     this.tidy(x - 1, y - 1, w + 2, h + 2);
     for (const f of out) for (let yy = f.y; yy < f.y + f.h; yy++) for (let xx = f.x; xx < f.x + f.w; xx++) this.w.paving[this.i(xx, yy)] = Paving.Field;
+    for (const [ax, ay, bx, by] of gaps) {
+      for (let yy = ay; yy <= by; yy++) for (let xx = ax; xx <= bx; xx++) this.w.paving[this.i(xx, yy)] = Paving.Path;
+      this.w.roads.push({ kind: 'path', pts: [[ax, ay], [bx, by]] });
+    }
     for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) this.taken[this.i(xx, yy)] = 1;
     return out;
   }
@@ -707,9 +724,17 @@ class Features {
     run('fence', x0, x1, y0); run('fence', x0, x1, y1);
     run('fencev', y0 + 1, y1 - 1, x0); run('fencev', y0 + 1, y1 - 1, x1);
     this.put('gate', gate.x, gate.y, 1, 1, false, 0);
-    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) this.taken[this.i(xx, yy)] = 1;
+    if (!this.w.paving[this.i(gate.x, gate.y)]) this.w.paving[this.i(gate.x, gate.y)] = Paving.Yard; // trodden through the gate
+    // the fence line is taken; the inside is kept by its paving (pasture, garden, yard) or by the caller
+    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) if (yy === y0 || yy === y1 || xx === x0 || xx === x1) this.taken[this.i(xx, yy)] = 1;
     const out = side === 'n' ? { x: gate.x, y: y0 - 1 } : side === 's' ? { x: gate.x, y: y1 + 1 } : side === 'w' ? { x: x0 - 1, y: gate.y } : { x: x1 + 1, y: gate.y };
-    this.taken[this.i(out.x, out.y)] = 1;
+    const inn = { x: 2 * gate.x - out.x, y: 2 * gate.y - out.y };
+    // the way through the gate stays clear on both sides: nothing grows there, nothing is put there
+    for (const t of [out, inn]) {
+      const i = this.i(t.x, t.y);
+      if (this.w.deco[i] !== Deco.Peak) this.w.deco[i] = Deco.None;
+      this.taken[i] = 1;
+    }
     this.doors.push(out); // a path leads to every gate
     return out;
   }
@@ -719,6 +744,14 @@ class Features {
     if (!this.inb(p.x, p.y, 3)) return -1;
     const FL = this.lv(p.x, p.y);
     return Math.abs(FL - L) <= 1 ? FL : -1;
+  }
+
+  /** A free tile inside an enclosure (its own ground may be paved) where a thing can stand. */
+  private clearSpot(x: number, y: number): boolean {
+    const i = this.i(x, y);
+    if (this.taken[i] || this.w.solid[i]) return false;
+    this.taken[i] = 1;
+    return true;
   }
 
   /** Spots on a ring round the village, in an order that spreads the farms out. */
@@ -783,8 +816,8 @@ class Features {
       this.tidy(x - 1, y - 1, w + 2, h + 2);
       for (let yy = y + 1; yy < y + h - 1; yy++) for (let xx = x + 1; xx < x + w - 1; xx++) this.w.paving[this.i(xx, yy)] = Paving.Pasture;
       this.fenceRing(x, y, x + w - 1, y + h - 1, { x: cx, y: cy });
-      // hay for the animals inside, in a corner
-      if (this.rnd() < 0.7) this.put('hay', x + 1, y + 1, 1, 1);
+      // hay for the animals inside, in a corner away from the gate
+      if (this.rnd() < 0.7) for (const [hx, hy] of [[x + 1, y + 1], [x + w - 2, y + h - 2], [x + w - 2, y + 1], [x + 1, y + h - 2]]) if (this.clearSpot(hx, hy)) { this.put('hay', hx, hy, 1, 1); break; }
       return true;
     }
     return false;
@@ -803,7 +836,7 @@ class Features {
       // trees two tiles apart; mown grass between (pasture ground: sheep may graze here)
       for (let yy = y + inset; yy < y + h - inset + 1; yy += 2) for (let xx = x + inset; xx < x + w - inset + 1; xx += 2) this.w.deco[this.i(xx, yy)] = Deco.FruitTree;
       if (fenced) this.fenceRing(x, y, x + w - 1, y + h - 1, { x: cx, y: cy });
-      else for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) this.taken[this.i(xx, yy)] = 1;
+      for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) this.taken[this.i(xx, yy)] = 1;
       for (let k = 0; k < 2; k++) {
         const bx = x + w + (fenced ? 0 : 0), by = y + 1 + k * 2;
         if (this.fits(bx, by, 1, 1, FL)) { this.put('beehive', bx, by, 1, 1); this.taken[this.i(bx, by)] = 1; }
@@ -849,8 +882,9 @@ class Features {
       this.tidy(x, y, w, h);
       for (let yy = y + 1; yy < y + h - 1; yy++) for (let xx = x + 1; xx < x + w - 1; xx++) this.w.paving[this.i(xx, yy)] = Paving.Yard;
       this.fenceRing(x, y, x + w - 1, y + h - 1, door);
-      this.put('coop', x + 1, y + 1, 1, 1);
-      if (this.rnd() < 0.6) this.put('hay', x + w - 2, y + 1, 1, 1);
+      const corners = [[x + 1, y + 1], [x + w - 2, y + 1], [x + 1, y + h - 2], [x + w - 2, y + h - 2]].filter(([cx2, cy2]) => this.clearSpot(cx2, cy2));
+      if (corners[0]) this.put('coop', corners[0][0], corners[0][1], 1, 1);
+      if (corners[1] && this.rnd() < 0.6) this.put('hay', corners[1][0], corners[1][1], 1, 1);
       return true;
     }
     return false;
@@ -1007,7 +1041,7 @@ class Features {
       const i = this.i(x, y);
       if (this.w.solid[i] || isWaterBiome(this.w.biome[i]) || this.w.level[i] !== L) break;
       if (!this.w.paving[i]) { this.w.paving[i] = Paving.Rail; this.w.deco[i] = Deco.None; }
-      if (k === 2 && carts++ === 0) this.w.structures.push({ kind: 'minecart', x, y, w: 1, h: 1, variant: Math.floor(this.rnd() * 4) });
+      if (k >= 2 && !carts && !this.taken[i]) { carts++; this.w.structures.push({ kind: 'minecart', x, y, w: 1, h: 1, variant: Math.floor(this.rnd() * 4) }); this.taken[i] = 1; }
       if (Math.abs(x - cx) > Math.abs(y - cy)) x += Math.sign(cx - x); else y += Math.sign(cy - y);
     }
     for (let n = 0, tries = 0; n < 3 && tries < 20; tries++) {
@@ -1887,7 +1921,12 @@ class Features {
       const t = { x: Math.round(gateP[0] + ux * 1.2 - uy * side * 1.6 - 0.5), y: Math.round(gateP[1] + uy * 1.2 + ux * side * 1.6 - 0.5) };
       if (this.fits(t.x, t.y, 1, 1, L) && !this.w.solid[this.i(t.x, t.y)]) this.put('torch', t.x, t.y, 1, 1);
     }
-    if (this.rnd() < 0.7) { const t = { x: gout.x + (this.rnd() < 0.5 ? -2 : 2), y: gout.y }; if (this.fits(t.x, t.y, 1, 1, L)) { const b = this.put('banner', t.x, t.y, 1, 1); b.theme = 'bandit'; } }
+    // a banner beside the way in (to the side of it, whichever way the gate faces), never in it
+    if (this.rnd() < 0.7) {
+      const side = this.rnd() < 0.5 ? -1 : 1;
+      const t = { x: Math.round(gout.x - uy * side * 2), y: Math.round(gout.y + ux * side * 2) };
+      if (this.fits(t.x, t.y, 1, 1, L) && !this.taken[this.i(t.x, t.y)]) { const b = this.put('banner', t.x, t.y, 1, 1); b.theme = 'bandit'; }
+    }
     // a warning on the way in
     for (const d of [2.5, 3.5]) { const t = { x: Math.floor(gateP[0] + ux * d + (this.rnd() - 0.5) * 2), y: Math.floor(gateP[1] + uy * d) }; if (this.fits(t.x, t.y, 1, 1, L)) this.w.deco[this.i(t.x, t.y)] = Deco.Bones; }
 

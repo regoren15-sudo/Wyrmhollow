@@ -12,7 +12,7 @@
 - Architektura: budovy (domy, obchody, kovárny, stodoly, stáje, kaple, strážnice, pily, hrady) jsou parametrické
   3D modely (`src/world/arch.ts`: objemy, střechy, otvory, natočení, půdorysná maska, dveře) vykreslované
   softwarovým rasterizérem do pixel artu (`src/gfx/render3d.ts`). Nikdy neotáčet hotové sprity Phaserem.
-  Náhled: `npx vite` → `/nastroje/arch.html?n=24&scale=2` (`&castle` pro hrady).
+  Náhled: `npx vite` → `/nastroje/arch.html?n=24&scale=2` (`&castle` pro hrady); pole a ploty `/nastroje/pole.html`.
 - **Trvalý svět:** hra hraje uloženou mapu `public/world/` (manifest, places, chunky 64×64, overview.png), ne generátor.
   Generátor je nástroj autora: `npm run bake -- --seed 42 --force` přepíše celou mapu (bez `--force` odmítne).
   Mapa je zdroj pravdy – neměň ji omylem; změny generátoru se do hry dostanou až novým zapečením.

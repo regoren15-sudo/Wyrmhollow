@@ -230,3 +230,13 @@ Název: **Wyrmhollow** (česky Dračí sluj).
     Zadní hrana plotu pro dělení „před/za postavou“ leží na linii sloupků (dříve celý plot nad hráčem);
     hráč, vesničané a zvířata se řadí podle nohou.
   - Uložená mapa převedena nástrojem `npm run farms` (revize 3; ostatní objekty i místa mají stejná ID).
+- **Pole a ploty – grafika (přepracováno):** `src/gfx/fields.ts`. Zemina s brázdami, které se po pár pixelech
+  lámou, hřebeny rozpadlé na nasvícené hroudy, drobky v brázdě, kamínky; okraj pole se rozpadá do skutečné
+  trávy místa (žádný rámeček). Rostliny jsou malé sprity v řádcích s mírnou odchylkou polohy, kreslené
+  odzadu dopředu se stínem u paty: pšenice (stébla, klasy se světlem zleva, osiny), mladé obilí, strniště,
+  mrkev (nať + oranžová hlava), zelí (hlávka v listech), brambory (trs s květy), dýně (listy + žebrovaná dýně),
+  klíčky po osetí; 6–10 variant každé, velikost k postavě (pšenice ~10 px, postava 16 px). Některé meze
+  mezi poli jsou pěšinky. Ploty: jeden sloupek uprostřed každé dlaždice, rohy a konce silnější s hlavicí
+  a jsou společné oběma stranám, příčky končí uvnitř sousedního sloupku; svislé úseky ukazují řadu sloupků
+  s jednou příčkou; branka = dva silné sloupky (napříč východozápadním plotem s břevnem), ušlapaná zem
+  a volný průchod z obou stran. Náhled: `/nastroje/pole.html?scale=3`. Uložená mapa: revize 4.
