@@ -76,10 +76,10 @@ class Features {
   /** building style used by put() for the settlement being built */
   private theme = 'meadow';
 
-  constructor(private w: World, private addRamp: (a: number, b: number) => void) {
+  constructor(private w: World, private addRamp: (a: number, b: number) => void, seed = w.seed) {
     this.size = w.size;
-    this.rnd = mulberry32(w.seed ^ 0x51ab1e);
-    this.names = new NameGen(mulberry32(w.seed ^ 0x7a3e));
+    this.rnd = mulberry32(seed ^ 0x51ab1e);
+    this.names = new NameGen(mulberry32(seed ^ 0x7a3e));
     this.mainland = new Uint8Array(this.size * this.size);
     this.taken = new Uint8Array(this.size * this.size);
   }
@@ -141,7 +141,7 @@ class Features {
   }
 
   private addPoi(kind: PoiKind, x: number, y: number, radius: number): Poi {
-    const p: Poi = { id: this.w.pois.length, kind, name: this.names.name(kind), x, y, radius };
+    const p: Poi = { id: this.w.pois.reduce((m, q) => Math.max(m, q.id + 1), 0), kind, name: this.names.name(kind), x, y, radius };
     this.w.pois.push(p);
     return p;
   }
@@ -744,9 +744,9 @@ class Features {
     }
   }
 
-  private village(cx: number, cy: number, kind: PoiKind, isStart: boolean): Poi | null {
+  private village(cx: number, cy: number, kind: PoiKind, isStart: boolean, want?: VillageTrait): Poi | null {
     const L = this.lv(cx, cy);
-    const trait: VillageTrait = kind === 'port' ? 'fishing' : isStart ? 'farming' : this.traitFor(cx, cy);
+    const trait: VillageTrait = kind === 'port' ? 'fishing' : want ?? (isStart ? 'farming' : this.traitFor(cx, cy));
     this.theme = this.styleFor(trait, cx, cy);
     this.clear(cx, cy, 3);
     const poi = this.addPoi(kind, cx, cy, 13);
@@ -1744,6 +1744,69 @@ class Features {
   }
 
   // ------------------------------------------------------------------ roads
+  // ------------------------------------------------------------------ editor tools
+  site(kind: SiteKind, a: { x0: number; y0: number; x1: number; y1: number }, o: SiteOpts): Poi | null {
+    this.mainland.fill(1);
+    // existing buildings keep their sprite boxes; locked areas take nothing new
+    for (const st of this.w.structures) for (let y = st.y; y < st.y + st.h; y++) for (let x = st.x; x < st.x + st.w; x++) if (this.inb(x, y)) this.taken[this.i(x, y)] = 1;
+    for (let y = Math.max(0, a.y0 - 40); y <= Math.min(this.size - 1, a.y1 + 40); y++)
+      for (let x = Math.max(0, a.x0 - 40); x <= Math.min(this.size - 1, a.x1 + 40); x++) if (o.blocked(x, y)) { this.taken[this.i(x, y)] = 1; this.mainland[this.i(x, y)] = 0; }
+    const LAND = [Biome.Grass, Biome.Forest, Biome.Hills, Biome.Sand, Biome.Desert, Biome.Snow];
+    const r = kind === 'capital' ? 6 : kind === 'camp' ? 2 : 3;
+    const allowed = kind === 'capital' ? [Biome.Grass, Biome.Forest, Biome.Hills] : kind === 'camp' ? [...LAND, Biome.Swamp] : LAND;
+    // spots from the middle of the area outwards, a little shuffled by the seed
+    const cx = (a.x0 + a.x1) >> 1, cy = (a.y0 + a.y1) >> 1;
+    const spots: Pt[] = [];
+    for (let y = a.y0; y <= a.y1; y++) for (let x = a.x0; x <= a.x1; x++) spots.push({ x, y });
+    spots.sort((p, q) => Math.hypot(p.x - cx, p.y - cy) * (0.7 + 0.6 * hash2(p.x, p.y, o.seed, 5)) - Math.hypot(q.x - cx, q.y - cy) * (0.7 + 0.6 * hash2(q.x, q.y, o.seed, 5)));
+    let tries = 0;
+    for (const p of spots) {
+      if (tries > (kind === 'castle' || kind === 'capital' ? 600 : 80)) break;
+      if (!this.flat(p.x, p.y, r, allowed)) continue;
+      tries++;
+      const n = this.w.pois.length, ns = this.w.structures.length;
+      // a failed attempt must leave nothing behind (the generator clears ground before it knows it fits)
+      const R = 48, wx0 = Math.max(0, p.x - R), wy0 = Math.max(0, p.y - R), wx1 = Math.min(this.size - 1, p.x + R), wy1 = Math.min(this.size - 1, p.y + R);
+      const LAYERS = [this.w.deco, this.w.paving, this.w.solid, this.w.ramp, this.w.level, this.taken];
+      const saved = LAYERS.map((arr) => { const out: Uint8Array[] = []; for (let y = wy0; y <= wy1; y++) out.push(arr.slice(y * this.size + wx0, y * this.size + wx1 + 1)); return out; });
+      const lists = { st: this.w.structures.length, stakes: this.w.stakes.slice(), roads: this.w.roads.length };
+      const undo = () => {
+        LAYERS.forEach((arr, k) => saved[k].forEach((row, j) => arr.set(row, (wy0 + j) * this.size + wx0)));
+        this.w.structures.length = lists.st; this.w.stakes = lists.stakes; this.w.roads.length = lists.roads; this.w.pois.length = n;
+      };
+      let poi: Poi | null = null;
+      if (kind === 'village' || kind === 'port') poi = this.village(p.x, p.y, kind, false, o.trait);
+      else if (kind === 'capital') poi = this.capital(p.x, p.y) ? this.w.pois[this.w.pois.length - 1] : null;
+      else if (kind === 'castle') { this.castle(p.x, p.y); poi = this.w.pois.length > n ? this.w.pois[this.w.pois.length - 1] : null; }
+      else poi = this.banditCamp(p.x, p.y) ? this.w.pois[this.w.pois.length - 1] ?? null : null;
+      if (!poi || this.w.pois.length === n) { undo(); continue; }
+      // smaller pieces get their 3D models, as in buildFeatures
+      for (const st of this.w.structures.slice(ns)) if (!st.model) { const m = propModel(st.kind, st.w, st.h, st.variant % 6, st.theme); if (m) st.model = m; }
+      if (o.connect && kind !== 'camp') this.connect(this.endpoints.get(poi.id) ?? { x: poi.x, y: poi.y + 1 }, 160);
+      return poi;
+    }
+    return null;
+  }
+
+  connect(from: Pt, reach: number, to?: Pt): boolean {
+    this.mainland.fill(1);
+    let best = to ?? null, bd = Infinity;
+    if (!best)
+      for (let y = Math.max(0, from.y - reach); y <= Math.min(this.size - 1, from.y + reach); y++)
+        for (let x = Math.max(0, from.x - reach); x <= Math.min(this.size - 1, from.x + reach); x++) {
+          const pv = this.w.paving[this.i(x, y)];
+          if (pv !== Paving.Road && pv !== Paving.Bridge) continue;
+          const d = Math.hypot(x - from.x, y - from.y);
+          // not a road of the place itself
+          if (d > 18 && d < bd) { bd = d; best = { x, y }; }
+        }
+    if (!best) return false;
+    const path = this.roadPath(from, best);
+    if (!path) return false;
+    this.paveRoad(path);
+    return true;
+  }
+
   private roads(): void {
     const nodes = this.w.pois.filter((p) => SETTLED.includes(p.kind) && this.endpoints.has(p.id));
     if (nodes.length < 2) return;
@@ -1873,4 +1936,30 @@ class Features {
       }
     }
   }
+}
+
+// ------------------------------------------------------------------ editor tools
+export type SiteKind = 'village' | 'port' | 'capital' | 'castle' | 'camp';
+export interface SiteOpts {
+  seed: number;
+  /** What a village lives from (undefined: chosen from its surroundings, as in the world generator). */
+  trait?: VillageTrait;
+  /** Lay a road from the new place to the nearest existing road. */
+  connect: boolean;
+  /** Tiles nothing may be built on (locked areas). */
+  blocked: (x: number, y: number) => boolean;
+}
+
+/**
+ * Build one settlement, castle or bandit camp inside a tile rectangle with the world generator's
+ * own code (the same layouts, houses, fields, walls and camps as a generated world).
+ * Returns the new place, or null when there is no fitting spot in the area.
+ */
+export function buildSite(w: World, kind: SiteKind, area: { x0: number; y0: number; x1: number; y1: number }, o: SiteOpts, addRamp: (a: number, b: number) => void): Poi | null {
+  return new Features(w, addRamp, o.seed).site(kind, area, o);
+}
+
+/** Lay a road from a tile to the nearest existing road (within `reach` tiles). */
+export function buildRoad(w: World, from: { x: number; y: number }, reach: number, seed: number, addRamp: (a: number, b: number) => void, to?: { x: number; y: number }): boolean {
+  return new Features(w, addRamp, seed).connect(from, reach, to);
 }

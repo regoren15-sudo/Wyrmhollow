@@ -51,12 +51,21 @@ nejsou součástí buildu, takže pro hráče není dostupný.
 
 ## Generátory
 
+Generátory používají přímo kód generátoru světa (`poi.ts`, `generator.ts`). Ten zapisuje rovnou do světa;
+`src/world/edit/capture.ts` zaznamená všechny změny, svět vrátí a změny přehraje jako běžnou vratnou úpravu.
+Zásah do zamčeného objektu nebo oblasti odmítne celý, neúspěšné pokusy o umístění se vracejí.
+
 Každý generátor má vlastní parametry. „Generovat náhled“ výsledek ukáže, ale nepotvrdí. „Jiná varianta“
 zkusí další náhodné semínko. Potvrdit (Enter) nebo Zrušit (Esc). Během náhledu jsou ostatní úpravy
 pozastavené. Zamčené objekty i oblasti zůstávají nedotčené.
 
 | Generátor | Cíl | Parametry |
 |---|---|---|
+| **Sídlo, hrad, tábor** | oblast | druh (vesnice, přístav, hlavní město, hrad, tábor banditů), obživa vesnice, napojit na cesty; staví přímo kód generátoru světa (`poi.ts`): náves, domy, zahrady, pole, hradby, palisády, tábory; hledá rovné místo uvnitř oblasti |
+| **Cesta** | vybraná budova nebo oblast | dosah; od dveří k nejbližší silnici, nebo z rohu do rohu oblasti; A* hledání a pokládání cest z generátoru (mosty, schody) |
+| **Řeka** | oblast | z nejvyššího místa oblasti po spádu k vodě (`traceRiver` / `paintRiver` z generátoru); cesty dostanou mosty, budovy a zámky ji zastaví |
+| **Terén** | oblast | tvar (pahorkatina, horské pásmo, nížina, plošina, jezero), síla, měkký okraj; biomy, srázy a porost se přepočtou pravidly generátoru (`biomeFor`, `computeLevels`, `decoPicker`), sídla a cesty zůstanou |
+| **Biom** | oblast | les, louky, bažina, poušť, sníh, vrchovina nebo automaticky podle podnebí; přirozená hranice, porost podle generátoru |
 | **Přestavba budov** | vybrané budovy nebo všechny v oblasti | region, styl, velikost, patra, střecha; poloha, natočení a ID zůstanou; nový návrh musí mít průchozí dveře, jinak zkusí jinou variantu |
 | **Vegetace** | oblast | druh porostu (listnatý, jehličnatý, smíšený, březový háj, kvetoucí louka, křoviny), hustota, shlukování, rozmanitost, nahradit stávající, měkký okraj; respektuje biom (sníh, poušť, bažina, pláž), cesty a okolí dveří |
 
@@ -85,8 +94,7 @@ a překreslí jen dotčené chunky.
 1. **Štětce:** biom, vegetace, výška a srázy s nastavitelnou velikostí, hustotou a rozmanitostí (Undo po tazích
    už funguje u pokládání porostu).
 2. **Cesty a řeky jako křivky:** kreslení, úprava bodů, automatické mosty a brody.
-3. **Generátory sídel:** vesnice, města, hrady a tábory vyjmuté z `poi.ts` do samostatných generátorů
-   s parametry (velikost, styl, hustota, obchody, opevnění) do označené oblasti.
-4. **Krajinné generátory:** lesy, horská pásma, řeky, zajímavá místa, celé regiony a biomy.
+3. ~~Generátory sídel, terénu, biomů, cest a řek~~ (hotovo, etapa 2).
+4. Další parametry sídel (velikost, počet domů, obchody) a zajímavá místa (ruiny, věže, svatyně).
 5. **Regenerace oblasti:** přegenerování vybraného výřezu s napojením na okolí, přičemž zamčené zůstane.
 6. **Úpravy terénu:** výšky, srázy, schody.

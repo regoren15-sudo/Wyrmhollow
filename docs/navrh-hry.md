@@ -206,3 +206,7 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   3D natáčení, parametry budov (recepty, stejné ID), knihovna s náhledy, hledání, zámky objektů i oblastí,
   Undo/Redo, generátory s náhledem a variantami (přestavba budov, vegetace), kontrola průchodnosti,
   bezpečné ukládání po chuncích, zálohy, publikace a herní režim přímo v editoru. Popis: `docs/editor.md`.
+- **Editor – etapa 2 (generátory):** sídla, hlavní města, hrady a tábory v oblasti přímo kódem `poi.ts`,
+  cesty (A* a pokládání z generátoru), řeky, terén a biomy pomocí funkcí vyjmutých z `generator.ts`
+  (`fieldSampler`, `biomeFor`, `decoPicker`, `traceRiver`, `paintRiver`, `computeLevels`) – generovaný svět
+  ze seedu zůstal beze změny (ověřeno proti uložené mapě).

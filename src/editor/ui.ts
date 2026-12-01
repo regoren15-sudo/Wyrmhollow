@@ -39,7 +39,7 @@ export class EditorUI {
   private formFor: string | null = null;
   private formRecipe: Recipe | null = null;
   private genParams = new Map<string, ParamValues>();
-  private openGen = 'vegetation';
+  private openGen = 'site';
   private thumbs = new Map<string, HTMLCanvasElement>();
   private serverStatus: { published: { revision: number; sameAsWorking: boolean } | null; backups: string[] } | null = null;
 
@@ -135,7 +135,7 @@ export class EditorUI {
     const mine = e.preview?.gen.id === g.id;
     const head = h('button', { class: `gen-head${open ? ' on' : ''}`, onclick: () => { this.openGen = open ? '' : g.id; this.renderLeft(); } }, info.name);
     if (!open) return h('div', { class: 'gen' }, head);
-    const optLabel = (pid: string, v: string) => E.opt[pid === 'base' && v === 'meadow' ? 'meadow_' : v] ?? v;
+    const optLabel = (pid: string, v: string) => E.opt[`${pid}.${v}`] ?? E.opt[pid === 'base' && v === 'meadow' ? 'meadow_' : v] ?? v;
     const fields = g.params.map((p) => {
       let input: HTMLElement;
       if (p.type === 'select') input = h('select', { onchange: (ev: Event) => { vals[p.id] = (ev.target as HTMLSelectElement).value; } }, ...p.options!.map((o) => h('option', { value: o, selected: vals[p.id] === o }, optLabel(p.id, o))));

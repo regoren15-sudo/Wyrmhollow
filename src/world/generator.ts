@@ -31,65 +31,17 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
   const moisture = new Float32Array(n);
   const rockyAt = new Float32Array(n);
 
-  const shape = new Noise2D(seed);
-  const warp = new Noise2D(seed + 1);
-  const ridge = new Noise2D(seed + 2);
-  const range = new Noise2D(seed + 3);
-  const temp = new Noise2D(seed + 4);
-  const wet = new Noise2D(seed + 5);
-
+  const sample = fieldSampler(seed, size);
   // ---- elevation, temperature, moisture
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
-      const nx = (x / size) * 2 - 1;
-      const ny = (y / size) * 2 - 1;
-      const wx = nx + 0.28 * warp.fbm(nx * 1.6 + 3.1, ny * 1.6 - 1.7, 3);
-      const wy = ny + 0.28 * warp.fbm(nx * 1.6 - 7.3, ny * 1.6 + 2.9, 3);
-      const round = Math.sqrt(wx * wx + wy * wy);
-      const square = Math.pow(wx ** 4 + wy ** 4, 0.25);
-      const d = round * 0.55 + square * 0.45;
-
-      let e = 0.56 + shape.fbm(nx * 2.4, ny * 2.4, 6) * 0.5 - d * d * 0.5;
-      // mountain ranges: ridged noise gated by a low-frequency mask
-      const mask = smoothstep(-0.12, 0.22, range.fbm(nx * 1.3 + 10, ny * 1.3 - 4, 3));
-      if (e > SEA) e += mask * Math.pow(ridge.ridged(nx * 3 + 20, ny * 3 + 20, 4), 2.2) * 0.7 * smoothstep(SEA, 0.45, e);
-      // valleys and passes: narrow winding cuts that only bite into high ground
-      const vx = nx * 2.1 + 0.35 * warp.fbm(nx * 3 + 40, ny * 3, 2), vy = ny * 2.1 + 0.35 * warp.fbm(nx * 3, ny * 3 - 40, 2);
-      const valley = Math.pow(1 - Math.min(1, Math.abs(range.fbm(vx + 50, vy - 30, 3)) * 5), 3);
-      e -= valley * 0.2 * smoothstep(0.58, 0.8, e);
-      // always keep open sea along the map border
-      e *= smoothstep(0, 14, Math.min(x, y, size - 1 - x, size - 1 - y));
-      const i = y * size + x;
-      elevation[i] = e;
-
-      // climate: a gentle north-south trend, big irregular warm and cold patches, and much colder heights
-      const tx = nx + 0.3 * warp.fbm(nx * 2 + 9, ny * 2 + 9, 2), ty = ny + 0.3 * warp.fbm(nx * 2 - 9, ny * 2 + 4, 2);
-      temperature[i] = 0.3 + (y / size) * 0.38 + temp.fbm(tx * 2.2, ty * 2.2, 4) * 0.5 - Math.max(0, e - 0.52) * 1.5;
-      moisture[i] = 0.5 + wet.fbm(nx * 2.6 + 40, ny * 2.6, 4) * 0.8;
-      rockyAt[i] = ridge.fbm(nx * 4 - 13, ny * 4 + 7, 3) * 1.6;
+      const i = y * size + x, f = sample(x, y);
+      elevation[i] = f.e; temperature[i] = f.t; moisture[i] = f.m; rockyAt[i] = f.rocky;
     }
   }
 
   // ---- biomes
-  for (let i = 0; i < n; i++) {
-    const e = elevation[i], m = moisture[i];
-    // below the mountains, climate comes from the big warm/cold patches, not from height
-    // (otherwise every range gets a ring of snow and a ring of highland around it)
-    const t = temperature[i] + Math.max(0, Math.min(e, MOUNTAIN) - 0.52) * 1.35;
-    let b: Biome;
-    if (e < DEEP) b = Biome.Deep;
-    else if (e < SEA) b = Biome.Water;
-    else if (e < BEACH) b = t < 0.2 ? Biome.Snow : Biome.Sand;
-    else if (e > MOUNTAIN) b = Biome.Mountain;
-    // highland only where the ground is rocky: patches instead of a ring around the mountains
-    else if (e > HILLS + rockyAt[i] * 0.07 && rockyAt[i] > -0.25) b = t < 0.27 ? Biome.Snow : Biome.Hills;
-    else if (t < 0.25) b = Biome.Snow;
-    else if (t > 0.66 && m < 0.48) b = Biome.Desert;
-    else if (m > 0.72 && e < 0.5) b = Biome.Swamp;
-    else if (m > 0.52) b = Biome.Forest;
-    else b = Biome.Grass;
-    biome[i] = b;
-  }
+  for (let i = 0; i < n; i++) biome[i] = biomeFor(elevation[i], temperature[i], moisture[i], rockyAt[i]);
 
   // ---- rivers: from highlands, follow steepest descent to the sea
   const rnd = mulberry32(seed ^ 0x9e3779b9);
@@ -99,44 +51,11 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
     let x = Math.floor(rnd() * size), y = Math.floor(rnd() * size);
     const e0 = elevation[y * size + x];
     if (e0 < 0.55 || e0 > MOUNTAIN + 0.1) continue;
-    const path: number[] = [];
-    const seen = new Set<number>();
-    let ok = false;
-    for (let step = 0; step < size * 3; step++) {
-      const i = y * size + x;
-      if (isWaterBiome(biome[i]) && step > 0) { ok = true; break; }
-      path.push(i);
-      seen.add(i);
-      let best = -1, bestE = Infinity;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const xx = x + dx, yy = y + dy;
-        if (xx < 0 || yy < 0 || xx >= size || yy >= size) continue;
-        const j = yy * size + xx;
-        if (seen.has(j)) continue;
-        const ej = elevation[j] + hash2(xx, yy, seed, 11) * 0.004;
-        if (ej < bestE) { bestE = ej; best = j; }
-      }
-      if (best < 0) break;
-      if (bestE > elevation[i] + 0.002) {
-        // local pit: carve through gently (rivers can push over tiny bumps)
-        elevation[best] = elevation[i] - 0.0005;
-      }
-      x = best % size; y = Math.floor(best / size);
-    }
-    if (!ok || path.length < 25) continue;
+    const path = traceRiver(biome, elevation, size, x, y, seed);
+    if (!path) continue;
+    if (path.length < 25) continue;
     made++;
-    path.forEach((i, k) => {
-      const px = i % size, py = Math.floor(i / size);
-      biome[i] = Biome.River;
-      // rivers get wider downstream
-      if (k > path.length * 0.55 && px + 1 < size && !isWaterBiome(biome[i + 1])) biome[i + 1] = Biome.River;
-      // stepping-stone fords so rivers never fully cut the world apart
-      if (k % 14 === 7) {
-        biome[i] = Biome.Ford;
-        if (biome[i + 1] === Biome.River) biome[i + 1] = Biome.Ford;
-        void py;
-      }
-    });
+    paintRiver(biome, path, size);
   }
 
   // ---- height steps (plateaus separated by cliffs)
@@ -144,29 +63,149 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
 
   // ---- regions: each part of the continent gets its own character
   const { region, regions } = makeRegions(seed, size, biome);
-  const kinds = regions.map((r) => r.kind);
-  /** region kind with a ragged, mixed border (sampled a few tiles off) */
-  const kindAt = (x: number, y: number): RegionKind | null => {
-    const jx = Math.min(size - 1, Math.max(0, x + Math.floor(hash2(x, y, seed, 31) * 9) - 4));
-    const jy = Math.min(size - 1, Math.max(0, y + Math.floor(hash2(x, y, seed, 32) * 9) - 4));
-    const r = region[jy * size + jx];
-    return r === 255 ? null : kinds[r];
-  };
+  const kindAt = regionKindSampler(seed, size, region, regions.map((r) => r.kind));
 
   // ---- decorations: placed in natural clumps (groves, rock fields, grass patches), not evenly
-  const species = new Noise2D(seed + 6);
-  const clump = new Noise2D(seed + 7);
-  for (let y = 0; y < size; y++) {
+  const pickDeco = decoPicker(seed, kindAt);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) { const i = y * size + x; deco[i] = pickDeco(x, y, biome[i], elevation[i], temperature[i]); }
+
+  const ramp = new Uint8Array(n);
+  const world: World = {
+    seed, size, biome, deco, elevation, level, ramp,
+    paving: new Uint8Array(n), solid: new Uint8Array(n), pois: [], structures: [], roads: [], stakes: [], region, regions,
+    start: { x: size >> 1, y: size >> 1 },
+  };
+  // villages, castles, ruins... and the roads between them (also sets the start)
+  buildFeatures(world, (a, b) => addRamp(world, a, b));
+  // a sprinkling of stairs on south-facing cliffs, then make sure everything is reachable
+  for (let y = 1; y < size; y++)
     for (let x = 0; x < size; x++) {
       const i = y * size + x;
+      if (level[i - size] === level[i] + 1 && hash2(x, y, seed, 77) < 0.06 && isWalkable(world, x, y) && isWalkable(world, x, y - 1)) addRamp(world, i, i - size);
+    }
+  if (!world.pois.length) world.start = findStart(world);
+  connectByStairs(world);
+  return world;
+}
+
+/** The raw terrain fields at a tile: height, temperature, moisture, rockiness (same for any area). */
+export function fieldSampler(seed: number, size: number): (x: number, y: number) => { e: number; t: number; m: number; rocky: number } {
+  const shape = new Noise2D(seed);
+  const warp = new Noise2D(seed + 1);
+  const ridge = new Noise2D(seed + 2);
+  const range = new Noise2D(seed + 3);
+  const temp = new Noise2D(seed + 4);
+  const wet = new Noise2D(seed + 5);
+  return (x, y) => {
+    const nx = (x / size) * 2 - 1;
+    const ny = (y / size) * 2 - 1;
+    const wx = nx + 0.28 * warp.fbm(nx * 1.6 + 3.1, ny * 1.6 - 1.7, 3);
+    const wy = ny + 0.28 * warp.fbm(nx * 1.6 - 7.3, ny * 1.6 + 2.9, 3);
+    const round = Math.sqrt(wx * wx + wy * wy);
+    const square = Math.pow(wx ** 4 + wy ** 4, 0.25);
+    const d = round * 0.55 + square * 0.45;
+
+    let e = 0.56 + shape.fbm(nx * 2.4, ny * 2.4, 6) * 0.5 - d * d * 0.5;
+    // mountain ranges: ridged noise gated by a low-frequency mask
+    const mask = smoothstep(-0.12, 0.22, range.fbm(nx * 1.3 + 10, ny * 1.3 - 4, 3));
+    if (e > SEA) e += mask * Math.pow(ridge.ridged(nx * 3 + 20, ny * 3 + 20, 4), 2.2) * 0.7 * smoothstep(SEA, 0.45, e);
+    // valleys and passes: narrow winding cuts that only bite into high ground
+    const vx = nx * 2.1 + 0.35 * warp.fbm(nx * 3 + 40, ny * 3, 2), vy = ny * 2.1 + 0.35 * warp.fbm(nx * 3, ny * 3 - 40, 2);
+    const valley = Math.pow(1 - Math.min(1, Math.abs(range.fbm(vx + 50, vy - 30, 3)) * 5), 3);
+    e -= valley * 0.2 * smoothstep(0.58, 0.8, e);
+    // always keep open sea along the map border
+    e *= smoothstep(0, 14, Math.min(x, y, size - 1 - x, size - 1 - y));
+
+    // climate: a gentle north-south trend, big irregular warm and cold patches, and much colder heights
+    const tx = nx + 0.3 * warp.fbm(nx * 2 + 9, ny * 2 + 9, 2), ty = ny + 0.3 * warp.fbm(nx * 2 - 9, ny * 2 + 4, 2);
+    const t = 0.3 + (y / size) * 0.38 + temp.fbm(tx * 2.2, ty * 2.2, 4) * 0.5 - Math.max(0, e - 0.52) * 1.5;
+    const m = 0.5 + wet.fbm(nx * 2.6 + 40, ny * 2.6, 4) * 0.8;
+    const rocky = ridge.fbm(nx * 4 - 13, ny * 4 + 7, 3) * 1.6;
+    return { e, t, m, rocky };
+  };
+}
+
+/** Which biome a tile gets from its fields. */
+export function biomeFor(e: number, temperature: number, m: number, rocky: number): Biome {
+  // below the mountains, climate comes from the big warm/cold patches, not from height
+  // (otherwise every range gets a ring of snow and a ring of highland around it)
+  const t = temperature + Math.max(0, Math.min(e, MOUNTAIN) - 0.52) * 1.35;
+  if (e < DEEP) return Biome.Deep;
+  if (e < SEA) return Biome.Water;
+  if (e < BEACH) return t < 0.2 ? Biome.Snow : Biome.Sand;
+  if (e > MOUNTAIN) return Biome.Mountain;
+  // highland only where the ground is rocky: patches instead of a ring around the mountains
+  if (e > HILLS + rocky * 0.07 && rocky > -0.25) return t < 0.27 ? Biome.Snow : Biome.Hills;
+  if (t < 0.25) return Biome.Snow;
+  if (t > 0.66 && m < 0.48) return Biome.Desert;
+  if (m > 0.72 && e < 0.5) return Biome.Swamp;
+  if (m > 0.52) return Biome.Forest;
+  return Biome.Grass;
+}
+
+/**
+ * Follow the steepest descent from (x, y) to standing water (pits are carved through gently).
+ * Returns the tiles of the river, or null if it never reaches water. `blocked` tiles stop it.
+ */
+export function traceRiver(biome: Uint8Array, elevation: Float32Array, size: number, x: number, y: number, seed: number, blocked?: (i: number) => boolean): number[] | null {
+  const path: number[] = [];
+  const seen = new Set<number>();
+  for (let step = 0; step < size * 3; step++) {
+    const i = y * size + x;
+    if (isWaterBiome(biome[i]) && step > 0) return path;
+    if (blocked?.(i)) return null;
+    path.push(i);
+    seen.add(i);
+    let best = -1, bestE = Infinity;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= size || yy >= size) continue;
+      const j = yy * size + xx;
+      if (seen.has(j)) continue;
+      const ej = elevation[j] + hash2(xx, yy, seed, 11) * 0.004;
+      if (ej < bestE) { bestE = ej; best = j; }
+    }
+    if (best < 0) return null;
+    if (bestE > elevation[i] + 0.002) {
+      // local pit: carve through gently (rivers can push over tiny bumps)
+      elevation[best] = elevation[i] - 0.0005;
+    }
+    x = best % size; y = Math.floor(best / size);
+  }
+  return null;
+}
+
+/** Turn a traced path into river tiles: wider downstream, with stepping-stone fords. */
+export function paintRiver(biome: Uint8Array, path: number[], size: number, set: (i: number, b: Biome) => void = (i, b) => { biome[i] = b; }): void {
+  path.forEach((i, k) => {
+    const px = i % size, py = Math.floor(i / size);
+    set(i, Biome.River);
+    // rivers get wider downstream
+    if (k > path.length * 0.55 && px + 1 < size && !isWaterBiome(biome[i + 1])) set(i + 1, Biome.River);
+    // stepping-stone fords so rivers never fully cut the world apart
+    if (k % 14 === 7) {
+      set(i, Biome.Ford);
+      if (biome[i + 1] === Biome.River) set(i + 1, Biome.Ford);
+      void py;
+    }
+  });
+}
+
+
+/** The decoration (tree, bush, rock...) a tile gets, from the same clumping noise everywhere. */
+export function decoPicker(seed: number, kindAt: (x: number, y: number) => RegionKind | null): (x: number, y: number, b: number, e: number, t: number) => Deco {
+  const species = new Noise2D(seed + 6);
+  const clump = new Noise2D(seed + 7);
+  const wet = new Noise2D(seed + 5);
+  return (x, y, b, e, t) => {
       const r = hash2(x, y, seed, 1);
       const r2 = hash2(x, y, seed, 2);
-      const t = temperature[i];
       // low-frequency "species zones": birch groves, autumn woods, oak stands...
       const zone = species.noise(x * 0.03, y * 0.03);
       const grove = clump.noise(x * 0.07, y * 0.07) + clump.noise(x * 0.19 + 9, y * 0.19) * 0.3;
       const grassy = clump.noise(x * 0.09 + 40, y * 0.09 - 17);
-      const rocky = clump.noise(x * 0.05 - 31, y * 0.05 + 77) + Math.max(0, elevation[i] - 0.5) * 2;
+      const rocky = clump.noise(x * 0.05 - 31, y * 0.05 + 77) + Math.max(0, e - 0.5) * 2;
       const rk = kindAt(x, y);
       // the region decides which trees dominate; a few others stay mixed in
       const broadleaf = (): Deco => {
@@ -199,12 +238,12 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
         if (r < 0.22 * f * k) return Deco.SmallRock;
         return Deco.None;
       };
-      const coastal = elevation[i] < SEA + 0.04;
+      const coastal = e < SEA + 0.04;
       // patches of meadow in bloom: lupins and flowering shrubs gather here
       const bloom = clump.noise(x * 0.055 + 200, y * 0.055 - 60) + clump.noise(x * 0.17, y * 0.17 + 90) * 0.25;
       let dc: Deco = Deco.None;
       const u = hash2(x, y, seed, 3); // second roll for undergrowth
-      switch (biome[i]) {
+      switch (b) {
         case Biome.Forest: {
           const dense = wet.noise(x * 0.09, y * 0.09) > -0.3 && wild > -0.35;
           if (r < Math.min(0.85, ((dense ? 0.7 : 0.16) + grove * 0.08) * (wild > 0.3 ? 1.15 : 1))) dc = t < 0.42 ? (r2 < 0.15 ? Deco.Birch : Deco.Pine) : broadleaf();
@@ -265,33 +304,24 @@ export function generateWorld(seed: number, size = DEFAULT_WORLD_SIZE): World {
           else dc = rocks(0.5);
           break;
       }
-      deco[i] = dc;
-    }
-  }
-
-  const ramp = new Uint8Array(n);
-  const world: World = {
-    seed, size, biome, deco, elevation, level, ramp,
-    paving: new Uint8Array(n), solid: new Uint8Array(n), pois: [], structures: [], roads: [], stakes: [], region, regions,
-    start: { x: size >> 1, y: size >> 1 },
+      return dc;
   };
-  // villages, castles, ruins... and the roads between them (also sets the start)
-  buildFeatures(world, (a, b) => addRamp(world, a, b));
-  // a sprinkling of stairs on south-facing cliffs, then make sure everything is reachable
-  for (let y = 1; y < size; y++)
-    for (let x = 0; x < size; x++) {
-      const i = y * size + x;
-      if (level[i - size] === level[i] + 1 && hash2(x, y, seed, 77) < 0.06 && isWalkable(world, x, y) && isWalkable(world, x, y - 1)) addRamp(world, i, i - size);
-    }
-  if (!world.pois.length) world.start = findStart(world);
-  connectByStairs(world);
-  return world;
+}
+
+/** Region kind with a ragged, mixed border (sampled a few tiles off). */
+export function regionKindSampler(seed: number, size: number, region: Uint8Array, kinds: RegionKind[]): (x: number, y: number) => RegionKind | null {
+  return (x, y) => {
+    const jx = Math.min(size - 1, Math.max(0, x + Math.floor(hash2(x, y, seed, 31) * 9) - 4));
+    const jy = Math.min(size - 1, Math.max(0, y + Math.floor(hash2(x, y, seed, 32) * 9) - 4));
+    const r = region[jy * size + jx];
+    return r === 255 ? null : kinds[r];
+  };
 }
 
 // lowland, upland, highland, then three more steps inside mountain ranges
 const LEVEL_STEPS = [0.42, 0.53, 0.64, 0.78, 0.82, 0.86, 0.9, 0.94];
 
-function computeLevels(biome: Uint8Array, elevation: Float32Array, size: number): Uint8Array {
+export function computeLevels(biome: Uint8Array, elevation: Float32Array, size: number): Uint8Array {
   const n = size * size;
   const isSea = (b: number) => b === Biome.Deep || b === Biome.Water;
   let lv = new Uint8Array(n);
@@ -349,7 +379,7 @@ function computeLevels(biome: Uint8Array, elevation: Float32Array, size: number)
   return lv;
 }
 
-function addRamp(w: World, a: number, b: number): void {
+export function addRamp(w: World, a: number, b: number): void {
   const lower = w.level[a] < w.level[b] ? a : b;
   w.ramp[lower] = 1;
   for (const i of [a, b]) if (w.deco[i] !== Deco.Peak) w.deco[i] = Deco.None;

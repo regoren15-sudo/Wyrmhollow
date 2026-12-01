@@ -6,10 +6,13 @@ import { moved, replaceObjects } from '../src/world/edit/ops';
 import { recipeOf, rebuilt, turned } from '../src/world/edit/recipes';
 import { objectProblems } from '../src/world/edit/checks';
 import { GENERATORS, runGenerator } from '../src/world/edit/generators';
-import type { World } from '../src/world/types';
+import type { Structure, World } from '../src/world/types';
 import { hashText } from '../src/world/store/codec';
+import { UidKind, makeUid } from '../src/world/store/format';
 
 const noLocks = (_x: number, _y: number) => false;
+let uidN = 100000;
+const uid = (k: UidKind) => makeUid(k, uidN++);
 const snap = (w: World) => hashText([w.solid, w.deco, w.paving].map((a) => Array.from(a).join(',')).join('|')) + JSON.stringify(w.structures.map((s) => [s.uid, s.x, s.y, s.w, s.h, s.model?.angle, s.door]));
 
 describe('world editor core', () => {
@@ -88,7 +91,7 @@ describe('world editor core', () => {
     const veg = GENERATORS.find((g) => g.id === 'vegetation')!;
     const area = { x0: 60, y0: 60, x1: 120, y1: 120 };
     const p = Object.fromEntries(veg.params.map((q) => [q.id, q.default]));
-    const run = (seed: number, locked = noLocks) => { const r = runGenerator(veg, { w, locked, area, selection: [], seed }, p); const s = snap(w); r.draft.discard(); return { s, r }; };
+    const run = (seed: number, locked = noLocks) => { const r = runGenerator(veg, { w, locked, area, selection: [], seed, uid }, p); const s = snap(w); r.draft.discard(); return { s, r }; };
     const a1 = run(1), a2 = run(1), b = run(2);
     expect(a1.s).toBe(a2.s);
     expect(a1.s).not.toBe(b.s);
@@ -106,7 +109,7 @@ describe('world editor core', () => {
     const d0 = new Draft(w, 'lock');
     d0.put({ ...sel[0], locked: true });
     const okBefore = new Set(sel.filter((s) => !objectProblems(w, s).length).map((s) => s.uid));
-    const { draft, result } = runGenerator(g, { w, locked: noLocks, area: null, selection: [getObject(w, lockedUid)!, ...sel.slice(1)], seed: 5 }, p);
+    const { draft, result } = runGenerator(g, { w, locked: noLocks, area: null, selection: [getObject(w, lockedUid)!, ...sel.slice(1)], seed: 5, uid }, p);
     expect(result.changed).toBeGreaterThan(0);
     expect(result.locked).toBe(1);
     expect(draft.c.objects.has(lockedUid)).toBe(false);
@@ -118,4 +121,44 @@ describe('world editor core', () => {
     draft.discard();
     d0.discard();
   });
+});
+
+describe('editor generators built on the world generator', () => {
+  const w = generateWorld(4321, 512);
+  bakeWorld(w, { id: 't', name: 'T', seed: 4321 });
+  const full = (w: World) => snap(w) + hashText(Array.from(w.biome).join(',') + Array.from(w.level).join(',')) + w.stakes.length + w.pois.length + w.roads.length;
+  // open land far from places
+  const spot = () => {
+    for (let y = 40; y < 470; y += 5) for (let x = 40; x < 470; x += 5) {
+      if (w.pois.some((p) => Math.hypot(p.x - x, p.y - y) < 24)) continue;
+      let ok = true;
+      for (let dy = -6; dy <= 6 && ok; dy++) for (let dx = -6; dx <= 6 && ok; dx++) { const i = (y + dy) * w.size + x + dx; if (![5, 6, 9].includes(w.biome[i]) || w.paving[i] || w.solid[i]) ok = false; }
+      if (ok) return { x0: x - 14, y0: y - 14, x1: x + 14, y1: y + 14 };
+    }
+    throw new Error('no open land');
+  };
+  const area = spot();
+  const run = (id: string, p: Record<string, unknown> = {}, locked = noLocks, a: typeof area | null = area, selection: Structure[] = []) => {
+    const g = GENERATORS.find((q) => q.id === id)!;
+    const params = { ...Object.fromEntries(g.params.map((q) => [q.id, q.default])), ...p } as Record<string, string | number | boolean>;
+    return runGenerator(g, { w, locked, area: a, selection, seed: 3, uid }, params);
+  };
+
+  for (const [id, p] of [['site', { site: 'village' }], ['site', { site: 'camp' }], ['site', { site: 'castle' }], ['terrain', { relief: 'hills' }], ['terrain', { relief: 'lake' }], ['biome', { biome: 'swamp' }], ['river', {}], ['road', {}]] as const) {
+    it(`${id} ${JSON.stringify(p)}: previews, cancels without a trace, keeps ids and locks`, () => {
+      const before = full(w);
+      const { draft, result } = run(id, p);
+      expect(result.changed, JSON.stringify(result)).toBeGreaterThan(0);
+      expect(full(w)).not.toBe(before);
+      for (const s of w.structures) expect(s.uid).toBeTruthy();
+      for (const q of w.pois) expect(q.uid).toBeTruthy();
+      draft.discard();
+      expect(full(w)).toBe(before);
+      // the whole area locked: nothing happens
+      const locked = run(id, p, (x, y) => x >= area.x0 - 30 && x <= area.x1 + 30 && y >= area.y0 - 30 && y <= area.y1 + 30);
+      expect(locked.draft.empty).toBe(true);
+      locked.draft.discard();
+      expect(full(w)).toBe(before);
+    });
+  }
 });

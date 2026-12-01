@@ -226,10 +226,10 @@ export class Editor {
       this.status(gen.target === 'area' ? ed().needArea : ed().needObjects, true);
       return;
     }
-    const { draft, result } = runGenerator(gen, { w: this.world, locked: this.isLockedTile, area: this.area, selection: gen.target === 'area' ? [] : this.selected, seed }, params);
+    const { draft, result } = runGenerator(gen, { w: this.world, locked: this.isLockedTile, area: this.area, selection: gen.target === 'area' ? [] : this.selected, seed, uid: (k) => makeUid(k, this.ids[k]++) }, params);
     this.preview = { gen, draft, params, seed, result };
     this.changed(draft.c);
-    this.status(ed().result(result.changed, result.skipped, result.locked));
+    this.status(result.changed ? ed().result(result.changed, result.skipped, result.locked) : result.locked ? ed().locked : ed().noSpot, !result.changed);
   }
   rerollPreview(): void {
     const p = this.preview;
@@ -277,6 +277,7 @@ export class Editor {
     const out = await r.json();
     if (!r.ok) { this.status(`${ed().saveFailed}: ${out.error}`, true); return; }
     this.manifest = baked.manifest;
+    for (const k of Object.keys(this.ids) as (keyof MapManifest['ids'])[]) this.ids[k] = Math.max(this.ids[k], baked.manifest.ids[k]);
     this.history.markSaved();
     this.savedLocks = JSON.stringify(this.locks);
     this.status(ed().savedOk(out.revision, Object.keys(files).length));
