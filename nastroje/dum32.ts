@@ -73,7 +73,7 @@ class HouseTest extends Phaser.Scene {
 
   preload(): void {
     for (const v of ['a', 'm']) this.load.image(`dum-${v}`, new URL(`../assets/test/dum-${v}.png`, location.href).href);
-    this.load.image('dum-ext', new URL(`../assets/test/${params.has('raw') ? 'dum-ext-raw' : 'dum-ext'}.png`, location.href).href);
+    this.load.image('dum-ext', new URL(`../assets/test/${params.get('ext') === '2' ? 'dum-ext2' : params.has('raw') ? 'dum-ext-raw' : 'dum-ext'}.png`, location.href).href);
   }
 
   async create(): Promise<void> {
