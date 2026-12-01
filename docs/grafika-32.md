@@ -80,10 +80,57 @@ a zapsat je do `postava.json`. Renderer (`src/game/LayeredActor.ts`) se nemění
 `tests/sheets.test.ts` ověří rozměry listů (`checkSheet`). Ukázková postava se generuje skriptem
 `npx vite-node scripts/postava.ts`, ale jde stejnou cestou jako cizí obrázky.
 
+## Výtvarný styl (32 px)
+
+Stoneshard je reference pro perspektivu, proporce, kontrast a míru detailu, ne předloha ke kopírování.
+
+- **Jedna paleta** (`src/gfx/hd/palette.ts`): tlumené zemité rampy (tráva, suchá tráva, hlína, kámen, dřevo,
+  došky, tašky, břidlice, omítka, listí dubu, břízy, smrku, podzimní listí, kůra, voda, železo, sklo).
+  Stíny se posouvají k modrofialové, světla k okru. Každý hotový sprite se do palety přichytí (`snap`).
+  Budovy stínují po rampách palety (`palRamp`), ne po vlastních.
+- **Jedno světlo**: slunce zleva shora pro všechno, stíny na zem padají doprava dolů (`SUN` ve `flora.ts`).
+  Stín je posun o dva stupně dolů po rampě povrchu, takže zůstává v paletě a zachová kresbu země.
+- **Terén** (`hd/ground.ts`): velké klidné plochy dvou tónů trávy. Hranice ploch tvoří stébla,
+  ne hladká křivka. Detaily jsou ve shlucích podle smyslu:
+  - trsy jen v „drsné“ trávě a jetel ve vlastních ostrůvcích;
+  - květiny v koloniích jednoho druhu;
+  - kamínky a drť na opotřebovaných cestách;
+  - plevel u zdí a plotů, listí pod stromy, bláto a sláma tam, kde se pracuje.
+
+  Pod okrajem trávy je na cestě tmavý lem. Voda má stín pod severním břehem a světlou linku u jižního.
+- **Vegetace** (`hd/flora.ts`): každý druh má vlastní stavbu.
+  - Dub: krátký silný kmen s kořeny, křivé větve, koruna z mas listí na koncích větví, místy prosvítají větve.
+  - Bříza: bílý kmen, shluky po stranách na tenkých větvičkách.
+  - Smrk: patra převislých větví.
+  - Dále suchý strom, keře (i s plody), kapradí, rákos, balvany, pařez, kupka sena, hranice dřeva a zelí.
+
+  Světlo koruny určují velké masy, drobné shluky dodávají jen texturu. Stín na zemi je silueta koruny
+  položená na zem a posunutá po slunci.
+- **Budovy**: 3D rasterizér zůstává kvůli tvarům a natočení, vzhled se ale kreslí pro 32 px:
+  - materiály jsou kreslené pro tuto velikost (`swatchFor` v `materials.ts`): došky ve snopcích,
+    nepravidelný šindel, prkna se spoji, kameny různých velikostí, klidná omítka;
+  - silnější světlo a stín;
+  - široký stín pod okapem, nasvícený okraj okapu a hřeben;
+  - zvětrání a mech v plochách, ne po pixelech;
+  - otřepaný okraj doškové střechy;
+  - tmavý obrys.
+
+  V 16 px hře se nic nemění (ověřeno do pixelu).
+
+### Co je lepší kreslit ručně (externí PNG)
+
+Programově jde dobře terén, budovy, stromy a drobné přírodní objekty. Pro postavy, zvířata a nestvůry
+doporučuji ručně kreslené listy (Aseprite apod.), protože u nich rozhoduje animace a výraz.
+Systém je na to připravený (formát vrstev výše, `LayeredActor`). Ukázková postava je jen zástupná.
+
+Stejnou cestou mohou později přijít i ručně kreslené varianty stromů nebo dekorací. Sprite je obrázek
+s bodem chodidel a stínem, takže generovaný strom jde nahradit obrázkem bez změny vykreslování.
+
 ## Ukázková scéna
 
-`npx vite` → `/nastroje/ukazka32.html` (`?lang=cs|en`, `?time=18`, `?canvas`, `?nograde`).
-Kousek vesnice ve 32×32 s proporcemi A, vrstvenou postavou a volným pohybem:
+`npx vite` → `/nastroje/ukazka32.html` (`?lang=cs|en`, `?grade` barevné doladění s `?time=18`, `?canvas`,
+`?zoom=1` přehled). Výřez vesnice s návsí, studnou a stánkem, hospodou, kovárnou, chalupami, zahrádkou
+za plotem, potokem s lávkou a okrajem lesa (dub, bříza, smrk), ve 32×32 s proporcemi A a volným pohybem:
 WASD nebo šipky, Shift = běh, klik nebo klepnutí = jdi sem; 1 kápě/helma, 2 štít, 3 meč, 4 plášť, 5 zbroj, G barvy.
 Uložená mapa ani hra se tím nemění.
 

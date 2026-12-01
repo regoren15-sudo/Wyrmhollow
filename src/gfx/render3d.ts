@@ -1,6 +1,7 @@
 import { FORE, type Model, type Opening, type Roof, type Vol } from '../world/arch';
 import { Pix, RGB } from './pixel';
-import { BASE, Ramp, STAMP, SW, Stamp, Swatch, at, detail, doorArt, ramp, stampAt, windowArt } from './materials';
+import { palRamp } from './hd/palette';
+import { BASE, Ramp, STAMP, SW, Stamp, Swatch, at, doorArt, ramp, stampAt, swatchFor, windowArt } from './materials';
 
 /**
  * A tiny software rasteriser that turns a parametric building (world/arch.ts) into pixel art.
@@ -17,6 +18,7 @@ type UV = [number, number];
 type Surf = 'wall' | 'roof' | 'top';
 interface Face { p: V3[]; uv: UV[]; surf: Surf; vol: number; face: number; slant: number; n: V3; light: number }
 
+const LIGHT_HD: V3 = (() => { const l: V3 = [-0.62, -0.28, 0.73]; const k = Math.hypot(...l); return [l[0] / k, l[1] / k, l[2] / k]; })();
 const LIGHT: V3 = (() => { const l: V3 = [-0.66, 0.05, 0.75]; const k = Math.hypot(...l); return [l[0] / k, l[1] / k, l[2] / k]; })();
 const hh = (x: number, y: number, s = 0): number => {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 2246822519);
@@ -141,7 +143,12 @@ function merlons(vols: Vol[], v: Vol): Vol[] {
 // ------------------------------------------------------------------ materials
 /** A sampled surface pixel: which ramp, and which step of it (4 = base). */
 interface Smp { r: Ramp; i: number }
-const S = (base: RGB, i = 4): Smp => ({ r: ramp(base), i });
+const S = (base: RGB, i = 4): Smp => ({ r: DET > 1 ? palRamp(base) : ramp(base), i });
+/** Smooth value noise over a face (face units), for weathering in broad patches rather than per pixel. */
+function vn(u: number, v: number, seed: number): number {
+  const x0 = Math.floor(u), y0 = Math.floor(v), fx = u - x0, fy = v - y0, a = fx * fx * (3 - 2 * fx), b = fy * fy * (3 - 2 * fy);
+  return hh(x0, y0, seed) * (1 - a) * (1 - b) + hh(x0 + 1, y0, seed) * a * (1 - b) + hh(x0, y0 + 1, seed) * (1 - a) * b + hh(x0 + 1, y0 + 1, seed) * a * b;
+}
 
 /**
  * Swatches are laid in face units; on a face turned away from us one screen pixel spans su face
@@ -151,7 +158,7 @@ const fit = (q: number, s: number) => q / Math.max(1, s * 0.85);
 /** Art scale of the render in progress (1: classic 16 px tiles). Samplers read swatches at this detail. */
 let DET = 1;
 /** A swatch looked up at the current art scale (finer, bevelled variant when DET > 1). */
-const atD = (sw: Swatch, u: number, v: number) => (DET === 1 ? at(sw, u, v) : at(detail(sw, DET), u * DET, v * DET));
+const atD = (sw: Swatch, u: number, v: number) => (DET === 1 ? at(sw, u, v) : at(swatchFor(sw, DET), u * DET, v * DET));
 
 function timberBeam(U: number, V: number, h: number, bay: number): boolean {
   const ub = ((U % bay) + bay) % bay;
@@ -194,7 +201,7 @@ function wallSample(v: Vol, u: number, vv: number, seed: number, wear: number, s
   // weathering: damp at the foot, a few darker patches
   if (v.wall !== 'canvas' && v.wall !== 'glass') {
     if (Vr < 2) out.i -= 1;
-    if (hh(Math.floor(fu / 5), Math.floor(fv / 4), seed + 19) < wear * 0.12) out.i -= 1;
+    if (DET === 1 && hh(Math.floor(fu / 5), Math.floor(fv / 4), seed + 19) < wear * 0.12) out.i -= 1;
   }
   return out;
 }
@@ -213,6 +220,22 @@ function roofSample(rf: Roof, u: number, v: number, slant: number, seed: number,
     case 'thatch': out = S(base, 4 + atD(SW.thatch, fu, fv)); if (V < 2 * lip) out.i -= 1; break;
     case 'canvas': out = rf.stripe ? S(Math.floor(fu / 4) % 2 ? (rf.stripe as RGB) : [240, 234, 220], 4) : S(base, 4 + atD(SW.canvas, fu, fv)); break;
     default: out = S(base, 4 + atD(SW.plaster, fu, fv));
+  }
+  if (DET > 1 && rf.mat !== 'canvas' && rf.mat !== 'flat') {
+    // finer art: a thick lit eave with a dark underside, a ridge roll, broad weathered patches, moss in clumps
+    const pv = v * DET, top = slant * DET - pv;
+    const thick = rf.mat === 'thatch' ? 5 : 3;
+    if (pv < 1) out.i -= 2;
+    else if (pv < thick) out.i += pv < thick - 1 ? 2 : 1;
+    else if (top < 3) out.i += 2;
+    else if (top < (rf.mat === 'thatch' ? 6 : 4)) out.i -= 1;
+    else {
+      const w2 = vn(u / 10, v / 7, seed + 3);
+      if (w2 < 0.28) out.i -= 1; else if (w2 > 0.8) out.i += 1;
+      if (t < 0.4 && rf.mat !== 'slate' && vn(u / 2.2, v / 1.6, seed + 9) > 0.86 - wear * 0.06) out = S(BASE.moss, out.i - 1);
+    }
+    if (snow && t > 0.2) out = S([236, 242, 250], 4 + Math.min(1, atD(SW.slate, fu, fv)));
+    return out;
   }
   if (rf.mat !== 'canvas' && rf.mat !== 'flat') {
     if (V >= Math.floor(slant) - lip) out = S(rf.mat === 'thatch' ? base : rf.mat === 'tile' ? base : [Math.min(255, base[0] * 0.9 + 20), Math.min(255, base[1] * 0.9 + 18), Math.min(255, base[2] * 0.9 + 16)], 5); // ridge cap
@@ -349,8 +372,14 @@ function renderAt(m: Model, A: number): Rendered {
     f.n = n;
     f.p = f.p.map(tr);
     // light as a step along the material's ramp: west faces and roofs lit, fronts plain, east in shade
-    const lam = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2];
-    f.light = lam > 0.6 ? 1 : lam > -0.2 ? 0 : lam > -0.75 ? -1 : -2;
+    if (A === 1) {
+      const lam = n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2];
+      f.light = lam > 0.6 ? 1 : lam > -0.2 ? 0 : lam > -0.75 ? -1 : -2;
+    } else {
+      // finer art: one sun from the north-west for everything, and bolder planes of light and shade
+      const lam = n[0] * LIGHT_HD[0] + n[1] * LIGHT_HD[1] + n[2] * LIGHT_HD[2];
+      f.light = lam > 0.35 ? 1 : lam > -0.3 ? 0 : lam > -0.65 ? -2 : -3;
+    }
   }
   const visible = faces.filter((f) => f.n[1] * FORE + f.n[2] > 0.02);
   const TW = m.tw * 16 * A, TH = m.th * 16 * A;
@@ -430,10 +459,27 @@ function renderAt(m: Model, A: number): Rendered {
       if ((fr >= 0 && fr !== f && visible[fr].light > F.light) || (fd >= 0 && fd !== f && visible[fd].light > F.light && F.surf === visible[fd].surf)) d = -1;
       else if ((fl >= 0 && fl !== f && visible[fl].light < F.light) || (fr >= 0 && fr !== f && visible[fr].light < F.light && F.surf === 'wall')) d = 1;
       if (F.surf === 'roof' && fd >= 0 && visible[fd].surf === 'wall') d = 1;
-      if (F.surf === 'wall') for (let s2 = 1; s2 <= 3 * A; s2++) { const fu2 = y - s2 >= 0 ? fid[i - s2 * W] : -1; if (fu2 >= 0 && visible[fu2].surf === 'roof') { d -= s2 <= 2 * A ? 2 : 1; break; } }
+      if (F.surf === 'wall') {
+        // the shade under the eaves: deeper and wider at finer art, so the roof stands out over the wall
+        const reach = A === 1 ? 3 : 5 * A;
+        for (let s2 = 1; s2 <= reach; s2++) { const fu2 = y - s2 >= 0 ? fid[i - s2 * W] : -1; if (fu2 >= 0 && visible[fu2].surf === 'roof') { d -= A === 1 ? (s2 <= 2 ? 2 : 1) : s2 <= 2 * A ? 3 : s2 <= 4 * A ? 2 : 1; break; } }
+      }
       const r = rmp[i]!;
       pix.set(x, y, r[Math.max(0, Math.min(7, idx[i] + d))]);
     }
+  if (A > 1) {
+    // hand-made edges: thatch hangs over the eave in ragged straws instead of a ruled line
+    for (let x = 0; x < W; x++)
+      for (let y = H - 2; y >= 0; y--) {
+        const i = y * W + x, f = fid[i];
+        if (f < 0 || visible[f].surf !== 'roof' || vols[visible[f].vol].roof?.mat !== 'thatch') continue;
+        const below = fid[i + W];
+        if (below >= 0 && visible[below].surf === 'roof') continue;
+        const len = [0, 1, 2, 1, 0, 2, 3, 1][Math.floor(hh(x >> 1, y, seed + 77) * 8)];
+        const r = rmp[i]!;
+        for (let k = 1; k <= len && y + k < H; k++) pix.set(x, y + k, r[Math.max(0, idx[i] - 2 - (k === len ? 1 : 0))]);
+      }
+  }
   const chimneys: [number, number][] = [];
   vols.forEach((v) => { if (v.chimney) { const p = tr([v.x + v.w / 2, v.y + v.d / 2, v.z + v.h]); chimneys.push([Math.round(p[0] + ox), Math.round(p[1] - p[2] + oy) - 1]); } });
   const windows = [...winBox.values()].filter((b) => (b[2] - b[0] + 1) * (b[3] - b[1] + 1) >= 6).map((b) => [b[0], b[1], b[2] - b[0] + 1, b[3] - b[1] + 1] as [number, number, number, number]);

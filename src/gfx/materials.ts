@@ -192,3 +192,154 @@ export function doorArt(x: number, y: number, W: number, H: number): string {
   if (x === W - 4 && Math.abs(y - Math.round(H * 0.45)) <= 1) return 'h';
   return 'd';
 }
+
+// ------------------------------------------------------------------ authored swatches for the 32 px art
+/**
+ * At ART > 1 the materials are not the 16 px swatches made finer, but drawn for that size: fewer,
+ * bigger shapes (straw courses with a lit lip, shingles of uneven width, boards with joints, stones
+ * of different sizes) and calm flat areas between them, with little or no single-pixel grain.
+ * Values are ramp offsets like the 16 px swatches (v runs up: row 0 is the lowest).
+ */
+const hq = (a: number, b: number, s: number): number => {
+  let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(s | 0, 2246822519);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+function make(w: number, h: number, f: (x: number, y: number) => number): Swatch {
+  const d = new Int8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) d[y * w + x] = Math.max(-3, Math.min(3, Math.round(f(x, y))));
+  return { w, h, d };
+}
+/** Runs of uneven widths along a course: returns [start, width] of the run holding x. */
+function runs(w: number, minW: number, maxW: number, seed: number): number[] {
+  const starts: number[] = [];
+  let x = 0;
+  while (x < w) { starts.push(x); x += minW + Math.floor(hq(x, seed, 7) * (maxW - minW + 1)); }
+  // the last run wraps into the first: make it end exactly at w
+  return starts;
+}
+function runOf(starts: number[], w: number, x: number): [number, number] {
+  let k = starts.length - 1;
+  while (k > 0 && starts[k] > x) k--;
+  const end = k + 1 < starts.length ? starts[k + 1] : w;
+  return [starts[k], end - starts[k]];
+}
+
+const HD_SW = new Map<Swatch, Swatch>();
+function hd(): void {
+  if (HD_SW.size) return;
+  // thatch: staggered bundles of straw, each with a rounded lit foot and a few darker strands,
+  // tucked under the course above
+  const thRuns = [0, 1, 2, 3].map((c) => runs(64, 4, 7, 20 + c));
+  HD_SW.set(SW.thatch, make(64, 32, (x, y) => {
+    const course = Math.floor(y / 8), f = (y % 8) / 8, xs = (x + course * 23) % 64;
+    const [s0, wd] = runOf(thRuns[course], 64, xs), k = xs - s0;
+    if (f < 0.13 && (k === 0 || k === wd - 1)) return -1; // rounded foot of the bundle
+    let v = f < 0.26 ? 1 : f > 0.84 ? -1 : 0;
+    if (k === wd - 1 && f < 0.84) v -= 1;
+    if (f >= 0.26 && f < 0.84 && hq(xs, course, 12) < 0.2) v -= 1;
+    const t = hq(s0, course, 13);
+    return v + (t < 0.18 ? -1 : t > 0.9 ? 1 : 0);
+  }));
+  // wooden shingles: courses of 7, shingles 5–9 wide, lit left edge, dark gap, shade under the course above
+  const shRuns = [0, 1, 2, 3].map((c) => runs(60, 5, 9, 30 + c));
+  HD_SW.set(SW.shingle, make(60, 28, (x, y) => {
+    const course = Math.floor(y / 7), f = (y % 7) / 7, xs = (x + course * 13) % 60;
+    const [s0, wd] = runOf(shRuns[course], 60, xs), k = xs - s0;
+    if (k === wd - 1) return -2;
+    let v = f < 0.15 ? 1 : f > 0.8 ? -1 : 0;
+    if (k === 0) v += 1;
+    const t = hq(s0, course, 31);
+    return v + (t < 0.2 ? -1 : t > 0.9 ? 1 : 0);
+  }));
+  // slate: flat, regular, cool
+  const slRuns = [0, 1, 2, 3].map((c) => runs(56, 6, 10, 40 + c));
+  HD_SW.set(SW.slate, make(56, 24, (x, y) => {
+    const course = Math.floor(y / 6), f = (y % 6) / 6, xs = (x + course * 17) % 56;
+    const [s0, wd] = runOf(slRuns[course], 56, xs), k = xs - s0;
+    if (k === wd - 1 || f > 0.84) return -2;
+    const t = hq(s0, course, 41);
+    return (f < 0.18 ? 1 : 0) + (t < 0.25 ? -1 : 0);
+  }));
+  // clay barrel tiles: rounded columns, lit lip of each course, a few darker tiles in small groups
+  HD_SW.set(SW.terracotta, make(48, 24, (x, y) => {
+    const course = Math.floor(y / 8), f = (y % 8) / 8, xs = (x + (course % 2) * 3) % 48, col = Math.floor(xs / 6), k = xs % 6;
+    let v = [-2, 1, 1, 0, 0, -1][k];
+    if (f < 0.2) v += 1; else if (f > 0.84) v = -2;
+    if (hq(col >> 1, course, 51) < 0.2) v -= 1;
+    return v;
+  }));
+  // horizontal boards of 5–6 px with staggered butt joints
+  const boardH = [6, 5, 6, 5, 6]; // 28 rows
+  const bStarts = boardH.map((_, k) => boardH.slice(0, k).reduce((a, b) => a + b, 0));
+  const plankRuns = boardH.map((_, k) => runs(64, 18, 34, 60 + k));
+  HD_SW.set(SW.plank, make(64, 28, (x, y) => {
+    let b = 0;
+    while (b + 1 < boardH.length && bStarts[b + 1] <= y) b++;
+    const yy = y - bStarts[b], bh = boardH[b];
+    if (yy === 0) return -2; // the gap under the board
+    const [s0, wd] = runOf(plankRuns[b], 64, x), k = x - s0;
+    if (k === wd - 1) return -2;
+    let v = yy === bh - 1 ? 1 : yy === 1 ? -1 : 0;
+    if (k === 0) v += 1;
+    const t = hq(s0, b, 61);
+    v += t < 0.25 ? -1 : t > 0.88 ? 1 : 0;
+    if (hq(x >> 1, y, 62) < 0.012) v -= 1; // a knot now and then
+    return v;
+  }));
+  // round logs, 7 px: gap, shade, body, lit top
+  HD_SW.set(SW.log, make(64, 28, (x, y) => {
+    const k = y % 7, row = Math.floor(y / 7);
+    let v = [-2, -1, 0, 0, 1, 1, 0][k];
+    if (k > 1 && hq(x >> 2, row * 7 + k, 71) < 0.08) v -= 1;
+    return v;
+  }));
+  // rubble stone: courses of 6–9 px, stones 7–14 wide with rounded corners, lit top-left, mortar between
+  const stH = [8, 6, 9, 7, 8, 6];
+  const stStarts = stH.map((_, k) => stH.slice(0, k).reduce((a, b) => a + b, 0));
+  const stRuns = stH.map((_, k) => runs(64, 7, 14, 80 + k));
+  HD_SW.set(SW.stone, make(64, 44, (x, y) => {
+    let c = 0;
+    while (c + 1 < stH.length && stStarts[c + 1] <= y) c++;
+    const yy = y - stStarts[c], ch = stH[c], xs = (x + c * 11) % 64;
+    const [s0, wd] = runOf(stRuns[c], 64, xs), k = xs - s0;
+    const edgeX = k === 0 || k === wd - 1, edgeY = yy === 0 || yy === ch - 1;
+    if (k === wd - 1 || yy === 0) return -2; // mortar
+    if (edgeX && edgeY) return -2; // rounded corner
+    let v = yy === ch - 2 || k === 1 ? 1 : yy === 1 || k === wd - 2 ? -1 : 0;
+    const t = hq(s0, c, 81);
+    v += t < 0.3 ? -1 : t > 0.8 ? 1 : 0;
+    return v;
+  }));
+  // brick: regular courses, a little uneven in tone
+  HD_SW.set(SW.brick, make(48, 20, (x, y) => {
+    const c = Math.floor(y / 5), yy = y % 5, xs = (x + (c % 2) * 6) % 48, k = xs % 12;
+    if (yy === 0 || k === 11) return -2;
+    const t = hq(Math.floor(xs / 12), c, 91);
+    return (yy === 4 ? 1 : 0) + (t < 0.25 ? -1 : t > 0.85 ? 1 : 0);
+  }));
+  // lime plaster: calm, a few soft stains and a crack or two, nothing per pixel
+  const blot = (x: number, y: number, sc: number, salt: number) => {
+    const gx = x / sc, gy = y / sc, x0 = Math.floor(gx), y0 = Math.floor(gy), fx = gx - x0, fy = gy - y0;
+    const u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const W2 = 64 / sc;
+    const g = (a: number, b: number) => hq(((a % W2) + W2) % W2, ((b % W2) + W2) % W2, salt);
+    return g(x0, y0) * (1 - u) * (1 - v) + g(x0 + 1, y0) * u * (1 - v) + g(x0, y0 + 1) * (1 - u) * v + g(x0 + 1, y0 + 1) * u * v;
+  };
+  const plaster = make(64, 64, (x, y) => {
+    const b = blot(x, y, 16, 101) * 0.7 + blot(x, y, 8, 102) * 0.3;
+    let v = b < 0.3 ? -1 : b > 0.78 ? 1 : 0;
+    // a hairline crack
+    if (Math.abs(x - 40 - Math.round((y - 20) * 0.4)) < 1 && y > 20 && y < 31 && hq(x, y, 103) < 0.8) v = -1;
+    return v;
+  });
+  HD_SW.set(SW.plaster, plaster);
+  HD_SW.set(SW.adobe, plaster);
+}
+
+/** The authored 32 px swatch for a material, or the 16 px one made finer when none is drawn. */
+export function swatchFor(s: Swatch, A: number): Swatch {
+  if (A === 1) return s;
+  hd();
+  return HD_SW.get(s) ?? detail(s, A);
+}

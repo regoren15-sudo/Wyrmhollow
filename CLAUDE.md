@@ -27,5 +27,6 @@
 - **Přechod na 32×32** (varianta A, reference Stoneshard): logika v dlaždicích/jednotkách (`src/world/space.ts`, volný pohyb `moveBody`),
   grafika přes `ART` (`src/gfx/scale.ts`, `toPx`/`fromPx`; hra zatím `ART = 1`). Proporce `CLASSIC` / `PROPORTIONS_A` v `arch.ts`
   (nezvětšovat plošně, každý prvek k postavě 22 jednotek). Postavy a bytosti = vrstvené spritesheety (`src/gfx/sheets.ts`,
-  `src/game/LayeredActor.ts`, assety `public/assets/postavy/`). Ukázka `/nastroje/ukazka32.html`. Podrobnosti: `docs/grafika-32.md`.
+  `src/game/LayeredActor.ts`, assety `public/assets/postavy/`). Výtvarný styl 32 px: jedna paleta `src/gfx/hd/palette.ts` (snap, palRamp), terén `hd/ground.ts`, vegetace `hd/flora.ts`,
+  materiály budov pro 32 px `swatchFor` (16 px hra beze změny). Ukázka `/nastroje/ukazka32.html`. Podrobnosti: `docs/grafika-32.md`.
   Svět nepřegenerovávat, dokud uživatel neschválí ukázku. Záloha hry před přechodem: větev `zaloha/pred-32px`.

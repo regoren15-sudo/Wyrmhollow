@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { Pix, RGB } from '../src/gfx/pixel';
 import type { CharacterDef, LayerSheet } from '../src/gfx/sheets';
 import { png } from './png';
+import { snap } from '../src/gfx/hd/palette';
 
 const OUT = 'public/assets/postavy/poutnik';
 const F = 64, COLS = 8;
@@ -256,7 +257,7 @@ for (const [name, def] of Object.entries(LAYERS)) {
         outline(sheet, ox, oy);
       }
     });
-  writeFileSync(join(OUT, `${name}.png`), png(sheet));
+  writeFileSync(join(OUT, `${name}.png`), png(snap(sheet)));
   const manifest: LayerSheet = { format: 1, image: `${name}.png`, frame: [F, F], anchor: [32, 58], dirs: 4, animations: ANIMS, slot: def.slot, z: def.z };
   writeFileSync(join(OUT, `${name}.json`), JSON.stringify(manifest, null, 1));
 }
