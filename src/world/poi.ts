@@ -827,14 +827,14 @@ class Features {
   private capital(cx: number, cy: number): boolean {
     const L = this.lv(cx, cy);
     // the castle sits north of the town square
-    const kx = cx - 6, ky = cy - 21;
-    if (!this.room(kx - 4, ky - 2, 20, 15, L, 0)) return false;
+    const kx = cx - 6, ky = cy - 22;
+    if (!this.room(kx - 6, ky - 2, 24, 17, L, 0)) return false;
     this.theme = `town|${this.regionOf(cx, cy)?.kind ?? ''}`;
     this.clear(cx, cy, 5);
     const poi = this.addPoi('capital', cx, cy + 6, 24);
-    this.fortress(kx, ky, L);
+    const castleGate = this.fortress(kx, ky, L);
     // the castle avenue runs from the gate down through the square and on out of town
-    for (let y = ky + 13; y <= cy + 22; y++) for (let x = cx - 1; x <= cx; x++) if (this.fits(x, y, 1, 1, L)) { this.w.paving[this.i(x, y)] = Paving.Plaza; this.w.deco[this.i(x, y)] = Deco.None; }
+    for (let y = castleGate.y - 1; y <= cy + 22; y++) for (let x = cx - 1; x <= cx; x++) if (this.fits(x, y, 1, 1, L)) { this.w.paving[this.i(x, y)] = Paving.Plaza; this.w.deco[this.i(x, y)] = Deco.None; }
     this.plaza(cx, cy, 4);
     this.put('fountain', cx - 1, cy, 2, 1);
     // two cobbled market streets cross the avenue; shops line their north side, doors on the street
@@ -895,22 +895,25 @@ class Features {
   private castle(cx: number, cy: number): void {
     const L = this.lv(cx, cy);
     const kx = cx - 6, ky = cy - 6;
-    // the whole walled bailey must fit on one flat step
-    if (!this.room(kx - 4, ky - 2, 20, 15, L, 0)) return;
+    // the keep and most of the bailey must sit on one flat step; the wall follows the ground
+    if (!this.room(kx - 6, ky - 2, 24, 17, L, 0)) return;
     this.theme = `town|${this.regionOf(cx, cy)?.kind ?? ''}`;
-    const poi = this.addPoi('castle', cx, cy, 14);
-    this.fortress(kx, ky, L);
-    this.endpoints.set(poi.id, { x: cx, y: cy + 4 });
+    const poi = this.addPoi('castle', cx, cy + 3, 15);
+    const gout = this.fortress(kx, ky, L);
+    this.endpoints.set(poi.id, gout);
   }
 
   /**
-   * Castle (12x8 at kx, ky) inside a curtain wall with corner towers and a gatehouse, a paved
-   * courtyard with a guardhouse, stables and supplies, and an army camp outside the walls.
+   * Castle (12x8 at kx, ky) inside a great oval curtain wall: stone blocks set along a real curve,
+   * round towers spaced around it, a gate in the south flanked by two towers, a paved way up to
+   * the keep, and market stalls lining the inside of the wall. An army camp waits outside.
+   * Returns the tile just outside the gate.
    */
-  private fortress(kx: number, ky: number, L: number): void {
-    const X0 = kx - 4, X1 = kx + 15, Y0 = ky - 2, Y1 = ky + 12;
-    const gate0 = kx + 4, gate1 = kx + 7;
-    for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) if (this.inb(x, y) && this.w.deco[this.i(x, y)] !== Deco.Peak) this.w.deco[this.i(x, y)] = Deco.None;
+  private fortress(kx: number, ky: number, L: number): Pt {
+    const ccx = kx + 6, ccy = ky + 6.5, rx = 13, ry = 9.5;
+    for (let y = Math.floor(ccy - ry) - 4; y <= ccy + ry + 4; y++)
+      for (let x = Math.floor(ccx - rx) - 4; x <= ccx + rx + 4; x++)
+        if (this.inb(x, y) && this.w.deco[this.i(x, y)] !== Deco.Peak && ((x + 0.5 - ccx) / (rx + 3)) ** 2 + ((y + 0.5 - ccy) / (ry + 3)) ** 2 <= 1) this.w.deco[this.i(x, y)] = Deco.None;
     this.put('castle', kx, ky, 12, 8);
     const at = (kind: StructureKind, x: number, y: number, w = 1, h = 1, theme?: string) => {
       if (!this.fits(x, y, w, h, L)) return false;
@@ -918,59 +921,94 @@ class Features {
       if (theme) st.theme = theme;
       return true;
     };
-    // inside the walls: guardhouse, stables, banners by the keep's gate, supplies
-    at('guardhouse', kx - 3, ky + 9, 3, 2);
-    at('stable', kx + 11, ky + 8, 4, 3);
-    at('banner', kx + 3, ky + 8); at('banner', kx + 8, ky + 8);
-    at('weaponrack', kx + 1, ky + 8);
-    at('wagon', kx + 9, ky + 10, 2, 1);
-    at('barrel', kx + 1, ky + 10); at('crate', kx + 2, ky + 10); at('hay', kx + 10, ky + 8);
-    at('well', kx - 2, ky + 6);
-    // courtyard
-    for (let y = ky + 8; y < Y1; y++) for (let x = kx - 3; x <= kx + 14; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
-    // curtain wall in segments (a gap wherever the ground is not buildable)
-    const run = (cells: Pt[], horiz: boolean) => {
-      let seg: Pt[] = [];
-      const flush = () => {
-        if (seg.length) this.put(horiz ? 'wall' : 'wallv', seg[0].x, seg[0].y, horiz ? seg.length : 1, horiz ? 1 : seg.length, true, 0);
-        seg = [];
-      };
-      for (const c of cells) {
-        if (!this.fits(c.x, c.y, 1, 1, L) && this.w.paving[this.i(c.x, c.y)] !== Paving.Plaza) { flush(); continue; }
-        if (seg.length >= 5) flush();
-        this.w.paving[this.i(c.x, c.y)] = Paving.None;
-        seg.push(c);
-      }
-      flush();
-    };
-    const row = (y: number, a: number, b: number) => { const o: Pt[] = []; for (let x = a; x <= b; x++) o.push({ x, y }); return o; };
-    const col = (x: number, a: number, b: number) => { const o: Pt[] = []; for (let y = a; y <= b; y++) o.push({ x, y }); return o; };
-    run(row(Y0, X0 + 1, X1 - 1), true);
-    run(row(Y1, X0 + 1, gate0 - 2), true);
-    run(row(Y1, gate1 + 2, X1 - 1), true);
-    run(col(X0, Y0 + 1, Y1 - 1), false);
-    run(col(X1, Y0 + 1, Y1 - 1), false);
-    for (const [x, y] of [[X0, Y0], [X1, Y0], [X0, Y1], [X1, Y1], [gate0 - 1, Y1], [gate1 + 1, Y1]]) {
-      this.w.paving[this.i(x, y)] = Paving.None;
-      at('watchtower', x, y);
+    const outline = radialOutline(ccx, ccy, rx, ry, 0, (a) => 1 + 0.025 * Math.sin(3 * a + 1));
+    const P = perimeter(outline);
+    const samples = resample(outline, 5 / 16);
+    let gi = 0;
+    samples.forEach(({ p }, i) => { if (p[1] > samples[gi].p[1]) gi = i; });
+    const gateS = samples[gi].s, gateP = samples[gi].p;
+    const gateHalf = 1.7;
+    // towers: two flanking the gate, the rest evenly round the wall
+    const towerS = [gateS - gateHalf - 0.6, gateS + gateHalf + 0.6];
+    for (let k = 1; k <= 6; k++) towerS.push(gateS + (P * k) / 7);
+    for (const t of towerS) {
+      const q = samples.reduce((b, c) => (arcDist(c.s, ((t % P) + P) % P, P) < arcDist(b.s, ((t % P) + P) % P, P) ? c : b));
+      at('watchtower', Math.floor(q.p[0]), Math.floor(q.p[1]));
     }
-    // the gate passage stays paved
-    for (let x = gate0; x <= gate1; x++) if (this.fits(x, Y1, 1, 1, L)) this.w.paving[this.i(x, Y1)] = Paving.Plaza;
+    const before = this.w.stakes.length;
+    samples.forEach(({ p, s: arc }) => {
+      if (arcDist(arc, gateS, P) < gateHalf) return;
+      if (towerS.some((t) => arcDist(arc, ((t % P) + P) % P, P) < 0.75)) return;
+      const tx = Math.floor(p[0]), ty = Math.floor(p[1]);
+      if (!this.inb(tx, ty, 3)) return;
+      const i = this.i(tx, ty), bb = this.w.biome[i];
+      if (isWaterBiome(bb) || bb === Biome.Mountain || this.w.level[i] !== L || this.w.solid[i]) return;
+      if (this.w.paving[i] && this.w.paving[i] !== Paving.Plaza) return;
+      this.w.paving[i] = Paving.None;
+      this.w.stakes.push([p[0], p[1], StakeKind.Stone, Math.floor(hash2(Math.round(p[0] * 16), Math.round(p[1] * 16), this.w.seed, 150) * 64), 0]);
+    });
+    for (let k = before; k < this.w.stakes.length; k++) {
+      const i = this.i(Math.floor(this.w.stakes[k][0]), Math.floor(this.w.stakes[k][1]));
+      this.w.solid[i] = 1;
+    }
+    const inner = (x: number, y: number, k: number) => ((x + 0.5 - ccx) / (rx * k)) ** 2 + ((y + 0.5 - ccy) / (ry * k)) ** 2 <= 1;
+    // the way from the gate up to the keep, and a cobbled forecourt before it
+    const gx = Math.floor(gateP[0]);
+    for (let y = ky + 8; y <= Math.floor(gateP[1]) + 1; y++) for (let x = gx - 1; x <= gx; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
+    for (let y = ky + 8; y <= ky + 9; y++) for (let x = kx + 1; x <= kx + 10; x++) if (this.fits(x, y, 1, 1, L)) this.w.paving[this.i(x, y)] = Paving.Plaza;
+    at('banner', kx + 3, ky + 8); at('banner', kx + 8, ky + 8);
+    // the bailey: guardhouse, stables, well, smithy corner, supplies
+    const scatter = (kind: StructureKind, w: number, h: number, theme?: string) => {
+      for (let t = 0; t < 150; t++) {
+        const x = Math.round(ccx + (this.rnd() * 2 - 1) * rx * 0.8), y = Math.round(ccy + (this.rnd() * 2 - 1) * ry * 0.8);
+        if (!inner(x, y, 0.8) || !inner(x + w - 1, y + h - 1, 0.8)) continue;
+        if (Math.abs(x + w / 2 - gateP[0]) < 2 + w / 2 && y > ky + 7) continue;
+        if (at(kind, x, y, w, h, theme)) return true;
+      }
+      return false;
+    };
+    scatter('guardhouse', 3, 2); scatter('stable', 4, 3); scatter('well', 1, 1); scatter('weaponrack', 1, 1); scatter('weaponrack', 1, 1);
+    scatter('wagon', 2, 1); scatter('hay', 1, 1); scatter('woodpile', 1, 1); scatter('target', 1, 1); scatter('fountain', 2, 1);
+    // market stalls along the inside of the wall, with goods and barrels between them
+    let last = -99;
+    const ring = resample(radialOutline(ccx, ccy, rx - 1.6, ry - 1.5, 0, () => 1), 0.5);
+    for (const { p, s: arc } of ring) {
+      const ang = Math.atan2(p[1] - ccy, p[0] - ccx);
+      if (Math.sin(ang) < -0.35) continue; // not behind the keep
+      if (arc - last < 2.2) continue;
+      const x = Math.floor(p[0]), y = Math.floor(p[1]);
+      if (Math.abs(x + 0.5 - gateP[0]) < 2.5 && y > ccy) continue; // keep the gate clear
+      if (at('stall', x, y)) {
+        last = arc;
+        const side = this.rnd();
+        if (side < 0.5) at(this.rnd() < 0.5 ? 'barrel' : 'crate', x + (x < ccx ? 1 : -1), y);
+      }
+    }
+    // trodden ground inside where people walk
+    for (let y = Math.floor(ccy - ry); y <= ccy + ry; y++) for (let x = Math.floor(ccx - rx); x <= ccx + rx; x++)
+      if (inner(x, y, 0.88) && this.fits(x, y, 1, 1, L) && hash2(x, y, this.w.seed, 151) < 0.35) this.w.paving[this.i(x, y)] = Paving.Yard;
+    const gout = { x: gx, y: Math.floor(gateP[1]) + 2 };
+    // an open approach in front of the gate
+    for (let y = gout.y - 1; y <= gout.y + 6; y++) for (let x = gx - 5; x <= gx + 5; x++) if (this.inb(x, y) && this.w.deco[this.i(x, y)] !== Deco.Peak) this.w.deco[this.i(x, y)] = Deco.None;
     // supply wagons waiting outside the gate
-    at('wagon', gate0 - 4, Y1 + 2, 2, 1); at('crate', gate0 - 2, Y1 + 2); at('barrel', gate0 - 2, Y1 + 3);
-    at('wagon', gate1 + 3, Y1 + 2, 2, 1); at('hay', gate1 + 2, Y1 + 3);
-    // army camp on whichever side has room: rows of tents, a fire, weapons and archery targets
+    at('wagon', gx - 5, gout.y, 2, 1); at('crate', gx - 3, gout.y); at('barrel', gx - 3, gout.y + 1);
+    at('wagon', gx + 3, gout.y, 2, 1); at('hay', gx + 2, gout.y + 1);
+    // army camp on whichever side has room
+    const X0 = Math.floor(ccx - rx) - 1, X1 = Math.ceil(ccx + rx) + 1;
     const free = (x0: number) => { let n = 0; for (let y = ky; y < ky + 11; y++) for (let x = x0; x < x0 + 8; x++) if (this.inb(x, y, 3) && this.fits(x, y, 1, 1, L)) n++; return n; };
-    const left = X0 - 10, right = X1 + 2;
+    const left = X0 - 9, right = X1 + 1;
     const fl = free(left), fr = free(right);
-    if (Math.max(fl, fr) < 55) return;
-    const ox = fl >= fr ? left : right, oy = ky;
-    for (let y = oy; y < oy + 11; y++) for (let x = ox; x < ox + 8; x++) if (this.inb(x, y) && this.w.deco[this.i(x, y)] !== Deco.Peak) this.w.deco[this.i(x, y)] = Deco.None;
-    for (const [dx, dy] of [[1, 0], [4, 0], [1, 3], [4, 3]]) at('tent', ox + dx, oy + dy, 2, 1, 'military');
-    at('campfire', ox + 3, oy + 6);
-    at('weaponrack', ox + 6, oy + 1); at('banner', ox + 7, oy + 4); at('woodpile', ox + 6, oy + 6); at('barrel', ox + 1, oy + 6);
-    for (const dx of [1, 3, 5]) at('target', ox + dx, oy + 9);
+    if (Math.max(fl, fr) >= 55) {
+      const ox = fl >= fr ? left : right, oy = ky;
+      for (let y = oy; y < oy + 11; y++) for (let x = ox; x < ox + 8; x++) if (this.inb(x, y) && this.w.deco[this.i(x, y)] !== Deco.Peak) this.w.deco[this.i(x, y)] = Deco.None;
+      for (const [dx, dy] of [[1, 0], [4, 0], [1, 3], [4, 3]]) at('tent', ox + dx, oy + dy, 2, 1, 'military');
+      at('campfire', ox + 3, oy + 6);
+      at('weaponrack', ox + 6, oy + 1); at('banner', ox + 7, oy + 4); at('woodpile', ox + 6, oy + 6); at('barrel', ox + 1, oy + 6);
+      for (const dx of [1, 3, 5]) at('target', ox + dx, oy + 9);
+    }
+    return gout;
   }
+
 
   private ports(n: number): void {
     let made = 0;
@@ -1398,6 +1436,38 @@ class Features {
       }
     }
     if (!reach().has(this.i(gin.x, gin.y))) { this.undoCamp(before, wallTiles); return false; }
+    const pathTiles: number[] = [];
+    // a trodden path leads away from the gate, through any undergrowth, until it meets open ground
+    for (let d = 2; d <= 12; d++) {
+      const t = { x: Math.floor(gateP[0] + ux * d), y: Math.floor(gateP[1] + uy * d) };
+      if (!this.inb(t.x, t.y, 3)) break;
+      const i = this.i(t.x, t.y);
+      if (this.w.level[i] !== L || isWaterBiome(this.w.biome[i]) || this.w.solid[i] || this.w.biome[i] === Biome.Mountain) break;
+      if (this.w.paving[i]) break;
+      let open = 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const j = this.i(t.x + dx, t.y + dy); if (!isBlockingDeco(this.w.deco[j]) && !this.w.solid[j]) open++; }
+      if (isBlockingDeco(this.w.deco[i])) this.w.deco[i] = Deco.None;
+      // also clear the side tile so the path can be walked diagonally
+      for (const [dx, dy] of [[Math.sign(uy) || 1, 0], [0, Math.sign(ux) || 1]]) { const j = this.i(t.x + dx, t.y + dy); if (isBlockingDeco(this.w.deco[j])) this.w.deco[j] = Deco.None; }
+      if (d > 3) { this.w.paving[i] = Paving.Path; pathTiles.push(i); }
+      if (d > 6 && open >= 4) break;
+    }
+    // from inside, you must be able to walk well away from the camp, or it is no camp at all
+    {
+      const seen = new Set<number>([this.i(gin.x, gin.y)]);
+      const st = [gin];
+      let out = false;
+      while (st.length && !out) {
+        const c = st.pop()!;
+        if (Math.hypot(c.x + 0.5 - cx, c.y + 0.5 - cy) > size * 1.7 + 6) out = true;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const nx = c.x + dx, ny = c.y + dy, k = this.i(nx, ny);
+          if (seen.has(k) || Math.hypot(nx + 0.5 - cx, ny + 0.5 - cy) > size * 1.7 + 9 || !canStep8(this.w, c.x, c.y, nx, ny)) continue;
+          seen.add(k); st.push({ x: nx, y: ny });
+        }
+      }
+      if (!out) { this.undoCamp(before, wallTiles); for (const i of pathTiles) this.w.paving[i] = Paving.None; return false; }
+    }
     // stakes standing on a tile that had to be opened for the gate are taken down
     for (let k = this.w.stakes.length - 1; k >= before; k--) {
       const st = this.w.stakes[k];
@@ -1501,7 +1571,9 @@ class Features {
     // the gate itself: an arch when it faces north or south, posts and torches otherwise
     const southish = Math.abs(uy) > 0.7;
     const gt = { x: Math.floor(gateP[0]), y: Math.floor(gateP[1]) };
-    if (arch !== 'makeshift' && arch !== 'horseshoe' && southish && uy > 0) { const g = this.put('gatearch', gt.x - 1, gt.y, 3, 1, false, 0); g.theme = 'bandit'; }
+    const archFree = [-1, 0, 1].every((dx) => !this.w.solid[this.i(gt.x + dx, gt.y)] || wallTiles.includes(this.i(gt.x + dx, gt.y)))
+      && !this.w.structures.some((q) => q.y <= gt.y && q.y + q.h > gt.y && q.x <= gt.x + 1 && q.x + q.w > gt.x - 1);
+    if (arch !== 'makeshift' && arch !== 'horseshoe' && southish && uy > 0 && archFree) { const g = this.put('gatearch', gt.x - 1, gt.y, 3, 1, false, 0); g.theme = 'bandit'; }
     for (const side of [-1, 1]) {
       const t = { x: Math.round(gateP[0] + ux * 1.2 - uy * side * 1.6 - 0.5), y: Math.round(gateP[1] + uy * 1.2 + ux * side * 1.6 - 0.5) };
       if (this.fits(t.x, t.y, 1, 1, L) && !this.w.solid[this.i(t.x, t.y)]) this.put('torch', t.x, t.y, 1, 1);

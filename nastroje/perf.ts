@@ -11,7 +11,9 @@ let t = performance.now();
 const nature = new NatureSprites();
 const tNature = performance.now() - t;
 const buildings = new BuildingSprites();
-const cx0 = Math.floor(w.start.x / CHUNK), cy0 = Math.floor(w.start.y / CHUNK);
+// a chunk with a bandit camp and one with a castle wall: the busiest kind of ground
+const camp = w.pois.find((p) => p.kind === 'camp')!;
+const cx0 = Math.floor(camp.x / CHUNK), cy0 = Math.floor(camp.y / CHUNK);
 const times: number[] = [];
 for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
   t = performance.now();

@@ -157,3 +157,15 @@ Název: **Wyrmhollow** (česky Dračí sluj).
 - **Pohyb do 8 směrů:** šikmé kroky (bez řezání rohů přes stromy, zdi a srázy, krok je √2 delší),
   klávesnice kombinuje dvě šipky a u překážky po ní klouže; ťuknutí/kliknutí hledá trasu A* v 8 směrech
   s malou cenou za zatáčku → přímá cesta s co nejméně zlomy. Vesničané zatím chodí ve 4 směrech.
+- **Zakřivená opevnění (`world.stakes`):** palisády a hradby se nestaví z dlaždicových dílů. Obvod je křivka
+  nebo polygon (`src/world/curves.ts`), po něm se po 3 px (kámen po 5 px) rozmístí jednotlivé kůly/bloky;
+  každý je samostatný sprite s vlastní výškou, šířkou a barvou, řazený do hloubky, se stínem. Kolize = dlaždice
+  pod patou kůlu. Spadlé a nakloněné kůly u poškozených úseků.
+- **Banditské tábory:** archetypy kruh, ovál, protáhlý, organický, podkova, polygon, poškozený, provizorní
+  a „u překážky“ (útes, voda, skála nahradí část palisády). Účel (nájezdníci, pašeráci, lovci, válečná družina)
+  určuje vybavení. Ohniště, velitelský stan, věž, stany 1–2 dlaždice, sedátka, zásoby, klece, sušáky, přístřešky,
+  pracovní stoly… se rozmísťují podle tvaru; každé umístění ověřuje průchodnost (brána → ohniště, truhly, vchody
+  stanů). Brána míří k nejbližší cestě, vyšlapaná pěšina ven, uvnitř nepravidelně ušlapaná zem.
+  Tábor, ze kterého se nedá vyjít, se nevytvoří.
+- **Hrad:** velké oválné kamenné hradby po křivce, 6 věží + 2 u brány, stánky podél vnitřní strany hradeb,
+  nádvoří se strážnicí, stájemi, studnou a kašnou, vojenský tábor venku.

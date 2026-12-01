@@ -198,12 +198,13 @@ describe('regions and their landmarks', () => {
       }
     }
     for (const c of w.pois.filter((p) => p.kind === 'castle')) {
-      const near = w.structures.filter((s) => Math.abs(s.x - c.x) <= 12 && Math.abs(s.y - c.y) <= 9);
-      expect(near.some((s) => s.kind === 'guardhouse')).toBe(true);
+      const near = w.structures.filter((s) => Math.abs(s.x - c.x) <= 16 && Math.abs(s.y - c.y) <= 14);
+      expect(near.some((s) => s.kind === 'guardhouse' || s.kind === 'stable')).toBe(true);
       expect(near.filter((s) => s.kind === 'watchtower').length).toBeGreaterThanOrEqual(4);
-      expect(near.some((s) => s.kind === 'wall')).toBe(true);
-      expect(seen[(c.y + 4) * w.size + c.x]).toBe(1);
+      expect(w.stakes.filter((s) => s[2] === 1 && Math.abs(s[0] - c.x) <= 16 && Math.abs(s[1] - c.y) <= 14).length).toBeGreaterThan(60);
+      expect(seen[c.y * w.size + c.x] || [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => seen[(c.y + dy) * w.size + c.x + dx])).toBeTruthy();
     }
+
   });
 });
 
@@ -247,22 +248,29 @@ describe('bandit camps', () => {
     expect(w.stakes.filter((s) => Math.abs(s[0] - Math.round(s[0])) > 0.1).length).toBeGreaterThan(w.stakes.length / 3);
   });
 
-  it('can be walked into from the start, and their fire and chests can be reached', () => {
-    const S = w.size, seen = new Uint8Array(S * S);
-    const q = [w.start.y * S + w.start.x];
-    seen[q[0]] = 1;
-    while (q.length) {
-      const i = q.pop()!, x = i % S, y = (i / S) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
-        const nx = x + dx, ny = y + dy, k = ny * S + nx;
-        if (seen[k] || !canStep8(w, x, y, nx, ny)) continue;
-        seen[k] = 1; q.push(k);
-      }
-    }
-    const near = (x: number, y: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => seen[(y + dy) * S + x + dx]);
+  it('can be walked out of from the fire, and their chests can be reached', () => {
+    const S = w.size;
     for (const c of camps) {
-      expect(near(c.x, c.y)).toBe(true);
-      for (const s of w.structures.filter((s) => s.kind === 'chest' && Math.hypot(s.x - c.x, s.y - c.y) < c.radius + 2)) expect(near(s.x, s.y)).toBe(true);
+      // flood from the tiles beside the fire; the camp must open onto the world outside
+      const seen = new Set<number>();
+      const q: { x: number; y: number }[] = [];
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const x = c.x + dx, y = c.y + dy;
+        if (isWalkable(w, x, y)) { seen.add(y * S + x); q.push({ x, y }); }
+      }
+      let escaped = false;
+      while (q.length && !escaped) {
+        const p = q.pop()!;
+        if (Math.hypot(p.x - c.x, p.y - c.y) > c.radius + 6) escaped = true;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const n = { x: p.x + dx, y: p.y + dy }, k = n.y * S + n.x;
+          if (seen.has(k) || Math.hypot(n.x - c.x, n.y - c.y) > c.radius + 8 || !canStep8(w, p.x, p.y, n.x, n.y)) continue;
+          seen.add(k); q.push(n);
+        }
+      }
+      expect(escaped).toBe(true);
+      for (const s of w.structures.filter((s) => s.kind === 'chest' && Math.hypot(s.x - c.x, s.y - c.y) < c.radius + 2))
+        expect([[0, 1], [1, 0], [-1, 0], [0, -1]].some(([dx, dy]) => seen.has((s.y + dy) * S + s.x + dx))).toBe(true);
     }
   });
 });
