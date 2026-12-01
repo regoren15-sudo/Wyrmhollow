@@ -36,3 +36,6 @@
   Import: `python3 scripts/import_sprite.py zdroj.png cíl.png --width W --canvas WxH --anchor x,y`
   (odstraní pozadí, zmenší, převede do palety, obrys, kotva). Zdroje do `mapa/zdroje/`. Postup a šablona zadání: `docs/obrazove-assety.md`.
   Srovnávací scéna `/nastroje/dum32.html`: parcela 2 načte `public/assets/test/dum-ext.png`.
+- **Interaktivní budovy a předměty (návrh, čeká na rozhodnutí):** architektura `docs/interaktivni-objekty.md`
+  (definice → instance → stav → zobrazení, interiéry na stejné mapě se skrýváním střech, hranové stěny, světelná mapa,
+  rozdílové ukládání), technická specifikace assetů `docs/specifikace-assetu.md` (vrstvy budov, sockety, manifesty, stavy).
