@@ -251,3 +251,13 @@ export function canStep(w: World, x: number, y: number, nx: number, ny: number):
   if (Math.abs(a - b) > 1) return false;
   return rampAt(w, x, y) || rampAt(w, nx, ny);
 }
+
+/**
+ * Can you step from (x, y) to a neighbour in any of the 8 directions? A diagonal step needs both
+ * tiles it squeezes past to be open too, so nobody cuts corners through trees, walls or cliffs.
+ */
+export function canStep8(w: World, x: number, y: number, nx: number, ny: number): boolean {
+  if (nx === x || ny === y) return canStep(w, x, y, nx, ny);
+  return canStep(w, x, y, nx, ny) && canStep(w, x, y, nx, y) && canStep(w, x, y, x, ny)
+    && canStep(w, nx, y, nx, ny) && canStep(w, x, ny, nx, ny);
+}

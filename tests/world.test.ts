@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateWorld, reachable } from '../src/world/generator';
 import { findPath } from '../src/world/pathfind';
 import { Paving } from '../src/world/types';
-import { Biome, canStep, isWalkable } from '../src/world/types';
+import { Biome, canStep, canStep8, isWalkable } from '../src/world/types';
 
 describe('world generator', () => {
   const w = generateWorld(1234, 256);
@@ -98,6 +98,16 @@ describe('pathfinding', () => {
     for (const p of path) {
       expect(Math.abs(p.x - prev.x) + Math.abs(p.y - prev.y)).toBe(1);
       expect(canStep(w, prev.x, prev.y, p.x, p.y)).toBe(true);
+      prev = p;
+    }
+    // in 8 directions the route is never longer, every step is a legal diagonal or straight one
+    const path8 = findPath(w, w.start, goal, 6000, true)!;
+    expect(path8.at(-1)).toEqual(goal);
+    expect(path8.length).toBeLessThanOrEqual(path.length);
+    prev = w.start;
+    for (const p of path8) {
+      expect(Math.max(Math.abs(p.x - prev.x), Math.abs(p.y - prev.y))).toBe(1);
+      expect(canStep8(w, prev.x, prev.y, p.x, p.y)).toBe(true);
       prev = p;
     }
   });

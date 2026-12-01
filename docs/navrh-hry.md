@@ -154,3 +154,6 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   (smíšené zboží, zbrojíř, zbraně, alchymista, pekárna, řezník, krejčí, klenotník, knihy, bylinkářka, lukař),
   každý s vlastním vývěsním štítem, výlohou a markýzou. Struktury nesou `trade` pro budoucí obchodování;
   u dveří panel ukáže název podniku.
+- **Pohyb do 8 směrů:** šikmé kroky (bez řezání rohů přes stromy, zdi a srázy, krok je √2 delší),
+  klávesnice kombinuje dvě šipky a u překážky po ní klouže; ťuknutí/kliknutí hledá trasu A* v 8 směrech
+  s malou cenou za zatáčku → přímá cesta s co nejméně zlomy. Vesničané zatím chodí ve 4 směrech.

@@ -5,6 +5,7 @@ import { BuildingSprites } from '../gfx/buildings';
 import { GradeFX, gradeAt } from './GradeFX';
 import { CHUNK, CHUNK_PX, ChunkLights, TILE, chunkLights, renderChunk, sunPhase } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
+import { canStep8 } from '../world/types';
 import { Biome, Deco, World, biomeAt, canStep, decoAt } from '../world/types';
 import { input, Dir } from './input';
 import { Ambient } from './Ambient';
@@ -137,7 +138,7 @@ export class WorldScene extends Phaser.Scene {
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p.getDistance() > 12) return; // was a drag
       const tx = Math.floor(p.worldX / TILE), ty = Math.floor(p.worldY / TILE);
-      const route = findPath(this.world, this.moving ? this.nextTile() : this.tile, { x: tx, y: ty });
+      const route = findPath(this.world, this.moving ? this.nextTile() : this.tile, { x: tx, y: ty }, 12000, true);
       if (!route) { this.flashMarker(tx, ty, 0xe04848); return; }
       this.path = route;
       this.flashMarker(tx, ty, 0xfad25a);
@@ -150,6 +151,7 @@ export class WorldScene extends Phaser.Scene {
       (window as unknown as { __wyrm: unknown }).__wyrm = {
         teleport: (x: number, y: number) => { this.path = []; this.tile = { x, y }; this.hero.setPosition(x * TILE + 8, y * TILE + 8); this.emitMove(); },
         pois: () => this.world.pois.map((p) => [p.x, p.y + 2]),
+        tile: () => [this.tile.x, this.tile.y],
         // where the hero lands on screen (device pixels from the centre): for jitter measurements
         heroOnScreen: () => {
           const c = this.cameras.main;
@@ -199,13 +201,16 @@ export class WorldScene extends Phaser.Scene {
     this.tweens.add({ targets: g, alpha: 0, delay: 500, duration: 400 });
   }
 
-  private heldDir(): Dir | null {
+  /** Keyboard (and d-pad) direction as a step, diagonals included when two keys are held. */
+  private heldStep(): Pt | null {
     const k = this.keys;
-    if (k.UP.isDown || k.W.isDown) return 'up';
-    if (k.DOWN.isDown || k.S.isDown) return 'down';
-    if (k.LEFT.isDown || k.A.isDown) return 'left';
-    if (k.RIGHT.isDown || k.D.isDown) return 'right';
-    return input.held;
+    let x = 0, y = 0;
+    if (k.UP.isDown || k.W.isDown) y -= 1;
+    if (k.DOWN.isDown || k.S.isDown) y += 1;
+    if (k.LEFT.isDown || k.A.isDown) x -= 1;
+    if (k.RIGHT.isDown || k.D.isDown) x += 1;
+    if (!x && !y && input.held) return DIRS[input.held];
+    return x || y ? { x, y } : null;
   }
 
   update(time: number, delta: number): void {
@@ -241,37 +246,47 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private tryStep(): void {
-    let dir = this.heldDir();
-    if (dir) this.path = [];
+    let step = this.heldStep();
+    const fromKeys = !!step;
+    if (step) this.path = [];
     else if (this.path.length) {
       const n = this.path[0];
-      dir = n.x > this.tile.x ? 'right' : n.x < this.tile.x ? 'left' : n.y > this.tile.y ? 'down' : 'up';
+      step = { x: Math.sign(n.x - this.tile.x), y: Math.sign(n.y - this.tile.y) };
     }
-    if (!dir) {
+    if (!step) {
       this.hero.anims.stop();
       this.hero.setFrame(DIR_ROW[this.facing] * 3);
       return;
     }
+    // facing: sideways when moving diagonally, it reads best with four-way sprites
+    const dir: Dir = step.x > 0 ? 'right' : step.x < 0 ? 'left' : step.y > 0 ? 'down' : 'up';
     this.facing = dir;
-    const d = DIRS[dir];
-    const nx = this.tile.x + d.x, ny = this.tile.y + d.y;
-    if (!canStep(this.world, this.tile.x, this.tile.y, nx, ny)) {
-      this.path = [];
-      this.hero.anims.stop();
-      this.hero.setFrame(DIR_ROW[dir] * 3);
-      return;
+    let nx = this.tile.x + step.x, ny = this.tile.y + step.y;
+    if (!canStep8(this.world, this.tile.x, this.tile.y, nx, ny)) {
+      // holding a diagonal against an obstacle: slide along it
+      const slide = fromKeys && step.x && step.y
+        ? [{ x: step.x, y: 0 }, { x: 0, y: step.y }].find((s) => canStep(this.world, this.tile.x, this.tile.y, this.tile.x + s.x, this.tile.y + s.y))
+        : undefined;
+      if (!slide) {
+        this.path = [];
+        this.hero.anims.stop();
+        this.hero.setFrame(DIR_ROW[dir] * 3);
+        return;
+      }
+      step = slide; nx = this.tile.x + step.x; ny = this.tile.y + step.y;
     }
     if (this.path.length) this.path.shift();
     this.moving = true;
     this.hero.anims.play(`walk-${dir}`, true);
     const b = biomeAt(this.world, nx, ny);
     const slow = b === Biome.Swamp || b === Biome.Snow || b === Biome.Desert || b === Biome.Ford;
+    const diag = step.x !== 0 && step.y !== 0;
     this.ambient.footstep(this.hero.x, this.hero.y);
     this.tweens.add({
       targets: this.hero,
       x: nx * TILE + 8,
       y: ny * TILE + 8,
-      duration: (this.keys.SHIFT.isDown || input.run ? RUN_MS : STEP_MS) * (slow ? 1.5 : 1),
+      duration: (this.keys.SHIFT.isDown || input.run ? RUN_MS : STEP_MS) * (slow ? 1.5 : 1) * (diag ? Math.SQRT2 : 1),
       onComplete: () => {
         this.tile = { x: nx, y: ny };
         this.moving = false;
