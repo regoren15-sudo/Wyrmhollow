@@ -305,3 +305,21 @@ export type EditorStrings = (typeof EDITOR)['cs'];
 export function ed(): EditorStrings {
   return EDITOR[lang];
 }
+
+// ------------------------------------------------------------------ 32 px sample scene (developer tool)
+const SAMPLE = {
+  cs: {
+    title: 'Ukázka 32×32',
+    loading: 'Připravuji ukázkovou scénu…',
+    help: 'WASD / šipky = chůze (Shift = běh) · klik = jdi sem · 1 kápě/helma · 2 štít · 3 meč · 4 plášť · 5 zbroj · G barvy',
+    info: (z: number, t: string) => `Dlaždice 32×32 · postava 24×44 · zvětšení ×${z} · ${t}`,
+  },
+  en: {
+    title: '32×32 sample',
+    loading: 'Preparing the sample scene…',
+    help: 'WASD / arrows = walk (Shift = run) · click = go here · 1 hood/helmet · 2 shield · 3 sword · 4 cloak · 5 armour · G colours',
+    info: (z: number, t: string) => `Tiles 32×32 · figure 24×44 · zoom ×${z} · ${t}`,
+  },
+};
+/** Texts of the 32 px sample scene (a developer tool). */
+export function sampleText(): (typeof SAMPLE)['cs'] { return SAMPLE[lang]; }

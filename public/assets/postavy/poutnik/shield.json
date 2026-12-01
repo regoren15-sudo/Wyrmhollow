@@ -1,0 +1,32 @@
+{
+ "format": 1,
+ "image": "shield.png",
+ "frame": [
+  64,
+  64
+ ],
+ "anchor": [
+  32,
+  58
+ ],
+ "dirs": 4,
+ "animations": {
+  "idle": {
+   "row": 0,
+   "frames": 4,
+   "fps": 3
+  },
+  "walk": {
+   "row": 4,
+   "frames": 8,
+   "fps": 10
+  }
+ },
+ "slot": "off-hand",
+ "z": {
+  "s": 26,
+  "n": 26,
+  "w": 27,
+  "e": 4
+ }
+}

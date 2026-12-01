@@ -138,6 +138,70 @@ const SHUTTERS: RGB3[] = [[82, 105, 74], [70, 90, 150], [150, 60, 50], [120, 84,
 
 export interface Style { base: string; region: string; snow: boolean }
 
+/**
+ * Sizes of things measured against a person, in logical units. Each is judged on its own (a door
+ * must let a person through, a window sill sits at the waist, a fence reaches the chest), not by
+ * scaling everything with one factor.
+ */
+export interface Proportions {
+  name: string;
+  /** Height of a grown person. */
+  person: number;
+  /** Ground-floor wall: base height and random extra; two storeys. */
+  storey: [number, number]; storey2: number;
+  /** Doors (w, h); a side door of a lean-to is this wide. */
+  door: [number, number]; doorSide: number;
+  /** Windows (w, h) small and big, sill heights on the ground and upper floor. */
+  win: [number, number]; winBig: [number, number]; sill: number; sill2: number;
+  /** House width (min, max, + per size class min, + per size class max) and depth (min, max, + per size). */
+  houseW: [number, number, number, number]; houseD: [number, number, number];
+  /** Wings: width min, max; depth min, max. */
+  wing: [number, number, number, number];
+  /** Lean-to: width min, max; wall height. */
+  lean: [number, number, number];
+  /** Porch: post height, width, depth. Balcony floor height. */
+  porch: [number, number, number]; balcony: number;
+  /** Inn and shop footprints (w min, max, d min, max); shop window (sill, height); awning height; sign height. */
+  inn: [number, number, number, number]; shop: [number, number, number, number]; shopWin: [number, number]; awning: number; sign: number;
+  /** Smithy: w min, max, d min, max, wall height; forge shed width min, max, height. */
+  smithy: [number, number, number, number, number]; forgeShed: [number, number, number];
+  /** Roof overhang min, max. */
+  over: [number, number];
+  /** Fence post height; well (curb radius, curb height, post height); barrel (diameter, height); crate (side, height); table height. */
+  fence: number; well: [number, number, number]; barrel: [number, number]; crate: [number, number]; table: number;
+}
+
+/** The sizes the world was built with so far: a 16-unit person, compact houses. */
+export const CLASSIC: Proportions = {
+  name: 'classic', person: 16, storey: [20, 2], storey2: 34, door: [9, 16], doorSide: 8,
+  win: [6, 8], winBig: [8, 9], sill: 6, sill2: 22,
+  houseW: [34, 40, 4, 8], houseD: [24, 28, 2], wing: [18, 26, 18, 30], lean: [12, 18, 16],
+  porch: [15, 19, 8], balcony: 18,
+  inn: [50, 64, 30, 38], shop: [40, 52, 26, 32], shopWin: [3, 11], awning: 18, sign: 16,
+  smithy: [30, 38, 24, 30, 24], forgeShed: [20, 26, 17], over: [4, 6],
+  fence: 10.5, well: [7, 7, 19], barrel: [8, 9], crate: [9, 7], table: 7,
+};
+
+/**
+ * Variant A (art at 32 px per tile, a person of 24×44 px = 22 units, about 1.4 tiles): taller
+ * storeys and doors a person walks through upright, windows with the sill at the waist, cottages of
+ * 3.5–5.5 tiles, a fence to the chest, barrels and tables to the waist.
+ */
+export const PROPORTIONS_A: Proportions = {
+  name: 'A', person: 22, storey: [30, 3], storey2: 54, door: [13, 26], doorSide: 11,
+  win: [8, 11], winBig: [10, 12], sill: 9, sill2: 38,
+  houseW: [56, 66, 6, 10], houseD: [38, 44, 3], wing: [30, 40, 28, 44], lean: [18, 26, 24],
+  porch: [24, 28, 11], balcony: 30,
+  inn: [84, 104, 46, 56], shop: [64, 82, 40, 48], shopWin: [5, 16], awning: 27, sign: 26,
+  smithy: [48, 60, 38, 46, 32], forgeShed: [30, 38, 25], over: [5, 8],
+  fence: 15, well: [9, 10, 28], barrel: [10, 12], crate: [10, 9], table: 10,
+};
+
+let P: Proportions = CLASSIC;
+/** Choose the proportions new designs are made with. */
+export function setProportions(p: Proportions): void { P = p; }
+export const proportions = (): Proportions => P;
+
 function materials(r: Rnd, st: Style): { wall: WallMat; wallTint: RGB3; roof: RoofMat; roofTint: RGB3 } {
   const reg = st.base !== 'desert' ? REGION[st.region] : undefined;
   const local = !!reg && r() < 0.75;
@@ -205,76 +269,77 @@ export function design(r: Rnd, kind: Kind, st: Style, opts: DesignOpts = {}): Mo
   const roofOf = (v: Vol, kindR?: RoofKind, rise?: number, mat = m0.roof, tint = m0.roofTint): Roof => {
     const k = kindR ?? (flat ? 'flat' : pick(r, ['gable', 'gable', 'hip', 'gable'] as RoofKind[]));
     const span = k === 'shed' ? v.d : gableAxis(v) === 0 ? v.d : v.w;
-    return { kind: k, axis: k === 'shed' ? 0 : gableAxis(v), rise: k === 'flat' ? 0 : rise ?? Math.round(span * (0.32 + r() * 0.2)), over: k === 'flat' ? 0 : ri(r, 4, 6), mat: k === 'flat' ? 'flat' : mat, tint };
+    return { kind: k, axis: k === 'shed' ? 0 : gableAxis(v), rise: k === 'flat' ? 0 : rise ?? Math.round(span * (0.32 + r() * 0.2)), over: k === 'flat' ? 0 : ri(r, P.over[0], P.over[1]), mat: k === 'flat' ? 'flat' : mat, tint };
   };
   const shutter = r() < 0.55 ? pick(r, SHUTTERS) : undefined;
   const size = opts.size ?? 1;
 
   const house = (floors: number, plan: string, w: number, d: number) => {
-    const h = floors === 2 ? 34 : 20 + ri(r, 0, 2);
+    const h = floors === 2 ? P.storey2 : P.storey[0] + ri(r, 0, P.storey[1]);
     const main: Vol = { x: 0, y: 0, z: 0, w, d, h, wall: opts.wall ?? m0.wall, tint: m0.wallTint, roof: null };
     main.roof = roofOf(main);
     vols.push(main);
     // wings: L, T, U plans; the wing's ridge runs the other way and it is often a floor lower
-    const wingH = r() < 0.5 ? h : 20;
+    const wingH = r() < 0.5 ? h : P.storey[0];
     const wing = (x: number, y: number, ww: number, dd: number): number => {
       const v: Vol = { x, y, z: 0, w: ww, d: dd, h: wingH, wall: r() < 0.8 ? main.wall : pick(r, ['stone', 'plank', 'timber'] as WallMat[]), tint: main.tint, roof: null };
       v.roof = roofOf(v, flat ? 'flat' : r() < 0.75 ? 'gable' : 'hip');
       vols.push(v);
       return vols.length - 1;
     };
-    const ww = ri(r, 18, 26), wd = ri(r, 18, 30);
-    let doorVol = 0, doorFace = 0, doorU = ri(r, 6, Math.max(7, w - 16));
+    const ww = ri(r, P.wing[0], P.wing[1]), wd = ri(r, P.wing[2], P.wing[3]);
+    const DW = P.door[0], DH = P.door[1];
+    let doorVol = 0, doorFace = 0, doorU = ri(r, 6, Math.max(7, w - DW - 7));
     const skip: Record<string, [number, number][]> = {};
     if (plan === 'L' || plan === 'U') {
       const left = plan === 'U' || r() < 0.5;
       const a = wing(left ? 0 : w - ww, d - 2, ww, wd);
       skip['0:0'] = [[left ? 0 : w - ww, left ? ww : w]];
-      if (plan === 'U') { wing(w - ww, d - 2, ww, ri(r, 16, wd)); skip['0:0'].push([w - ww, w]); }
+      if (plan === 'U') { wing(w - ww, d - 2, ww, ri(r, P.wing[2] - 2, wd)); skip['0:0'].push([w - ww, w]); }
       // the door in the inner corner
-      doorU = left ? ww + ri(r, 2, Math.max(3, w - ww - (plan === 'U' ? ww : 0) - 12)) : ri(r, 3, Math.max(4, w - ww - 12));
+      doorU = left ? ww + ri(r, 2, Math.max(3, w - ww - (plan === 'U' ? ww : 0) - DW - 3)) : ri(r, 3, Math.max(4, w - ww - DW - 3));
       void a;
     } else if (plan === 'T') {
       const back = r() < 0.5;
       const x = ri(r, 4, Math.max(5, w - ww - 4));
       wing(x, back ? -wd + 2 : d - 2, ww, wd);
-      if (!back) { doorVol = vols.length - 1; doorFace = 0; doorU = ri(r, 4, Math.max(5, ww - 12)); }
+      if (!back) { doorVol = vols.length - 1; doorFace = 0; doorU = ri(r, 4, Math.max(5, ww - DW - 3)); }
     }
     // a lean-to shed on one end
     if (!opts.simple && r() < 0.3) {
-      const east = r() < 0.5, lw = ri(r, 12, 18), ld = ri(r, 14, d - 2);
-      const v: Vol = { x: east ? w - 1 : -lw + 1, y: ri(r, 0, d - ld), z: 0, w: lw, d: ld, h: 16, wall: pick(r, ['plank', 'wood', 'stone'] as WallMat[]), tint: pick(r, WALL_TINT.plank), roof: null };
-      v.roof = { kind: 'shed', axis: east ? 1 : 3, rise: 7, over: 2, mat: m0.roof === 'flat' ? 'flat' : m0.roof, tint: m0.roofTint };
+      const east = r() < 0.5, lw = ri(r, P.lean[0], P.lean[1]), ld = ri(r, P.lean[0] + 2, d - 2);
+      const v: Vol = { x: east ? w - 1 : -lw + 1, y: ri(r, 0, d - ld), z: 0, w: lw, d: ld, h: P.lean[2], wall: pick(r, ['plank', 'wood', 'stone'] as WallMat[]), tint: pick(r, WALL_TINT.plank), roof: null };
+      v.roof = { kind: 'shed', axis: east ? 1 : 3, rise: Math.round(P.lean[2] * 0.44), over: 2, mat: m0.roof === 'flat' ? 'flat' : m0.roof, tint: m0.roofTint };
       vols.push(v);
-      if (r() < 0.6) open.push({ vol: vols.length - 1, face: 0, u: ri(r, 2, lw - 10), v: 0, w: 8, h: 13, kind: 'door' });
+      if (r() < 0.6) open.push({ vol: vols.length - 1, face: 0, u: ri(r, 2, lw - P.doorSide - 2), v: 0, w: P.doorSide, h: DH - 3, kind: 'door' });
     }
     // door, windows on every face, sometimes a porch or a balcony
     const dv = vols[doorVol];
-    open.push({ vol: doorVol, face: doorFace, u: doorU, v: 0, w: 9, h: 16, kind: 'door', shutter });
-    const doorSkip: [number, number] = [doorU - 2, doorU + 11];
+    open.push({ vol: doorVol, face: doorFace, u: doorU, v: 0, w: DW, h: DH, kind: 'door', shutter });
+    const doorSkip: [number, number] = [doorU - 2, doorU + DW + 2];
     for (let k = 0; k < vols.length; k++) {
       const v = vols[k];
-      if (v.chimney || v.h < 18) continue;
+      if (v.chimney || v.h < P.storey[0] - 2) continue;
       for (let f = 0; f < 4; f++) {
         const len = faceLen(v, f);
         const sk = [...(skip[`${k}:${f}`] ?? []), ...(k === doorVol && f === doorFace ? [doorSkip] : [])];
         const big = r() < 0.4;
-        windows(r, open, k, f, len, 6, big ? [8, 9] : [6, 8], shutter, sk, f === 0);
-        if (v.h >= 34) windows(r, open, k, f, len, 22, [6, 8], shutter, f === 0 && k === doorVol ? [] : sk);
+        windows(r, open, k, f, len, P.sill, big ? P.winBig : P.win, shutter, sk, f === 0);
+        if (v.h >= P.storey2) windows(r, open, k, f, len, P.sill2, P.win, shutter, f === 0 && k === doorVol ? [] : sk);
       }
     }
     if (r() < 0.32 && !flat) {
       // porch: posts and a little roof over the door
-      const px = dv.x + doorU - 5, pw = 19;
-      vols.push({ x: px, y: dv.y + dv.d, z: 0, w: 2, d: 2, h: 15, wall: 'wood', tint: [120, 80, 50], roof: null, open: true });
-      vols.push({ x: px + pw - 2, y: dv.y + dv.d, z: 0, w: 2, d: 2, h: 15, wall: 'wood', tint: [120, 80, 50], roof: null, open: true });
-      vols.push({ x: px, y: dv.y + dv.d - 1, z: 15, w: pw, d: 8, h: 1, wall: 'wood', tint: [120, 80, 50], roof: { kind: 'shed', axis: 0, rise: 4, over: 1, mat: m0.roof, tint: m0.roofTint }, open: true });
-    } else if (h >= 34 && r() < 0.35) {
+      const [ph, pw, pd] = P.porch, px = dv.x + doorU + Math.round(DW / 2) - Math.round(pw / 2);
+      vols.push({ x: px, y: dv.y + dv.d, z: 0, w: 2, d: 2, h: ph, wall: 'wood', tint: [120, 80, 50], roof: null, open: true });
+      vols.push({ x: px + pw - 2, y: dv.y + dv.d, z: 0, w: 2, d: 2, h: ph, wall: 'wood', tint: [120, 80, 50], roof: null, open: true });
+      vols.push({ x: px, y: dv.y + dv.d - 1, z: ph, w: pw, d: pd, h: 1, wall: 'wood', tint: [120, 80, 50], roof: { kind: 'shed', axis: 0, rise: 4, over: 1, mat: m0.roof, tint: m0.roofTint }, open: true });
+    } else if (h >= P.storey2 && r() < 0.35) {
       // balcony on the upper floor
       const bx = ri(r, 4, Math.max(5, w - 24));
-      vols.push({ x: bx, y: d, z: 18, w: 20, d: 6, h: 2, wall: 'wood', tint: [130, 90, 56], roof: null, open: true });
-      vols.push({ x: bx, y: d + 5, z: 20, w: 20, d: 1, h: 5, wall: 'wood', tint: [140, 98, 60], roof: null, open: true });
-      open.push({ vol: 0, face: 0, u: bx + 6, v: 19, w: 8, h: 13, kind: 'door' });
+      vols.push({ x: bx, y: d, z: P.balcony, w: 20, d: 6, h: 2, wall: 'wood', tint: [130, 90, 56], roof: null, open: true });
+      vols.push({ x: bx, y: d + 5, z: P.balcony + 2, w: 20, d: 1, h: Math.round(P.person * 0.32), wall: 'wood', tint: [140, 98, 60], roof: null, open: true });
+      open.push({ vol: 0, face: 0, u: bx + 6, v: P.balcony + 1, w: Math.min(DW, 8 + (DW - 9)), h: P.storey2 - P.balcony - 3, kind: 'door' });
     }
     // chimneys, not in a regular place
     if (!flat) for (let k = 0; k < (r() < 0.25 ? 2 : r() < 0.85 ? 1 : 0); k++) chimneyOn(r, vols, vols[k === 0 ? 0 : Math.min(vols.length - 1, 1)], main.wall);
@@ -285,44 +350,45 @@ export function design(r: Rnd, kind: Kind, st: Style, opts: DesignOpts = {}): Mo
     case 'house': {
       const floors = opts.floors ?? (r() < (size >= 2 ? 0.35 : size >= 1 ? 0.18 : 0.08) ? 2 : 1);
       const plan = opts.plan ?? (opts.simple ? 'rect' : pick(r, ['rect', 'rect', 'L', 'L', 'T', size >= 2 ? 'U' : 'L']));
-      house(floors, plan, ri(r, 34 + size * 4, 40 + size * 8), ri(r, 24, 28 + size * 2));
+      house(floors, plan, ri(r, P.houseW[0] + size * P.houseW[2], P.houseW[1] + size * P.houseW[3]), ri(r, P.houseD[0], P.houseD[1] + size * P.houseD[2]));
       break;
     }
     case 'inn': {
-      house(opts.floors ?? 2, opts.plan ?? pick(r, ['L', 'T', 'rect']), ri(r, 50, 64), ri(r, 30, 38));
-      open.push({ vol: 0, face: 0, u: 3, v: 16, w: 8, h: 8, kind: 'sign', colors: [[250, 210, 80]] });
+      house(opts.floors ?? 2, opts.plan ?? pick(r, ['L', 'T', 'rect']), ri(r, P.inn[0], P.inn[1]), ri(r, P.inn[2], P.inn[3]));
+      open.push({ vol: 0, face: 0, u: 3, v: P.sign, w: 8, h: 8, kind: 'sign', colors: [[250, 210, 80]] });
       break;
     }
     case 'shop': {
-      house(opts.floors ?? (r() < 0.5 ? 2 : 1), 'rect', ri(r, 40, 52), ri(r, 26, 32));
+      house(opts.floors ?? (r() < 0.5 ? 2 : 1), 'rect', ri(r, P.shop[0], P.shop[1]), ri(r, P.shop[2], P.shop[3]));
       const main = vols[0];
       const door = open.find((o) => o.kind === 'door' && o.vol === 0 && o.face === 0)!;
       // a wide shop window beside the door, an awning over the front, a hanging sign
-      const left = door.u > main.w / 2;
-      const wu = left ? 4 : door.u + 13, ww = left ? door.u - 9 : main.w - door.u - 17;
-      for (let k = open.length - 1; k >= 0; k--) if (open[k].vol === 0 && open[k].face === 0 && open[k].kind === 'window' && open[k].v < 20) open.splice(k, 1);
-      if (ww >= 10) open.push({ vol: 0, face: 0, u: wu, v: 3, w: ww, h: 11, kind: 'shop', colors: opts.goods ?? [[230, 60, 60], [250, 200, 60], [120, 170, 90]] });
-      if (opts.awning) vols.push({ x: 2, y: main.d, z: 18, w: main.w - 4, d: 7, h: 1, wall: 'canvas', tint: [236, 228, 212], roof: { kind: 'shed', axis: 0, rise: 4, over: 0, mat: 'canvas', tint: [236, 228, 212], stripe: opts.awning }, open: true });
-      open.push({ vol: 0, face: 0, u: left ? door.u - 9 : door.u + 11, v: 18, w: 8, h: 8, kind: 'sign', colors: [opts.sign ?? [200, 160, 90]] });
+      const left = door.u > main.w / 2, DWs = door.w;
+      const wu = left ? 4 : door.u + DWs + 4, ww = left ? door.u - 9 : main.w - door.u - DWs - 8;
+      for (let k = open.length - 1; k >= 0; k--) if (open[k].vol === 0 && open[k].face === 0 && open[k].kind === 'window' && open[k].v < P.storey[0]) open.splice(k, 1);
+      if (ww >= 10) open.push({ vol: 0, face: 0, u: wu, v: P.shopWin[0], w: ww, h: P.shopWin[1], kind: 'shop', colors: opts.goods ?? [[230, 60, 60], [250, 200, 60], [120, 170, 90]] });
+      if (opts.awning) vols.push({ x: 2, y: main.d, z: P.awning, w: main.w - 4, d: 7, h: 1, wall: 'canvas', tint: [236, 228, 212], roof: { kind: 'shed', axis: 0, rise: 4, over: 0, mat: 'canvas', tint: [236, 228, 212], stripe: opts.awning }, open: true });
+      open.push({ vol: 0, face: 0, u: left ? door.u - 9 : door.u + DWs + 2, v: P.sign + 2, w: 8, h: 8, kind: 'sign', colors: [opts.sign ?? [200, 160, 90]] });
       break;
     }
     case 'smithy': {
-      const w = ri(r, 30, 38), d = ri(r, 24, 30);
-      const main: Vol = { x: 0, y: 0, z: 0, w, d, h: 24, wall: 'stone', tint: [150, 146, 140], roof: null };
+      const w = ri(r, P.smithy[0], P.smithy[1]), d = ri(r, P.smithy[2], P.smithy[3]);
+      const main: Vol = { x: 0, y: 0, z: 0, w, d, h: P.smithy[4], wall: 'stone', tint: [150, 146, 140], roof: null };
       main.roof = roofOf(main, flat ? 'flat' : 'gable', undefined, 'shingle', [96, 84, 80]);
       vols.push(main);
       // open forge shed on one side: posts, a lean-to roof, the hearth glowing
-      const east = r() < 0.5, sw = ri(r, 20, 26);
+      const east = r() < 0.5, sw = ri(r, P.forgeShed[0], P.forgeShed[1]), shH = P.forgeShed[2];
       const sx = east ? w : -sw;
-      vols.push({ x: sx + (east ? 1 : 0), y: d - 2, z: 0, w: 2, d: 2, h: 17, wall: 'wood', tint: [110, 72, 44], roof: null, open: true });
-      vols.push({ x: sx + (east ? sw - 2 : 0), y: d - 2, z: 0, w: 2, d: 2, h: 17, wall: 'wood', tint: [110, 72, 44], roof: null, open: true });
-      vols.push({ x: sx, y: 0, z: 17, w: sw, d, h: 1, wall: 'wood', tint: [110, 72, 44], roof: { kind: 'shed', axis: east ? 1 : 3, rise: 6, over: 2, mat: 'shingle', tint: [96, 84, 80] }, open: true });
-      vols.push({ x: sx + 4, y: 4, z: 0, w: 10, d: 8, h: 8, wall: 'forge', tint: [110, 104, 110], roof: null });
-      vols.push({ x: sx + 6, y: 4, z: 8, w: 6, d: 6, h: 26, wall: 'stone', tint: [130, 126, 130], roof: null, chimney: true, open: true });
-      open.push({ vol: 0, face: 0, u: ri(r, 6, w - 16), v: 0, w: 10, h: 16, kind: 'door' });
-      windows(r, open, 0, east ? 3 : 1, d, 8, [6, 7], undefined);
-      windows(r, open, 0, 0, w, 8, [6, 7], undefined, [[open[open.length - 1]?.u ?? 0, (open[open.length - 1]?.u ?? 0) + 12]]);
-      open.push({ vol: 0, face: 0, u: 2, v: 17, w: 8, h: 8, kind: 'sign', colors: [[60, 60, 70]] });
+      vols.push({ x: sx + (east ? 1 : 0), y: d - 2, z: 0, w: 2, d: 2, h: shH, wall: 'wood', tint: [110, 72, 44], roof: null, open: true });
+      vols.push({ x: sx + (east ? sw - 2 : 0), y: d - 2, z: 0, w: 2, d: 2, h: shH, wall: 'wood', tint: [110, 72, 44], roof: null, open: true });
+      vols.push({ x: sx, y: 0, z: shH, w: sw, d, h: 1, wall: 'wood', tint: [110, 72, 44], roof: { kind: 'shed', axis: east ? 1 : 3, rise: 6, over: 2, mat: 'shingle', tint: [96, 84, 80] }, open: true });
+      const hearth = Math.round(P.person / 2);
+      vols.push({ x: sx + 4, y: 4, z: 0, w: 10, d: 8, h: hearth, wall: 'forge', tint: [110, 104, 110], roof: null });
+      vols.push({ x: sx + 6, y: 4, z: hearth, w: 6, d: 6, h: shH + 9, wall: 'stone', tint: [130, 126, 130], roof: null, chimney: true, open: true });
+      open.push({ vol: 0, face: 0, u: ri(r, 6, w - P.door[0] - 7), v: 0, w: P.door[0] + 1, h: P.door[1], kind: 'door' });
+      windows(r, open, 0, east ? 3 : 1, d, P.sill + 2, [P.win[0], P.win[1] - 1], undefined);
+      windows(r, open, 0, 0, w, P.sill + 2, [P.win[0], P.win[1] - 1], undefined, [[open[open.length - 1]?.u ?? 0, (open[open.length - 1]?.u ?? 0) + P.door[0] + 3]]);
+      open.push({ vol: 0, face: 0, u: 2, v: P.sign + 1, w: 8, h: 8, kind: 'sign', colors: [[60, 60, 70]] });
       break;
     }
     case 'barn': {
@@ -638,14 +704,14 @@ export function propModel(kind: string, w: number, h: number, variant: number, t
       for (let k = 0; k < n; k++) {
         const q = half + k * unit;
         const big = stout.has(k) || (k === 0 && e0 === 'open') || (k === n - 1 && e1 === 'open');
-        const sz = big ? 4 : 3, hgt = big ? 12 : 10.5;
+        const sz = big ? 4 : 3, hgt = (big ? 12 : 10.5) * (P.fence / 10.5);
         const at = (s2: number) => (along ? { x: q - s2 / 2, y: c - s2 / 2 } : { x: c - s2 / 2, y: q - s2 / 2 });
         vols.push({ ...at(sz), z: 0, w: sz, d: sz, h: hgt, wall: 'log', tint: big ? [124, 86, 54] : wood, roof: null });
         if (big) vols.push({ ...at(sz + 1), z: hgt, w: sz + 1, d: sz + 1, h: 1, wall: 'plank', tint: cap, roof: null, open: true });
       }
       const r0 = e0 === 'join' ? -half : e0 === 'gate' ? 0 : half, r1 = e1 === 'join' ? len + half : e1 === 'gate' ? len : len - half;
       // seen from above, a north-south run shows its rails edge-on as one thin line between the posts
-      if (r1 > r0) for (const z of [3.5, 7.5])
+      if (r1 > r0) for (const z of [3.5 * (P.fence / 10.5), 7.5 * (P.fence / 10.5)])
         vols.push(along ? { x: r0, y: c - 0.6, z, w: r1 - r0, d: 1.2, h: 1.5, wall: 'plank', tint: rail, roof: null, open: true }
           : { x: c - 0.5, y: r0, z, w: 1, d: r1 - r0, h: 1.5, wall: 'plank', tint: rail, roof: null, open: true });
       break;
@@ -672,21 +738,21 @@ export function propModel(kind: string, w: number, h: number, variant: number, t
     }
     case 'well': {
       // round stone curb with water, two posts, a little shingle roof and the winch beam
-      const cx = W / 2, cy = D / 2, R = 7;
-      vols.push({ x: cx - R, y: cy - R, z: 0, w: R * 2, d: R * 2, h: 7, wall: 'stone', tint: [176, 170, 160], roof: null, round: 12, water: true });
-      post(cx - R, cy - 1, 19); post(cx + R - 2, cy - 1, 19);
-      vols.push({ x: cx - R, y: cy - 0.5, z: 15, w: R * 2, d: 1, h: 1, wall: 'wood', tint: [120, 84, 54], roof: null, open: true });
-      vols.push({ x: cx - R - 1, y: cy - 5, z: 19, w: R * 2 + 2, d: 10, h: 1, wall: 'wood', tint: wood, roof: { kind: 'gable', axis: 0, rise: 6, over: 2, mat: pick(r, ['shingle', 'tile', 'thatch'] as RoofMat[]), tint: pick(r, [[150, 106, 70], [196, 70, 52], [196, 160, 86]]) }, open: true });
+      const cx = W / 2, cy = D / 2, [R, curbH, postH] = P.well;
+      vols.push({ x: cx - R, y: cy - R, z: 0, w: R * 2, d: R * 2, h: curbH, wall: 'stone', tint: [176, 170, 160], roof: null, round: 12, water: true });
+      post(cx - R, cy - 1, postH); post(cx + R - 2, cy - 1, postH);
+      vols.push({ x: cx - R, y: cy - 0.5, z: postH - 4, w: R * 2, d: 1, h: 1, wall: 'wood', tint: [120, 84, 54], roof: null, open: true });
+      vols.push({ x: cx - R - 1, y: cy - 5, z: postH, w: R * 2 + 2, d: 10, h: 1, wall: 'wood', tint: wood, roof: { kind: 'gable', axis: 0, rise: 6, over: 2, mat: pick(r, ['shingle', 'tile', 'thatch'] as RoofMat[]), tint: pick(r, [[150, 106, 70], [196, 70, 52], [196, 160, 86]]) }, open: true });
       break;
     }
     case 'barrel': {
-      vols.push({ x: W / 2 - 4, y: D / 2 - 4, z: 0, w: 8, d: 8, h: 9, wall: 'barrel', tint: [164, 112, 66], roof: null, round: 10 });
+      vols.push({ x: W / 2 - P.barrel[0] / 2, y: D / 2 - P.barrel[0] / 2, z: 0, w: P.barrel[0], d: P.barrel[0], h: P.barrel[1], wall: 'barrel', tint: [164, 112, 66], roof: null, round: 10 });
       break;
     }
     case 'crate': {
-      const c = 9;
-      vols.push({ x: (W - c) / 2, y: (D - c) / 2, z: 0, w: c, d: c, h: 7, wall: 'plank', tint: [190, 146, 96], roof: null });
-      if (variant % 2) vols.push({ x: (W - 6) / 2 + 1, y: (D - 6) / 2 - 1, z: 7, w: 6, d: 6, h: 5, wall: 'plank', tint: [176, 132, 86], roof: null });
+      const [c, ch] = P.crate;
+      vols.push({ x: (W - c) / 2, y: (D - c) / 2, z: 0, w: c, d: c, h: ch, wall: 'plank', tint: [190, 146, 96], roof: null });
+      if (variant % 2) vols.push({ x: (W - 6) / 2 + 1, y: (D - 6) / 2 - 1, z: ch, w: 6, d: 6, h: 5, wall: 'plank', tint: [176, 132, 86], roof: null });
       break;
     }
     case 'windmill': {
@@ -743,10 +809,10 @@ export function propModel(kind: string, w: number, h: number, variant: number, t
     case 'table': case 'workbench': {
       const bench = kind === 'workbench';
       const tw = 13, td = bench ? 9 : 10, x0 = (W - tw) / 2, y0 = (D - td) / 2;
-      for (const [px, py] of [[0, 0], [tw - 2, 0], [0, td - 2], [tw - 2, td - 2]]) vols.push({ x: x0 + px, y: y0 + py, z: 0, w: 2, d: 2, h: 7, wall: 'wood', tint: wood, roof: null, open: true });
-      vols.push({ x: x0 - 1, y: y0 - 1, z: 7, w: tw + 2, d: td + 2, h: 2, wall: 'plank', tint: bench ? [150, 106, 66] : [184, 136, 88], roof: null });
-      if (bench) vols.push({ x: x0 + 2, y: y0 + 2, z: 9, w: 5, d: 3, h: 2, wall: 'stone', tint: [140, 136, 140], roof: null, open: true });
-      else vols.push({ x: x0 + 4, y: y0 + 3, z: 9, w: 3, d: 3, h: 3, wall: 'barrel', tint: [170, 120, 70], roof: null, round: 8, open: true });
+      for (const [px, py] of [[0, 0], [tw - 2, 0], [0, td - 2], [tw - 2, td - 2]]) vols.push({ x: x0 + px, y: y0 + py, z: 0, w: 2, d: 2, h: P.table, wall: 'wood', tint: wood, roof: null, open: true });
+      vols.push({ x: x0 - 1, y: y0 - 1, z: P.table, w: tw + 2, d: td + 2, h: 2, wall: 'plank', tint: bench ? [150, 106, 66] : [184, 136, 88], roof: null });
+      if (bench) vols.push({ x: x0 + 2, y: y0 + 2, z: P.table + 2, w: 5, d: 3, h: 2, wall: 'stone', tint: [140, 136, 140], roof: null, open: true });
+      else vols.push({ x: x0 + 4, y: y0 + 3, z: P.table + 2, w: 3, d: 3, h: 3, wall: 'barrel', tint: [170, 120, 70], roof: null, round: 8, open: true });
       break;
     }
     case 'logseat': {

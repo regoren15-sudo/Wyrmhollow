@@ -1,0 +1,28 @@
+{
+ "format": 1,
+ "name": "poutník",
+ "art": 2,
+ "figure": [
+  24,
+  44
+ ],
+ "layers": {
+  "body": "body.json",
+  "boots": "boots.json",
+  "armor": "armor.json",
+  "cloak": "cloak.json",
+  "hood": "hood.json",
+  "helmet": "helmet.json",
+  "sword": "sword.json",
+  "shield": "shield.json"
+ },
+ "wear": [
+  "body",
+  "boots",
+  "armor",
+  "cloak",
+  "hood",
+  "sword",
+  "shield"
+ ]
+}

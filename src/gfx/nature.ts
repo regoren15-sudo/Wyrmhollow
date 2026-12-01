@@ -8,14 +8,14 @@ import { OUTLINE, Pix, RGB } from './pixel';
  * Each kind is generated in several procedural variants so the world does not repeat itself.
  */
 
-type Tone = [RGB, RGB, RGB]; // dark, mid, light
+export type Tone = [RGB, RGB, RGB]; // dark, mid, light
 type Rnd = () => number;
 
 const lighten = (c: RGB, d = 40): RGB => [Math.min(255, c[0] + d), Math.min(255, c[1] + d * 0.85), Math.min(255, c[2] + d * 0.6)];
 const ri = (r: Rnd, a: number, b: number) => a + Math.floor(r() * (b - a + 1));
 
 // ------------------------------------------------------------------ palettes
-const LEAVES: Tone[] = [
+export const LEAVES: Tone[] = [
   [[58, 96, 40], [102, 148, 52], [162, 198, 80]],   // sunny yellow-green
   [[41, 78, 49], [63, 115, 66], [97, 152, 86]],
   [[34, 65, 45], [52, 98, 61], [80, 131, 78]],
@@ -109,14 +109,14 @@ function clumpCrown(p: Pix, cx: number, cy: number, rx: number, ry: number, leaf
   }
 }
 
-function broadleaf(r: Rnd, leaf: Tone, opts: { w?: number; h?: number; fruit?: RGB; trunk?: RGB } = {}): Pix {
+export function broadleaf(r: Rnd, leaf: Tone, opts: { w?: number; h?: number; fruit?: RGB; trunk?: RGB; /** finer art: leaf clumps keep their pixel size, so a bigger tree gains detail */ fine?: boolean } = {}): Pix {
   const w = opts.w ?? ri(r, 14, 18), h = opts.h ?? ri(r, 18, 22);
   const p = new Pix(w, h);
   const trunkH = Math.max(4, Math.round(h * 0.28));
   const canopyH = h - trunkH + 2;
   const cx = w / 2;
   // trunk with bark streaks, two limbs reaching into the crown, roots flaring at the foot
-  const tw = w > 20 ? 3 : 2;
+  const tw = opts.fine ? Math.max(4, Math.round(w * 0.1)) : w > 20 ? 3 : 2;
   const tx = Math.round(cx - tw / 2);
   const trunk = opts.trunk ?? PAL.trunk;
   for (let y = canopyH - 6; y < h; y++)
@@ -126,16 +126,16 @@ function broadleaf(r: Rnd, leaf: Tone, opts: { w?: number; h?: number; fruit?: R
       if (y < canopyH - 2) c = [c[0] * 0.7, c[1] * 0.7, c[2] * 0.74]; // in the crown's shade
       p.set(tx + k, y, c);
     }
-  for (const sgn of [-1, 1]) {
+  for (const sgn of opts.fine ? [-1, 1, -1, 1] : [-1, 1]) {
     const len = Math.round(w * 0.22);
     for (let k = 1; k <= len; k++) p.set(tx + (sgn > 0 ? tw : 0) + sgn * k, canopyH - 4 - Math.round(k * 0.8), sgn < 0 ? trunk : PAL.trunkD);
   }
   p.set(tx - 1, h - 1, trunk); p.set(tx + tw + 1, h - 1, PAL.trunkD);
   if (w > 20) { p.set(tx - 2, h - 1, PAL.trunkD); p.set(tx - 1, h - 2, trunk); p.set(tx + tw + 2, h - 1, PAL.trunkD); }
-  const rc = Math.max(3, w * 0.15);
-  clumpCrown(p, cx, canopyH * 0.5 + 0.5, w * 0.48, canopyH * 0.5, leaf, r, rc, Math.max(rc + 1, w * 0.25));
+  const rc = opts.fine ? 4 : Math.max(3, w * 0.15);
+  clumpCrown(p, cx, canopyH * 0.5 + 0.5, w * 0.48, canopyH * 0.5, leaf, r, rc, opts.fine ? 7.5 : Math.max(rc + 1, w * 0.25));
   if (opts.fruit)
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < (opts.fine ? 18 : 6); i++) {
       const x = ri(r, 2, w - 3), y = ri(r, 3, canopyH - 3);
       if (p.alpha(x, y)) p.set(x, y, opts.fruit);
     }

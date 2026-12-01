@@ -24,3 +24,8 @@
   Pracovní mapa `mapa/pracovni/`, zálohy `mapa/zalohy/`, publikace do `public/world/`. Návod a plán: `docs/editor.md`.
   Každá úprava = ChangeSet přes Draft (Undo/Redo, náhled generátorů); objekty neměnit na místě, vždy kopie se stejným uid.
   Nové generátory přidávat do `src/world/edit/generators.ts` (parametry, zámky, náhled).
+- **Přechod na 32×32** (varianta A, reference Stoneshard): logika v dlaždicích/jednotkách (`src/world/space.ts`, volný pohyb `moveBody`),
+  grafika přes `ART` (`src/gfx/scale.ts`, `toPx`/`fromPx`; hra zatím `ART = 1`). Proporce `CLASSIC` / `PROPORTIONS_A` v `arch.ts`
+  (nezvětšovat plošně, každý prvek k postavě 22 jednotek). Postavy a bytosti = vrstvené spritesheety (`src/gfx/sheets.ts`,
+  `src/game/LayeredActor.ts`, assety `public/assets/postavy/`). Ukázka `/nastroje/ukazka32.html`. Podrobnosti: `docs/grafika-32.md`.
+  Svět nepřegenerovávat, dokud uživatel neschválí ukázku. Záloha hry před přechodem: větev `zaloha/pred-32px`.
