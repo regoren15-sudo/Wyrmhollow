@@ -322,4 +322,11 @@ const SAMPLE = {
   },
 };
 /** Texts of the 32 px sample scene (a developer tool). */
+const DUM = {
+  cs: { title: 'Výtvarný test: dům', help: 'WASD / šipky = chůze (Shift = běh) · klik = jdi sem · tři varianty vedle sebe', labels: ['A · temný realismus', 'B · malířský', 'C · čistý ilustrativní'] },
+  en: { title: 'Art test: a house', help: 'WASD / arrows = walk (Shift = run) · click = go here · three variants side by side', labels: ['A · dark realism', 'B · painterly', 'C · clean illustrative'] },
+};
+/** Texts of the house art test (nastroje/dum32). */
+export function dumText(): (typeof DUM)['cs'] { return DUM[lang]; }
+
 export function sampleText(): (typeof SAMPLE)['cs'] { return SAMPLE[lang]; }
