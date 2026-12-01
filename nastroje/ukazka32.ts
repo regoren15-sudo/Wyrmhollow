@@ -10,7 +10,8 @@ import { Biome, Paving, Structure, World } from '../src/world/types';
 import { PERSON, WPos, moveBody } from '../src/world/space';
 import { backEdge, groundShadowCached, renderModel } from '../src/gfx/render3d';
 import { GroundHint, groundPix, paintGround, waterPixels } from '../src/gfx/hd/ground';
-import { bridgeArt, doorStep } from '../src/gfx/hd/props';
+import { bridgeArt, doorStep, ovalShadow, wellArt } from '../src/gfx/hd/props';
+import { VILLAGE } from '../src/gfx/hd/village';
 import { SUN, Sprite, fallenLog, birch, boulder, bush, cabbage, deadTree, fern, haystack, oak, reeds, spruce, stump, woodpile } from '../src/gfx/hd/flora';
 import { R, SHADOW, snap } from '../src/gfx/hd/palette';
 import { Pix } from '../src/gfx/pixel';
@@ -83,12 +84,12 @@ function prop(kind: string, x: number, y: number, ww = 1, hh = 1, variant = 0, a
 
 const thatch = { roof: 'thatch' as const, roofTint: R.thatch[3] };
 building('house', 11, 9, 17, 0, { size: 1, ...thatch, wall: 'timber', wallTint: R.plaster[4] });
-building('house', 23, 17, 12, 0, { size: 2, ...thatch, wall: 'plank', wallTint: R.wood[3] });
-building('inn', 3, 27, 16, 0, { size: 1, roof: 'shingle', roofTint: R.wood[3], wall: 'timber', wallTint: R.plaster[4] });
+building('house', 23, 17, 12, 0, { size: 2, roof: 'shingle', roofTint: R.wood[3], wall: 'plank', wallTint: R.wood[3] });
+building('inn', 3, 27, 16, 0, { size: 1, roof: 'tile', roofTint: R.tile[3], wall: 'timber', wallTint: R.plaster[4] });
 building('smithy', 5, 23, 29, Math.PI, { size: 1, roof: 'slate', roofTint: R.slate[3] });
 building('house', 7, 7, 30, 0, { size: 0, ...thatch, wall: 'stone', wallTint: R.stone[4] });
 
-prop('well', 17, 15);
+w.solid[I(17, 15)] = 1; // the well (drawn below with the plants)
 prop('leanto', 4, 14, 2, 2, 0);
 prop('shed', 29, 27, 2, 2, 1);
 prop('stall', 19, 16, 2, 1, 1);
@@ -112,7 +113,14 @@ pathFrom(gate, gy0 - 1, -1);
 fenceModels(w);
 // art direction: wood, plaster and stone in the palette's own tones, whatever the generator picked
 const TAME: Record<string, readonly [number, number, number]> = { plank: R.wood[3], log: R.wood[3], wood: R.wood[3], barrel: R.wood[3], painted: R.wood[3], timber: R.plaster[4], stone: R.stone[3], brick: R.tile[2] };
-for (const st of w.structures) for (const v of st.model?.vols ?? []) if (TAME[v.wall]) v.tint = [...TAME[v.wall]] as typeof v.tint;
+const tame = () => { for (const st of w.structures) for (const v of st.model?.vols ?? []) {
+  // sheds get honest shingle roofs, not mossy patches
+  if (v.roof && v.roof.mat !== 'flat' && (st.kind === 'leanto' || st.kind === 'shed')) { v.roof.mat = 'shingle'; v.roof.tint = [...R.wood[3]] as typeof v.roof.tint; }
+  // fences and gates: one timber throughout, posts and rails alike, caps a shade lighter
+  if (st.kind === 'fence' || st.kind === 'fencev' || st.kind === 'gate') v.tint = [...(v.open && v.h <= 1 ? R.wood[4] : R.wood[3])] as typeof v.tint;
+  else if (TAME[v.wall]) v.tint = [...TAME[v.wall]] as typeof v.tint;
+} };
+tame();
 
 // ------------------------------------------------------------------ vegetation
 interface Plant { sp: Sprite; x: number; y: number }
@@ -159,6 +167,63 @@ function plant(kind: string, x: number, y: number, block = false): boolean {
   if (block || sp.r >= 0.3) w.solid[I(tx, ty)] = 1;
   return true;
 }
+{ const wl = wellArt(A); plants.push({ sp: { ...wl, r: 0.45, shadow: ovalShadow(24 * A / 2, 9 * A / 2, 16 * A / 2, 2 * A) }, x: 17.5, y: 15.9 }); }
+// ------------------------------------------------------------------ village life, each thing where its work is done
+const things = new Map<string, Sprite>();
+function thing(kind: string, x: number, y: number, solid = true): void {
+  let sp = things.get(kind);
+  if (!sp) { sp = VILLAGE[kind](A); things.set(kind, sp); }
+  plants.push({ sp, x, y });
+  if (solid) w.solid[I(Math.floor(x), Math.floor(y - 0.2))] = 1;
+}
+/** A trodden path along a line of points (tiles): only over open grass. */
+function trail(pts: [number, number][]): void {
+  for (let k = 0; k + 1 < pts.length; k++) {
+    const [ax, ay] = pts[k], [bx, by] = pts[k + 1], n = Math.ceil(Math.hypot(bx - ax, by - ay) * 3);
+    for (let j = 0; j <= n; j++) {
+      const x = Math.floor(ax + ((bx - ax) * j) / n), y = Math.floor(ay + ((by - ay) * j) / n);
+      if (inside(x, y) && !w.solid[I(x, y)] && !w.paving[I(x, y)] && w.biome[I(x, y)] === Biome.Grass) w.paving[I(x, y)] = Paving.Path;
+    }
+  }
+}
+// firewood: logs dragged from the forest, sawn on the horse, split on the block, stacked under the woodshed
+thing('logpile', 2.4, 18.3); thing('sawhorse', 4.6, 18.5); thing('chopping', 6.1, 17.9);
+// herbs by the kitchen door of the first cottage
+for (const x of [11, 12]) w.paving[I(x, 17)] = Paving.Garden;
+const herbBed: [number, number][] = [[11.3, 17.5], [11.8, 17.5], [12.3, 17.5], [12.8, 17.5]];
+// behind the big house: the wash hung out between two posts; a farmyard on its east side, hay and a trough for the beasts
+thing('washing', 16.6, 6.9, false); w.solid[I(15, 6)] = 1; w.solid[I(17, 6)] = 1;
+const fy0 = 7, fy1 = 11, fx0 = 20, fx1 = 25, fgate = 22;
+add({ kind: 'fence', x: fx0, y: fy0, w: fx1 - fx0 + 1, h: 1, variant: 0 });
+add({ kind: 'fence', x: fx0, y: fy1, w: fgate - fx0, h: 1, variant: 0 });
+add({ kind: 'gate', x: fgate, y: fy1, w: 1, h: 1, variant: 0 });
+add({ kind: 'fence', x: fgate + 1, y: fy1, w: fx1 - fgate, h: 1, variant: 0 });
+add({ kind: 'fencev', x: fx0, y: fy0 + 1, w: 1, h: fy1 - fy0 - 1, variant: 0 });
+add({ kind: 'fencev', x: fx1, y: fy0 + 1, w: 1, h: fy1 - fy0 - 1, variant: 0 });
+for (let y = fy0; y <= fy1; y++) for (let x = fx0; x <= fx1; x++) {
+  if (y === fy0 || y === fy1 || x === fx0 || x === fx1) { if (!(x === fgate && y === fy1)) w.solid[I(x, y)] = 1; }
+  else w.paving[I(x, y)] = Paving.Yard;
+}
+pathFrom(fgate, fy1 + 1, 1);
+plants.push({ sp: sprite('hay'), x: 21.9, y: 9.7 }); w.solid[I(21, 9)] = 1;
+thing('tools', 22.9, 9.6); thing('trough', 23.9, 10.7);
+// the inn: a rail and a trough for travellers' horses by the road, a cart of barrels being unloaded, sacks by the cellar
+thing('hitch', 29.7, 18.7); thing('trough', 31.5, 18.9); thing('cart', 33.0, 17.6); thing('sacks', 31.4, 16.8);
+// the well: buckets set down at its foot; the stall: apples and sacks
+thing('bucket', 16.3, 16.7, false); thing('bucket', 18.8, 16.6, false); thing('apples', 19.2, 17.6, false); thing('sacks', 21.4, 17.3);
+// the smithy: anvil before the door, charcoal by the forge, grindstone by the bench, a wheel waiting for its tyre
+thing('anvil', 27.2, 29.5); thing('coal', 27.6, 28.2); thing('grindstone', 18.3, 26.9); thing('cartwheel', 19.5, 28.6);
+// the kitchen garden: hives along its south fence, a barrow and a rake at the gate
+thing('hives', 13.0, 31.0); thing('barrow', 14.8, 23.5); thing('tools', 16.2, 23.7);
+// paths where people really walk: into the forest to the woodcutters' place, down to the brook for water
+trail([[17.5, 7.6], [16.5, 5.5], [15, 3.6]]);
+for (let y = 2; y <= 4; y++) for (let x = 12; x <= 16; x++) if (!w.paving[I(x, y)] && (x - 14) ** 2 + (y - 3) ** 2 * 2 < 6) w.paving[I(x, y)] = Paving.Path;
+thing('logpile', 13.6, 3.2); thing('chopping', 15.4, 3.9); plant('stump', 12.4, 4.6); plant('stump', 16.4, 2.8);
+trail([[30.5, 21.5], [31.6, 22.6], [32.5, 23.7]]);
+thing('bucket', 32.7, 23.4, false);
+fenceModels(w);
+tame();
+
 // a few trees placed by hand around the village
 plant('oak', 11.6, 12.6, true); plant('birch', 32.6, 9.4, true); plant('birch', 32.2, 26.5, true); plant('oak', 31, 31.5, true);
 plant('autumn', 3.4, 24.5, true); plant('hay', 26.5, 31.2); plant('wood', 4.6, 16.2); plant('stump', 29.5, 23.6);
@@ -196,6 +261,7 @@ for (let y = 0; y < VIEW_H; y++) {
 }
 // cabbages on the garden ridges
 for (let y = gy0 + 1; y < gy1; y++) for (let x = gx0 + 1; x < gx1; x++) for (const dx of [0.3, 0.8]) if (rnd() < 0.8) plants.push({ sp: sprite('cabbage'), x: x + dx, y: y + 0.45 });
+for (const [x, y] of herbBed) plants.push({ sp: sprite('cabbage'), x, y });
 
 // the ground knows what stands on it: weeds at walls and fences, leaves under trees, mud and straw where work is done
 const hints: GroundHint[] = [];
@@ -205,7 +271,7 @@ for (const st of w.structures) {
 }
 for (const p of plants) if (p.sp.r >= 0.3 && p.sp.pix.w > 100) hints.push({ x: p.x, y: p.y, r: 1.6, kind: 'leaves' });
 for (const f of forestFloor) hints.push({ x: f.x, y: f.y - 0.3, r: 1.9, kind: 'forest' });
-hints.push({ x: 17.5, y: 16.6, r: 1, kind: 'mud' }, { x: 23, y: 26.6, r: 1.6, kind: 'mud' }, { x: 20, y: 17.3, r: 1.2, kind: 'straw' }, { x: 26.5, y: 31.4, r: 1.4, kind: 'straw' });
+hints.push({ x: 6.1, y: 17.9, r: 0.9, kind: 'straw' }, { x: 4.6, y: 18.5, r: 0.8, kind: 'straw' }, { x: 15.4, y: 3.9, r: 0.9, kind: 'straw' }, { x: 22.5, y: 9.8, r: 1.4, kind: 'straw' }, { x: 23.9, y: 10.9, r: 0.8, kind: 'mud' }, { x: 31.5, y: 19.1, r: 0.9, kind: 'mud' }, { x: 17.5, y: 16.6, r: 1, kind: 'mud' }, { x: 23, y: 26.6, r: 1.6, kind: 'mud' }, { x: 20, y: 17.3, r: 1.2, kind: 'straw' }, { x: 26.5, y: 31.4, r: 1.4, kind: 'straw' });
 
 // ------------------------------------------------------------------ drawing
 class Sample extends Phaser.Scene {
@@ -272,10 +338,13 @@ class Sample extends Phaser.Scene {
     let bx0 = 1e9, bx1 = -1, by0 = 1e9, by1 = -1;
     for (let y = 0; y < VIEW_H; y++) for (let x = 0; x < SIZE; x++) if (w.paving[I(x, y)] === Paving.Bridge) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
     if (bx1 >= 0) {
-      const L = (bx1 - bx0 + 1) * T + 12 * A, D = (by1 - by0 + 1) * T - 5 * A;
-      const left = bx0 * T - 6 * A, top = by0 * T + 3 * A;
+      const L = (bx1 - bx0 + 1) * T + 16 * A, D = (by1 - by0 + 1) * T - 3 * A;
+      const left = bx0 * T - 8 * A, top = by0 * T + A;
       const b = bridgeArt(L, D, A, w.seed);
       this.addPix(b.deck, left, top, 0.5);
+      // its shade on the water, the same sun as everything else
+      const sh = this.add.rectangle(left + b.shade[0], top + b.shade[1], b.shade[2], b.shade[3], Phaser.Display.Color.GetColor(...SHADOW), 0.35).setOrigin(0).setDepth(0.4);
+      void sh;
       this.addPix(b.railN, left + b.railNAt[0], top + b.railNAt[1], 10 + (top + b.footN) / 1e5);
       this.addPix(b.railS, left + b.railSAt[0], top + b.railSAt[1], 10 + (top + b.footS) / 1e5);
     }
@@ -323,6 +392,7 @@ class Sample extends Phaser.Scene {
     cam.setBounds(0, 0, SIZE * T, VIEW_H * T);
     this.fit();
     this.scale.on('resize', () => this.fit());
+    (window as unknown as { __world: unknown }).__world = w;
     (window as unknown as { __sample: unknown }).__sample = { scene: this, actor: this.actor, pos: () => this.pos, walkTo: (x: number, y: number) => { this.target = { x, y }; } };
   }
 

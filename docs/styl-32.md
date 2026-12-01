@@ -108,7 +108,27 @@ ne předloha. Nic se nekopíruje: ani tvary, ani palety, ani kompozice.
 - Ukázková postava je procedurální a zástupná. Finální postavy, zvířata a nestvůry doporučuji kreslit
   ručně (Aseprite) ve stejném formátu, protože animace a výraz rozhodují víc než u prostředí.
 
-## 9. Kontrola
+## 9. Život ve vesnici (rozmístění objektů)
+
+- Každý objekt má důvod být právě tam, kde je, a patří k nějaké práci nebo cestě. Dekorace se
+  nerozhazují náhodně. Příklady:
+  - **dřevo:** klády od lesa → kozlík → špalek se sekerou → hranice u dřevníku;
+  - **studna:** vědra u studny;
+  - **hospoda:** uvazovací bradlo a koryto u cesty, vůz se sudy u sklepa;
+  - **kovárna:** kovadlina a uhlí u výhně, kolo čekající na obruč;
+  - **zahrádka:** úly u zahrady, trakař a nářadí u branky;
+  - **dvůr:** seno a koryto ve dvoře;
+  - **dům:** prádlo za domem, bylinky u kuchyňských dveří.
+- Pěšinky vedou tam, kam lidé chodí: ke dveřím, ke studni, do lesa na dřevo, k potoku pro vodu.
+  Kolem práce je zem sešlapaná a jsou tam stopy (třísky, sláma, bláto).
+- Měřítko se kontroluje proti postavě (44 px):
+  - po pás: koryto, kozlík, sudy;
+  - pod koleno: špalek, vědro;
+  - asi do pasu: věnec studny;
+  - kolo vozu: zhruba 3/4 m.
+- Dřevo jednoho objektu (plot, most) je z jedné rampy. Rozdíl dílů dělá světlo, ne jiná barva.
+
+## 10. Kontrola
 
 Kontroluje se vždy ve hře, v herním zvětšení (×2) i v přehledu (`?zoom=1`), na počítači i mobilu
 a s barevným doladěním i bez. Technicky funkční neznamená hotové: rozhoduje, jak výsledek

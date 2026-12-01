@@ -129,6 +129,15 @@ Systém je na to připravený (formát vrstev výše, `LayeredActor`). Ukázkov�
 Stejnou cestou mohou později přijít i ručně kreslené varianty stromů nebo dekorací. Sprite je obrázek
 s bodem chodidel a stínem, takže generovaný strom jde nahradit obrázkem bez změny vykreslování.
 
+## Objekty vesnice
+
+- `src/gfx/hd/props.ts`: trámový most (`bridgeArt`: opěry, nosníky, prkna, obrubníky, podpěry
+  s pásky, zábradlí), studna (`wellArt`: věnec, šachta, voda, rumpál, stříška), kamenný práh.
+- `src/gfx/hd/village.ts`: špalek se sekerou, kozlík, hranice klád, vůz, trakař, vědro, koryto,
+  nářadí, úly, pytle, koš jablek, prádlo, uvazovací bradlo, brus, uhlí, kovadlina, kolo.
+- Kreslí se podle stejných pravidel a v měřítku postavy. Nahradit je jde ručně kresleným PNG se
+  stejným bodem chodidel.
+
 ## Ukázková scéna
 
 `npx vite` → `/nastroje/ukazka32.html` (`?lang=cs|en`, `?grade` barevné doladění s `?time=18`, `?canvas`,

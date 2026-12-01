@@ -197,7 +197,7 @@ function wallSample(v: Vol, u: number, vv: number, seed: number, wear: number, s
     }
   }
   // stone footing under plastered and boarded walls
-  if (Vr < 3 && (v.wall === 'timber' || v.wall === 'plank' || v.wall === 'painted' || v.wall === 'adobe')) out = S(BASE.footing, 4 + atD(SW.stone, fu, Vr + 1));
+  if (Vr < 3 && (v.wall === 'timber' || v.wall === 'plank' || v.wall === 'painted' || v.wall === 'adobe') && (DET === 1 || (v.z === 0 && v.h > 6))) out = S(BASE.footing, 4 + atD(SW.stone, fu, Vr + 1));
   if (DET > 1 && v.wall !== 'canvas' && v.wall !== 'glass') {
     // plaster fallen off in places, the rubble under it showing
     if (v.wall === 'timber' && out.r !== S(BASE.beam).r && vn(u / 6, vv / 5, seed + 31) > 0.83 && Vr > 4) out = S(BASE.footing, 3 + atD(SW.stone, fu * 1.3, fv * 1.3));
@@ -219,8 +219,8 @@ function roofSample(rf: Roof, u: number, v: number, slant: number, seed: number,
   const V = Math.floor(v);
   if (DET > 1 && rf.mat !== 'canvas') {
     // every roof laid by its own hand: shifted, and its courses gently wavering
-    fu += (seed % 17) * 3.3 + Math.sin(v * 0.33 + seed) * 0.9;
-    fv += (seed % 11) * 1.7 + Math.sin(u * 0.21 + seed * 0.7) * 0.6 + Math.sin(u * 0.047 + seed) * 1.2;
+    fu += (seed % 17) * 3.3 + Math.sin(v * 0.33 + seed) * 0.35;
+    fv += (seed % 11) * 1.7 + Math.sin(u * 0.047 + seed) * 0.6;
   }
   const t = Math.max(0, Math.min(1, v / Math.max(1, slant)));
   const lip = Math.max(1, Math.ceil(sv));
@@ -243,13 +243,9 @@ function roofSample(rf: Roof, u: number, v: number, slant: number, seed: number,
     else if (top < 3) out.i += 2;
     else if (top < (rf.mat === 'thatch' ? 6 : 4)) out.i -= 1;
     else {
-      const w2 = vn(u / 10, v / 7, seed + 3);
-      if (w2 < 0.28) out.i -= 1; else if (w2 > 0.8) out.i += 1;
-      // a newer, lighter repair in an old roof
-      if (vn(u / 7, v / 5, seed + 21) > 0.84) out.i += 1;
-      // water runs down in shallow channels on old thatch and shingle
-      if (rf.mat !== 'slate' && hh(Math.floor(u / 4), 0, seed + 23) < 0.18 && vn(u / 2, v / 9, seed + 24) > 0.6) out.i -= 1;
-      if (t < 0.4 && rf.mat !== 'slate' && vn(u / 2.2, v / 1.6, seed + 9) > 0.86 - wear * 0.06) out = S(BASE.moss, out.i - 1);
+      // weathering kept to the material's own scale: a few darker courses near the eave, moss in small clumps on wood
+      if (t < 0.25 && vn(u / 5, 0, seed + 3) > 0.7) out.i -= 1;
+      if (t < 0.3 && (rf.mat === 'shingle' || rf.mat === 'tile') && vn(u / 1.6, v / 1.2, seed + 9) > 0.9 - wear * 0.03) out = S(BASE.moss, out.i - 1);
     }
     if (snow && t > 0.2) out = S([236, 242, 250], 4 + Math.min(1, atD(SW.slate, fu, fv)));
     return out;

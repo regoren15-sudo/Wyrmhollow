@@ -198,7 +198,7 @@ const far = (rg: Rig, side: number) => side * rg.Rv[1] < -0.2;
 const mid = (a: V, b: V, t: number): V => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 // ------------------------------------------------------------------ the layers
-const SKIN = R.skin, HAIR = R.wood, LINEN = R.thatch, TROUSER = R.slate, BOOT = R.bark, LEATHER = R.wood, CLOAK = R.cloth, HOOD = R.oak, STEEL = R.stone, BRASS = R.glow, PAINT = R.blue;
+const SKIN = R.skin, HAIR = R.wood, LINEN = R.thatch, TROUSER = R.stone, BOOT = R.bark, LEATHER = R.wood, CLOAK = R.cloth, HOOD = R.blue, STEEL = R.stone, BRASS = R.glow, PAINT = R.tile;
 interface LayerDef { slot: string; draw: (fr: Frame, rg: Rig, dir: Dir) => void; z: (rg: Rig, dir: Dir) => number }
 const LAYERS: Record<string, LayerDef> = {
   body: {
@@ -206,11 +206,11 @@ const LAYERS: Record<string, LayerDef> = {
     draw: (fr, rg) => {
       for (const [side, hip, knee, ank, toe] of [[-1, rg.hipL, rg.kneeL, rg.ankL, rg.toeL], [1, rg.hipR, rg.kneeR, rg.ankR, rg.toeR]] as [number, V, V, V, V][]) {
         const b = far(rg, side) ? 2 : 3;
-        fr.cap(hip, knee, 2.7, 2.2, TROUSER, b);
-        fr.cap(knee, ank, 2.1, 1.7, TROUSER, b);
+        fr.cap(hip, knee, 2.7, 2.2, TROUSER, b + 1);
+        fr.cap(knee, ank, 2.1, 1.7, TROUSER, b + 1);
         fr.cap(ank, toe, 1.6, 1.4, BOOT, b - 1);
       }
-      fr.hull([{ c: rg.pelvis, w: 4.4, d: 2.6 }, { c: rg.waist, w: 3.9, d: 2.4 }], TROUSER, 3);
+      fr.hull([{ c: rg.pelvis, w: 4.4, d: 2.6 }, { c: rg.waist, w: 3.9, d: 2.4 }], TROUSER, 4);
       fr.hull([{ c: rg.waist, w: 4.0, d: 2.5 }, { c: rg.chest, w: 5.0, d: 2.9 }, { c: [rg.chest[0], rg.chest[1], rg.chest[2] + 2.5], w: 4.6, d: 2.6 }], LINEN, 3);
       for (const [side, sh, el, hd] of [[-1, rg.shL, rg.elL, rg.hdL], [1, rg.shR, rg.elR, rg.hdR]] as [number, V, V, V][]) {
         const b = far(rg, side) ? 2 : 3;
@@ -250,7 +250,7 @@ const LAYERS: Record<string, LayerDef> = {
   armor: {
     slot: 'torso', z: () => 12,
     draw: (fr, rg) => {
-      fr.hull([{ c: [0, 0, rg.pelvis[2] - 2], w: 4.9, d: 3.1 }, { c: rg.waist, w: 4.4, d: 3.0 }, { c: rg.chest, w: 5.6, d: 3.4 }, { c: [rg.chest[0], rg.chest[1], rg.chest[2] + 2.3], w: 5.0, d: 3.1 }], LEATHER, 3, 0.7);
+      fr.hull([{ c: [0, 0, rg.pelvis[2] - 2], w: 4.9, d: 3.1 }, { c: rg.waist, w: 4.4, d: 3.0 }, { c: rg.chest, w: 5.6, d: 3.4 }, { c: [rg.chest[0], rg.chest[1], rg.chest[2] + 2.3], w: 5.0, d: 3.1 }], LEATHER, 4, 0.7);
       for (const sh of [rg.shL, rg.shR]) fr.ball([sh[0], sh[1], sh[2] + 0.3], 2.6, 2.2, LEATHER, 4, 0.9);
       // belt with a buckle, and the jerkin's lacing down the front
       fr.hull([{ c: [0, rg.waist[1], rg.waist[2] - 1.5], w: 4.6, d: 3.2 }, { c: [0, rg.waist[1], rg.waist[2] - 2.6], w: 4.7, d: 3.2 }], BOOT, 2, 1.1);
@@ -269,17 +269,17 @@ const LAYERS: Record<string, LayerDef> = {
         { c: [0, rg.chest[1] - 1.5, rg.chest[2] + 3], w: 5.4, d: 1.6 },
         { c: [0, back - 0.5, 20], w: 6.2, d: 1.2 },
         { c: [sw, back - 1.6, 11 + rg.speed], w: 6.8, d: 1.0 },
-      ], CLOAK, 3, -0.3, true);
+      ], CLOAK, 2, -0.3, true);
       if (rg.F[1] > 0.2) { const c = fr.pt([0, rg.neck[1] + 2.5, rg.neck[2] - 1]); fr.plot(c[0], c[1], 99, BRASS[2]); }
     },
   },
   hood: {
     slot: 'head', z: () => 30,
     draw: (fr, rg) => {
-      fr.ball([rg.head[0], rg.head[1] - 1.3, rg.head[2] + 0.7], 4.9, 5.2, HOOD, 3);
-      fr.ball([rg.head[0], rg.head[1] - 3, rg.head[2] + 3.4], 2.2, 2.2, HOOD, 3, -0.5); // the peak
+      fr.ball([rg.head[0], rg.head[1] - 1.3, rg.head[2] + 0.7], 4.9, 5.2, HOOD, 2);
+      fr.ball([rg.head[0], rg.head[1] - 3, rg.head[2] + 3.4], 2.2, 2.2, HOOD, 2, -0.5); // the peak
       // the cowl over the shoulders, under the chin
-      fr.hull([{ c: [0, rg.neck[1] - 0.6, rg.neck[2] - 3.2], w: 6.4, d: 3.6 }, { c: [0, rg.neck[1] - 0.8, rg.neck[2] - 1.4], w: 4.4, d: 3.0 }], HOOD, 3, -0.2);
+      fr.hull([{ c: [0, rg.neck[1] - 0.6, rg.neck[2] - 3.2], w: 6.4, d: 3.6 }, { c: [0, rg.neck[1] - 0.8, rg.neck[2] - 1.4], w: 4.4, d: 3.0 }], HOOD, 2, -0.2);
     },
   },
   helmet: {
@@ -322,7 +322,7 @@ const LAYERS: Record<string, LayerDef> = {
         const lit = u + v < -0.4 ? 1 : u + v > 0.6 ? -1 : 0;
         // painted in two fields with a pale band
         if (Math.abs(u - v * 0.2) < 0.16) return LINEN[4 + lit];
-        return PAINT[(u < 0 ? 2 : 1) + lit];
+        return PAINT[(u < 0 ? 3 : 2) + lit];
       }, 1);
     },
   },

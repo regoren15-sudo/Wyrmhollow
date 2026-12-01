@@ -122,7 +122,7 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
         continue;
       }
       // earth ways
-      const t = smooth(wayAt, tx, ty) + ne.noise(lx * 0.055, ly * 0.055) * 0.2 + ne.noise(lx * 0.16, ly * 0.16) * 0.05;
+      const t = smooth(wayAt, tx, ty) + ne.noise(lx * 0.055, ly * 0.055) * 0.18 + ne.noise(lx * 0.16, ly * 0.16) * 0.08 + ne.noise(lx * 0.4, ly * 0.4) * 0.03;
       wayT[i] = t;
       if (t <= 0.5) continue;
       kind[i] = smooth(plazaAt, tx, ty) > 0.35 ? K.Paved : K.Way;
@@ -140,12 +140,11 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
           for (const side of [-1, 1]) {
             // each rut comes and goes: deep in places, shallow in others, gone where the ground is hard
             const depth = np.noise(along * 0.9 + side * 13, 7);
-            if (depth < -0.35) continue;
+            if (depth < -0.15) continue;
             const q = d - (side * gauge + wob + np.noise(along * 3 + side * 5, 2) * A);
-            const wdt = depth > 0.25 ? 1.4 : 0.8;
-            if (q >= -wdt * A - 0.5 && q < -0.5) step[i] = depth > 0.3 ? 1 : 2;
-            else if (q >= -0.5 && q < wdt * A / 2) step[i] = 2;
-            else if (q >= wdt * A / 2 && q < wdt * A / 2 + A / 2 + 0.5 && depth > 0) step[i] = 4;
+            // a shallow groove one step darker, its far side catching a little light; no hard line
+            if (q >= -0.5 * A && q < 0.5 * A) step[i] = depth > 0.25 && hash2(gxOf(x) >> 1, side, s, 701) < 0.85 ? 2 : 3;
+            else if (q >= 0.5 * A && q < A && depth > 0.1 && hash2(gxOf(x) >> 2, side, s, 702) < 0.5) step[i] = 4;
           }
           // the hump between the ruts keeps a little grass
           if (Math.abs(d - wob) < gauge - 3 * A && nc.noise(along * 2, 1) > 0.05) hump[i] = 1;
@@ -155,14 +154,14 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
 
   // ---- paving: setts in courses, joints staggered, whole stones dropped at the edge
   // courses of different heights (stones of one course match), stones of different widths, staggered
-  const courseH = [7, 6, 8, 6, 7, 8].map((v) => Math.round((v * A) / 2)), cycle = courseH.reduce((a, b) => a + b, 0);
+  const courseH = [4, 4, 5, 4, 5, 4].map((v) => Math.round((v * A) / 2)), cycle = courseH.reduce((a, b) => a + b, 0);
   const courseOf = (gy: number): [number, number, number] => {
     const c = Math.floor(gy / cycle), r = gy - c * cycle;
     let k = 0, acc = 0;
     while (r >= acc + courseH[k]) acc += courseH[k++];
     return [c * courseH.length + k, r - acc, courseH[k]];
   };
-  const sw0 = Math.round(5 * A);
+  const sw0 = Math.round(3 * A);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       const i = y * W + x;
@@ -179,7 +178,7 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
       const inn = smooth(plazaAt, cx, cy) + ne.noise(cx * 3.1, cy * 3.1) * 0.25;
       if (inn < 0.48) { kind[i] = K.Way; continue; }
       // joints, and corners cut so every sett is a rounded block
-      const r2 = A > 1 ? 2 : 1;
+      const r2 = 1;
       const corner = (xx < r2 || xx >= wS - 1 - r2) && (yy < r2 || yy >= ch - 1 - r2) && (Math.min(xx, wS - 2 - xx) + Math.min(yy, ch - 2 - yy) < r2);
       if (xx === wS - 1 || yy === ch - 1 || corner) {
         const mossy = nc.noise(gx * 0.02, gy * 0.02) > 0.15 && hash2(gx, gy, s, 902) < 0.45;
@@ -187,10 +186,10 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
         continue;
       }
       const tone = hash2(j, k, s, 903);
-      let st = tone < 0.2 ? 3 : tone < 0.55 ? 4 : tone < 0.9 ? 5 : 6;
+      let st = tone < 0.3 ? 3 : tone < 0.9 ? 4 : 5;
       if (yy === 0 || xx === 0) st += 1; else if (yy === ch - 2 || xx === wS - 2) st -= 1;
       if (inn < 0.62 && hash2(j, k, s, 904) < 0.35) st -= 1; // sunk, dirty stones at the edge
-      ramp[i] = tone > 0.93 ? G.Dirt : G.Stone; step[i] = tone > 0.93 ? st + 1 : st; // now and then a brownish stone
+      ramp[i] = tone > 0.96 ? G.Dirt : G.Stone; step[i] = tone > 0.96 ? st + 1 : st; // now and then a brownish stone
     }
 
   // ---- pass 2: borders. Blades push up into the patch above; grass overhangs ways and banks (a dark
@@ -208,8 +207,8 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
         ramp2[i] = ramp[j]; step2[i] = step[j] + (k === L ? 1 : 0); kind2[i] = K.Grass;
         break;
       }
-      if ((kind[i] === K.Way || kind[i] === K.Bank) && y > 0 && kind[i - W] === K.Grass) step2[i] = Math.max(0, step[i] - (L % 2 ? 2 : 1));
-      else if ((kind[i] === K.Way || kind[i] === K.Bank) && y > 1 && kind[i - 2 * W] === K.Grass) step2[i] = Math.max(0, step[i] - 1);
+      if (kind[i] === K.Bank && y > 0 && kind[i - W] === K.Grass) step2[i] = Math.max(0, step[i] - 1);
+      else if (kind[i] === K.Way && y > 0 && kind[i - W] === K.Grass && L % 2) step2[i] = Math.max(0, step[i] - 1);
       if (kind[i] !== K.Water) {
         // the bank's face: earth just above water further down
         for (let k = 1; k <= 3 * A && y + k < H; k++) if (kind[i + k * W] === K.Water) { ramp2[i] = G.Dirt; step2[i] = k === 1 ? 0 : k <= A ? 1 : 2; kind2[i] = K.Bank; break; }
