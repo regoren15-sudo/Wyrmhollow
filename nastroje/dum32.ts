@@ -70,7 +70,7 @@ class HouseTest extends Phaser.Scene {
   constructor() { super('house'); }
 
   preload(): void {
-    for (const v of ['a', 'b', 'c']) this.load.image(`dum-${v}`, new URL(`../assets/test/dum-${v}.png`, location.href).href);
+    for (const v of ['a', 'm', 'ext']) this.load.image(`dum-${v}`, new URL(`../assets/test/dum-${v}.png`, location.href).href);
   }
 
   async create(): Promise<void> {
@@ -90,8 +90,15 @@ class HouseTest extends Phaser.Scene {
     // the three houses, sorted with everything else by the line of their front wall
     const labels = dumText().labels;
     for (let k = 0; k < 3; k++) {
-      const v = ['a', 'b', 'c'][k], fx = toPx(houseAt(k)), fy = toPx(FRONT);
-      this.add.image(fx - 35, fy - 255, `dum-${v}`).setOrigin(0).setDepth(10 + fy / 1e5);
+      const v = ['a', 'ext', 'm'][k], fx = toPx(houseAt(k)), fy = toPx(FRONT);
+      if (this.textures.exists(`dum-${v}`)) this.add.image(fx - 35, fy - 255, `dum-${v}`).setOrigin(0).setDepth(10 + fy / 1e5);
+      else {
+        // the frame the external sprite must fill: canvas, wall footprint, anchor (front-left foot of the wall)
+        const g = this.add.graphics().setDepth(10 + fy / 1e5);
+        g.lineStyle(1, 0xf4e6c0, 0.9).strokeRect(fx - 35, fy - 255, 202, 264).lineStyle(1, 0xd09050, 1).strokeRect(fx, fy - 70, 132, 70);
+        g.lineStyle(2, 0xff5040, 1).lineBetween(fx - 4, fy, fx + 4, fy).lineBetween(fx, fy - 4, fx, fy + 4);
+        this.add.text(fx + 66, fy - 140, dumText().missing, { fontFamily: 'monospace', fontSize: '8px', color: '#f4e6c0', backgroundColor: '#14101ccc', wordWrap: { width: 190 }, align: 'center', padding: { x: 3, y: 2 } }).setOrigin(0.5).setDepth(60).setResolution(3);
+      }
       this.add.text(toPx(k * PLOT + 1 + PLOT / 2 - 0.5), toPx(15.6), labels[k], { fontFamily: 'monospace', fontSize: '12px', color: '#f4e6c0', backgroundColor: '#14101ccc', padding: { x: 4, y: 2 } }).setOrigin(0.5).setDepth(60).setResolution(2);
     }
     for (const p of plants) { const fx = Math.round(toPx(p.x)), fy = Math.round(toPx(p.y)); this.addPix(p.sp.pix, fx - p.sp.ax, fy - p.sp.ay, 10 + fy / 1e5); }

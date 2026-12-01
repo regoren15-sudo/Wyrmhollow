@@ -17,7 +17,33 @@ import { Pix, RGB } from '../src/gfx/pixel';
 import { R } from '../src/gfx/hd/palette';
 import { png } from './png';
 
-type Style = 'a' | 'b' | 'c';
+type Style = 'a' | 'b' | 'c' | 'm';
+
+// ---- hand-designed textures for 'm' (procedural geometry + designed surfaces): one letter = one pixel.
+// thatch: a..g = seven tones dark → light; a course runs left to right from its lit lip to the shade under the next
+const THATCH = [
+  'gfeddeddddcddeddcbba', 'fedddddcdddedddcccba', 'gedcddedddddcddedcba', 'feddddddcdeddddddcba', 'geddeddddddddcdedcba',
+  'fdddcddeddcdddddddba', 'gedddddddedddedcdcba', 'feddedcddddddddddcba', 'gddddddeddcdeddedcba', 'fedcddddddddddcddcba',
+];
+// plaster: p..t = -2..+2; calm, a few hand-placed blemishes
+const PLASTER = ['rrrrrrrrrrrrrrrr', 'rrrrsrrrrrrrrrrr', 'rrrrrrrrrrqrrrrr', 'rrrrrrrrrrrrrrrr', 'rrqrrrrrrrrrrsrr', 'rrrrrrrrrrrrrrrr', 'rrrrrrrsrrrrrrrr', 'rrrrrrrrrrrrrrqr',
+  'rrrrrrrrrrrrrrrr', 'rsrrrrrrrqrrrrrr', 'rrrrrrrrrrrrrrrr', 'rrrrrrrrrrrrrrrr', 'rrrrrqrrrrrrsrrr', 'rrrrrrrrrrrrrrrr', 'rrrrrrrrrrrrrrrr', 'rrrrrrrrrrrrrrrr'];
+// plinth stones: A..G = stone -3..+3 (A = mortar)
+const PLINTH = ['FEEEEEEDAFEEEEEEEEDAFEEDAFEEEEEDA', 'EDDDDDDCAEDDDDDDDDCAEDDCAEDDDDDCA', 'EDDDDDDCAEDDDDDDDDCAEDDCAEDDDDDCA', 'EDDCDDDCAEDDDDDCDDCAEDDCAEDDCDDCA', 'EDDDDDDCAEDDDDDDDDCAEDDCAEDDDDDCA', 'DCCCCCCBADCCCCCCCCBADCCBADCCCCCBA', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'];
+// the door, composed row by row: 1..7 = wood -3..+3, k = ink-dark gap, i/I = iron, dark/lit
+const PLANKS = '6443k6443k6343k6443k6433k6';
+const DOOR_ROWS: string[] = [
+  ...Array(4).fill('11111111111111111111111111'), // shade of the reveal
+  ...Array(6).fill(PLANKS),
+  'IIIIIIIIIIIIIIIIIIII4k6443', 'iiiiiiiiiiiiiiiiiiik4k6443', // upper strap hinge
+  ...Array(11).fill(PLANKS),
+  '6443k6443k6343k6443kIIIk6', '6443k6443k6343k6443kIkIk6', '6443k6443k6343k6443kIIIk6', // the ring
+  ...Array(8).fill(PLANKS),
+  'IIIIIIIIIIIIIIIIIIII4k6443', 'iiiiiiiiiiiiiiiiiiik4k6443', // lower strap hinge
+  ...Array(5).fill(PLANKS),
+  '5332k5332k5232k5332k5322k5', '4221k4221k4121k4221k4211k4', // kicked and damp at the foot
+];
+
 const OUT = 'public/assets/test';
 const CW = 200, CH = 262;
 // the house in sprite pixels: front wall x0..x1 standing on yG, wall top yT, gable apex (xA, yA), depth D (foreshortened)
@@ -35,23 +61,25 @@ function house(style: Style): Pix {
   const base: Record<string, number> = { thatch: 3, wood: 2, plaster: 4, stone: 4, glass: 1, iron: 1, moss: 3, cloth: 2, dirt: 3 };
   const col = (m: string, t: number): RGB => {
     const r = mats[m];
+    const st = style === 'm' ? 'a' : style;
     let i = (base[m] ?? 2) + t;
-    if (style === 'c') i = (base[m] ?? 2) + (t >= 1 ? 1 : t <= -2 ? -2 : t <= -1 ? -1 : 0); // three tones
-    if (style === 'a') i -= t < 0 ? 0.5 : 0; // deeper shade
+    if (st === 'c') i = (base[m] ?? 2) + (t >= 1 ? 1 : t <= -2 ? -2 : t <= -1 ? -1 : 0); // three tones
+    if (st === 'a') i -= t < 0 ? 0.5 : 0; // deeper shade
     const c = r[Math.max(0, Math.min(r.length - 1, Math.round(i)))];
-    if (style === 'b') {
+    if (st === 'b') {
       // painterly: warm light, cool but luminous shade, colour kept alive in the dark
       const warm = t > 0 ? 16 : t < -1 ? -6 : 6, cool = t < -1 ? 10 : 0;
       return [Math.min(255, c[0] * 1.05 + warm), Math.min(255, c[1] * 1.05 + warm * 0.55), Math.min(255, c[2] * 1.02 - warm * 0.3 + cool)];
     }
-    if (style === 'c') return [Math.min(255, c[0] * 1.1 + 8), Math.min(255, c[1] * 1.1 + 8), Math.min(255, c[2] * 1.06 + 6)];
+    if (st === 'c') return [Math.min(255, c[0] * 1.1 + 8), Math.min(255, c[1] * 1.1 + 8), Math.min(255, c[2] * 1.06 + 6)];
     // dark realism: heavier, a touch desaturated, deep cold shade
     const g = (c[0] + c[1] + c[2]) / 3, k = t < 0 ? 0.8 : 0.9;
     return [(c[0] * 0.85 + g * 0.15) * k, (c[1] * 0.85 + g * 0.15) * k, (c[2] * 0.85 + g * 0.15) * k * (t < 0 ? 1.08 : 1)];
   };
   const put = (x: number, y: number, part: P, m: string, t: number) => { x = Math.round(x); y = Math.round(y); if (x < 0 || y < 0 || x >= CW || y >= CH) return; p.set(x, y, col(m, t)); id[y * CW + x] = part; };
   const rect = (ax: number, ay: number, bx: number, by: number, part: P, m: string, t: (x: number, y: number) => number) => { for (let y = ay; y <= by; y++) for (let x = ax; x <= bx; x++) put(x, y, part, m, t(x, y)); };
-  const grime = style === 'a' ? 1 : style === 'b' ? 0.6 : 0;
+  const grime = style === 'a' || style === 'm' ? 1 : style === 'b' ? 0.6 : 0;
+  const tone = (ch: string, from: string) => ch.charCodeAt(0) - from.charCodeAt(0) - 3;
 
   // ---- the roof: two slopes seen from above, courses of thatch bundles running along the eaves
   const front = (v: number) => yT + 4 + (yA - 6 - (yT + 4)) * v; // the gable verge line on a slope
@@ -79,6 +107,12 @@ function house(style: Style): Pix {
         // the eave: a thick ragged fringe, lit on top, its cut ends dark below
         const fr = Math.abs(x - xe) - (hq(y >> 1, side, 8) < 0.4 ? 1 : 0);
         if (fr < 5) t = fr < 1.5 ? -3 : fr < 3 ? (side < 0 ? 0 : -2) : side < 0 ? 2 : 0;
+        if (style === 'm' && fr >= 5) {
+          // designed thatch tile laid along the slope, shifted per course so no seam repeats
+          const vp = Math.abs(x - xe), up = Math.round(yf - y), row = THATCH[(up + Math.floor(vp / 20) * 3) % THATCH.length];
+          t = tone(row[vp % 20], 'a') + 2 + (side < 0 ? 0 : -2) + (v < 0.2 ? -1 : 0);
+          m = v < 0.15 && grime && THATCH[(up + 5) % 10][(vp + 7) % 20] === 'c' ? 'moss' : 'thatch';
+        }
         put(x, y, P.Roof, m, t);
       }
     }
@@ -113,6 +147,7 @@ function house(style: Style): Pix {
       const splash = yG - 22 + Math.round(Math.sin(x * 0.31) * 2 + Math.sin(x * 0.11) * 2);
       if (y > splash) t -= grime > 0 ? 1 : 0;
       if (grime && hq(x >> 2, y >> 2, 3) < 0.06 * grime) t -= 1;
+      if (style === 'm') t += tone(PLASTER[y % 16][x % 16], 'p') + 1;
       put(x, y, P.Plaster, 'plaster', t);
     }
   // wattle showing through fallen plaster: woven rods, in the left panel and high in the gable
@@ -128,7 +163,8 @@ function house(style: Style): Pix {
   // a crack from the window corner
   if (grime) for (let k = 0; k < 9; k++) put(53 - k * 0.7 - (k % 3 === 0 ? 1 : 0), yT + 8 - k, P.Plaster, 'plaster', -3);
   // stone plinth: hand-laid stones of different sizes, lit on top, dark joints
-  let sx = x0;
+  if (style === 'm') for (let y = yG - 7; y < yG; y++) for (let x = x0; x <= x1; x++) put(x, y, P.Stone, 'stone', tone(PLINTH[y - yG + 7][(x - x0) % PLINTH[y - yG + 7].length], 'A'));
+  let sx = style === 'm' ? x1 + 1 : x0;
   for (let k = 0; sx <= x1; k++) {
     const w = 9 + Math.floor(hq(k, 4) * 8);
     for (let y = yG - 7; y < yG; y++) for (let x = sx; x < Math.min(x1 + 1, sx + w); x++) {
@@ -195,8 +231,12 @@ function house(style: Style): Pix {
     if (grime && fy > yG - 4 - dy - 10 && hq(fx, fy >> 1, 13) < 0.2 * grime) t -= 1; // kicked and wet at the foot
     put(x, y, P.Door, 'wood', t + 1);
   }
-  for (const hy of [dy + 10, yG - 18]) for (let x = dx + 1; x < dx + 19; x++) { put(x, hy, P.Iron, 'iron', 2); put(x, hy + 1, P.Iron, 'iron', 0); if (x % 6 === 2) put(x, hy, P.Iron, 'iron', 3); }
-  for (let a = 0; a < 12; a++) put(dx + dw - 6 + Math.round(Math.cos((a / 12) * Math.PI * 2) * 2), yT + 34 + Math.round(Math.sin((a / 12) * Math.PI * 2) * 2), P.Iron, 'iron', a < 6 ? 0 : 2);
+  if (style === 'm') for (let y = dy; y < yG - 4; y++) for (let x = dx; x < dx + dw; x++) {
+    const rw = DOOR_ROWS[Math.min(DOOR_ROWS.length - 1, y - dy)], ch = rw[Math.min(rw.length - 1, x - dx)];
+    if (ch === 'k') put(x, y, P.Door, 'ink', 1); else if (ch === 'i' || ch === 'I') put(x, y, P.Iron, 'iron', ch === 'I' ? 2 : 0); else put(x, y, P.Door, 'wood', +ch - 4 + (x - dx < 3 ? -1 : 0));
+  }
+  if (style !== 'm') for (const hy of [dy + 10, yG - 18]) for (let x = dx + 1; x < dx + 19; x++) { put(x, hy, P.Iron, 'iron', 2); put(x, hy + 1, P.Iron, 'iron', 0); if (x % 6 === 2) put(x, hy, P.Iron, 'iron', 3); }
+  if (style !== 'm') for (let a = 0; a < 12; a++) put(dx + dw - 6 + Math.round(Math.cos((a / 12) * Math.PI * 2) * 2), yT + 34 + Math.round(Math.sin((a / 12) * Math.PI * 2) * 2), P.Iron, 'iron', a < 6 ? 0 : 2);
   rect(dx - 4, yG - 4, dx + dw + 3, yG, P.Stone, 'stone', (x, y) => (y === yG - 4 ? 2 : x < dx + 4 ? 1 : y === yG ? -2 : 0)); // the step
   // canopy over the door: a pent roof of boards on two brackets
   for (let y = yT - 6; y < yT + 2; y++) for (let x = dx - 6; x < dx + dw + 6; x++) {
@@ -238,7 +278,7 @@ function house(style: Style): Pix {
 }
 
 mkdirSync(OUT, { recursive: true });
-for (const s of ['a', 'b', 'c'] as Style[]) writeFileSync(`${OUT}/dum-${s}.png`, png(house(s)));
+for (const s of ['a', 'b', 'c', 'm'] as Style[]) writeFileSync(`${OUT}/dum-${s}.png`, png(house(s)));
 // anchor = the front-left ground corner of the wall (+1 for the outline); footprint of the walls in pixels
 writeFileSync(`${OUT}/dum.json`, JSON.stringify({ variants: { a: 'dum-a.png', b: 'dum-b.png', c: 'dum-c.png' }, anchor: [x0 + 1, yG + 1], footprint: [x1 - x0 + 1, D], door: [106 + 13 - x0, 0] }, null, 1));
 console.log('house variants written to', OUT);
