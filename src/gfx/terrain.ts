@@ -827,7 +827,7 @@ export function chunkLights(w: World, buildings: BuildingSprites, cx: number, cy
     }
     if (st.kind === 'lamp') out.glows.push([left + Math.round(m.w / 2), top + 3, 18]);
     if (st.kind === 'campfire') out.glows.push([left + Math.round(m.w / 2) - 1, top + 4, 28, 1]);
-    if (st.kind === 'smithy') out.glows.push([left + m.w - 18, top + m.h - 8, 16, 1]);
+    if (st.kind === 'smithy' && !st.model) out.glows.push([left + m.w - 18, top + m.h - 8, 16, 1]);
     if (st.kind === 'lighthouse') out.glows.push([left + Math.round(m.w / 2), top + 10, 40]);
     if (st.kind === 'mine') out.glows.push([left + 32, top + 13, 12]);
     if (st.kind === 'shrine') out.glows.push([left + 11, top + 13, 10]);

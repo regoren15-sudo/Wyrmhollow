@@ -1,0 +1,546 @@
+/**
+ * Parametric architecture. A building is a small 3D model - box and cylinder volumes with roofs,
+ * openings on particular walls, chimneys, porches - turned by some angle about the vertical axis.
+ * The graphics code projects and rasterises it into a pixel-art sprite (see gfx/render3d.ts);
+ * this module only designs the model and works out its footprint, collision and door.
+ *
+ * Units: pixels (16 per tile). Local axes before rotation: x east, y south (towards the viewer),
+ * z up. A building's "front" is its south face. Pure and deterministic (only the given rng).
+ */
+
+export type RGB3 = [number, number, number];
+export type WallMat = 'timber' | 'plank' | 'painted' | 'log' | 'stone' | 'brick' | 'adobe' | 'wood' | 'canvas' | 'forge';
+export type RoofMat = 'tile' | 'thatch' | 'slate' | 'shingle' | 'moss' | 'flat' | 'canvas' | 'lead';
+export type RoofKind = 'gable' | 'hip' | 'shed' | 'flat' | 'cone' | 'pyramid';
+
+export interface Roof {
+  kind: RoofKind;
+  /** 0: ridge runs along x, 1: along y (gable/hip); for shed, the side that is low: 0 south, 1 east, 2 north, 3 west. */
+  axis: number;
+  rise: number;
+  over: number;
+  mat: RoofMat;
+  tint: RGB3;
+  /** Stripe colour for canvas awnings. */
+  stripe?: RGB3;
+}
+
+export interface Vol {
+  x: number; y: number; z: number; w: number; d: number; h: number;
+  wall: WallMat; tint: RGB3;
+  roof: Roof | null;
+  /** Number of sides of a round tower (0 = box). */
+  round?: number;
+  /** Battlements along the top edge. */
+  crenel?: boolean;
+  /** Not a wall you bump into (posts of a porch, an awning, a balcony). */
+  open?: boolean;
+  /** Chimney: its top is where smoke comes out. */
+  chimney?: boolean;
+}
+
+export type OpeningKind = 'door' | 'window' | 'shop' | 'arch' | 'gate' | 'loft' | 'stall' | 'rose' | 'slit' | 'sign' | 'bigdoor';
+export interface Opening {
+  vol: number;
+  /** 0 south, 1 east, 2 north, 3 west; for round volumes the angle (radians) of the opening's centre. */
+  face: number;
+  u: number; v: number; w: number; h: number;
+  kind: OpeningKind;
+  shutter?: RGB3;
+  /** Shop goods colours / sign colour. */
+  colors?: RGB3[];
+  flowers?: boolean;
+}
+
+export interface Model {
+  vols: Vol[];
+  open: Opening[];
+  /** Rotation about the vertical axis, radians (0: front faces south). */
+  angle: number;
+  /** 0..1, how weathered. */
+  wear: number;
+  snow: boolean;
+  seed: number;
+  /** Placement, filled in by place(): footprint size in tiles, solid cells, door tile (relative to the box). */
+  tw: number; th: number;
+  /** Row strings of the solid mask, '#' solid. */
+  mask: string[];
+  door: [number, number];
+  /** Local → box transform: centre of the local footprint and of the tile box, in px. */
+  lc: [number, number]; bc: [number, number];
+}
+
+type Rnd = () => number;
+const pick = <T,>(r: Rnd, a: T[]): T => a[Math.floor(r() * a.length)];
+const ri = (r: Rnd, a: number, b: number) => a + Math.floor(r() * (b - a + 1));
+
+// ------------------------------------------------------------------ materials per style
+const WALLS: Record<string, WallMat[]> = {
+  meadow: ['timber', 'timber', 'plank', 'stone', 'painted'],
+  forest: ['plank', 'log', 'timber', 'log'],
+  snow: ['log', 'stone', 'plank'],
+  desert: ['adobe', 'adobe', 'stone'],
+  coast: ['painted', 'plank', 'stone'],
+  town: ['timber', 'stone', 'brick', 'timber', 'painted'],
+  mining: ['stone', 'stone', 'brick', 'plank'],
+  farm: ['timber', 'plank', 'timber', 'stone'],
+};
+const ROOFS: Record<string, RoofMat[]> = {
+  meadow: ['tile', 'tile', 'thatch', 'shingle'],
+  forest: ['shingle', 'moss', 'thatch'],
+  snow: ['slate', 'shingle'],
+  desert: ['flat', 'flat', 'tile'],
+  coast: ['slate', 'tile', 'shingle'],
+  town: ['tile', 'slate', 'tile'],
+  mining: ['slate', 'slate', 'shingle'],
+  farm: ['thatch', 'thatch', 'tile', 'shingle'],
+};
+const REGION: Record<string, { walls: WallMat[]; roofs: RoofMat[]; roofTint?: RGB3[]; wallTint?: RGB3[] }> = {
+  oakvale: { walls: ['timber', 'timber', 'brick'], roofs: ['tile'], roofTint: [[190, 72, 54], [176, 64, 50], [200, 88, 58]] },
+  birchwood: { walls: ['painted', 'painted', 'timber'], roofs: ['slate'], roofTint: [[70, 96, 150], [84, 110, 160]], wallTint: [[232, 228, 216], [218, 214, 200], [204, 214, 224]] },
+  goldwood: { walls: ['log', 'plank', 'log'], roofs: ['shingle'], roofTint: [[176, 92, 44], [156, 80, 42]] },
+  pinewood: { walls: ['log', 'log', 'plank'], roofs: ['moss', 'shingle'], roofTint: [[66, 90, 60], [82, 70, 54]] },
+  heath: { walls: ['stone', 'stone', 'timber'], roofs: ['thatch'], roofTint: [[172, 142, 82], [152, 126, 74]] },
+  fen: { walls: ['plank', 'log'], roofs: ['thatch', 'moss'], roofTint: [[128, 118, 72], [108, 106, 66]] },
+  highland: { walls: ['stone', 'stone', 'plank'], roofs: ['slate', 'shingle'], roofTint: [[96, 90, 104], [80, 84, 98]] },
+  frost: { walls: ['log', 'stone'], roofs: ['slate'], roofTint: [[72, 82, 110], [90, 96, 118]] },
+};
+const WALL_TINT: Record<WallMat, RGB3[]> = {
+  timber: [[222, 206, 172], [210, 194, 160], [226, 214, 188]],
+  plank: [[168, 118, 74], [150, 104, 66], [186, 136, 88]],
+  painted: [[110, 140, 172], [204, 194, 172], [164, 92, 80], [128, 146, 118]],
+  log: [[150, 104, 64], [134, 92, 58]],
+  stone: [[170, 166, 160], [160, 152, 140], [182, 176, 168]],
+  adobe: [[220, 184, 136], [208, 168, 120], [230, 200, 156]],
+  brick: [[178, 92, 70], [160, 84, 66]],
+  wood: [[120, 80, 50]],
+  canvas: [[236, 228, 212]],
+  forge: [[110, 104, 110]],
+};
+const ROOF_TINT: Record<RoofMat, RGB3[]> = {
+  tile: [[196, 70, 52], [214, 112, 56], [168, 60, 56], [190, 96, 70]],
+  thatch: [[196, 160, 86], [180, 146, 76], [206, 174, 100]],
+  slate: [[86, 98, 128], [72, 82, 104], [100, 104, 120]],
+  shingle: [[132, 90, 60], [112, 78, 54], [150, 104, 68]],
+  moss: [[101, 116, 77], [88, 104, 69]],
+  flat: [[204, 170, 120]],
+  canvas: [[236, 228, 212]],
+  lead: [[96, 104, 118]],
+};
+const SHUTTERS: RGB3[] = [[82, 105, 74], [70, 90, 150], [150, 60, 50], [120, 84, 50], [200, 170, 70]];
+
+export interface Style { base: string; region: string; snow: boolean }
+
+function materials(r: Rnd, st: Style): { wall: WallMat; wallTint: RGB3; roof: RoofMat; roofTint: RGB3 } {
+  const reg = st.base !== 'desert' ? REGION[st.region] : undefined;
+  const local = !!reg && r() < 0.75;
+  const wall = pick(r, local ? reg!.walls : WALLS[st.base] ?? WALLS.meadow);
+  const roof = pick(r, local ? reg!.roofs : ROOFS[st.base] ?? ROOFS.meadow);
+  const wallTint = local && reg!.wallTint && wall === 'painted' ? pick(r, reg!.wallTint) : pick(r, WALL_TINT[wall]);
+  const roofTint = reg?.roofTint && roof !== 'flat' ? pick(r, reg.roofTint) : pick(r, ROOF_TINT[roof]);
+  return { wall, wallTint, roof, roofTint };
+}
+
+// ------------------------------------------------------------------ helpers for designs
+/** Spread windows along a wall at irregular spacing, avoiding [skip0, skip1]. */
+function windows(r: Rnd, out: Opening[], vol: number, face: number, len: number, v: number, size: [number, number], shutter: RGB3 | undefined, skip: [number, number][] = [], flowers = false): void {
+  let u = ri(r, 4, 8);
+  while (u + size[0] + 4 <= len) {
+    const clash = skip.some(([a, b]) => u + size[0] + 2 > a && u - 2 < b);
+    if (!clash && r() < 0.85) out.push({ vol, face, u, v, w: size[0], h: size[1], kind: 'window', shutter, flowers: flowers && r() < 0.6 });
+    u += size[0] + ri(r, 6, 14);
+  }
+}
+
+const faceLen = (v: Vol, f: number) => (f % 2 === 0 ? v.w : v.d);
+
+function chimneyOn(r: Rnd, vols: Vol[], m: Vol, mat: WallMat): void {
+  const top = m.h + (m.roof?.rise ?? 0);
+  const cx = m.x + ri(r, 4, Math.max(5, m.w - 10)), cy = m.y + ri(r, 3, Math.max(4, m.d - 9));
+  vols.push({ x: cx, y: cy, z: m.z + m.h - 2, w: 6, d: 6, h: top - m.h + 6, wall: mat === 'brick' ? 'brick' : 'stone', tint: mat === 'brick' ? [168, 84, 64] : [150, 146, 150], roof: null, chimney: true, open: true });
+}
+
+function gableAxis(v: Vol): number { return v.w >= v.d ? 0 : 1; }
+
+// ------------------------------------------------------------------ designs
+export type Kind = 'house' | 'inn' | 'shop' | 'smithy' | 'barn' | 'stable' | 'chapel' | 'guardhouse' | 'castle' | 'sawmill';
+
+export interface DesignOpts {
+  /** Rough size class 0 small .. 2 large. */
+  size?: number;
+  /** For shops: goods colours and awning colour; the trade's sign colour. */
+  goods?: RGB3[]; awning?: RGB3 | null; sign?: RGB3; wall?: WallMat;
+  /** Keep the plan simple (narrow lots). */
+  simple?: boolean;
+}
+
+/** Design a building of the given kind. Rotation and placement are applied by place(). */
+export function design(r: Rnd, kind: Kind, st: Style, opts: DesignOpts = {}): Model {
+  const vols: Vol[] = [], open: Opening[] = [];
+  const m0 = materials(r, st);
+  const flat = m0.roof === 'flat';
+  const roofOf = (v: Vol, kindR?: RoofKind, rise?: number, mat = m0.roof, tint = m0.roofTint): Roof => {
+    const k = kindR ?? (flat ? 'flat' : pick(r, ['gable', 'gable', 'hip', 'gable'] as RoofKind[]));
+    const span = k === 'shed' ? v.d : gableAxis(v) === 0 ? v.d : v.w;
+    return { kind: k, axis: k === 'shed' ? 0 : gableAxis(v), rise: k === 'flat' ? 0 : rise ?? Math.round(span * (0.38 + r() * 0.3)), over: k === 'flat' ? 0 : ri(r, 2, 4), mat: k === 'flat' ? 'flat' : mat, tint };
+  };
+  const shutter = r() < 0.55 ? pick(r, SHUTTERS) : undefined;
+  const size = opts.size ?? 1;
+
+  const house = (floors: number, plan: string, w: number, d: number) => {
+    const h = floors === 2 ? 40 : 24;
+    const main: Vol = { x: 0, y: 0, z: 0, w, d, h, wall: opts.wall ?? m0.wall, tint: m0.wallTint, roof: null };
+    main.roof = roofOf(main);
+    vols.push(main);
+    // wings: L, T, U plans; the wing's ridge runs the other way and it is often a floor lower
+    const wingH = r() < 0.5 ? h : 24;
+    const wing = (x: number, y: number, ww: number, dd: number): number => {
+      const v: Vol = { x, y, z: 0, w: ww, d: dd, h: wingH, wall: r() < 0.8 ? main.wall : pick(r, ['stone', 'plank', 'timber'] as WallMat[]), tint: main.tint, roof: null };
+      v.roof = roofOf(v, flat ? 'flat' : r() < 0.75 ? 'gable' : 'hip');
+      vols.push(v);
+      return vols.length - 1;
+    };
+    const ww = ri(r, 18, 26), wd = ri(r, 18, 30);
+    let doorVol = 0, doorFace = 0, doorU = ri(r, 6, Math.max(7, w - 16));
+    const skip: Record<string, [number, number][]> = {};
+    if (plan === 'L' || plan === 'U') {
+      const left = plan === 'U' || r() < 0.5;
+      const a = wing(left ? 0 : w - ww, d - 2, ww, wd);
+      skip['0:0'] = [[left ? 0 : w - ww, left ? ww : w]];
+      if (plan === 'U') { wing(w - ww, d - 2, ww, ri(r, 16, wd)); skip['0:0'].push([w - ww, w]); }
+      // the door in the inner corner
+      doorU = left ? ww + ri(r, 2, Math.max(3, w - ww - (plan === 'U' ? ww : 0) - 12)) : ri(r, 3, Math.max(4, w - ww - 12));
+      void a;
+    } else if (plan === 'T') {
+      const back = r() < 0.5;
+      const x = ri(r, 4, Math.max(5, w - ww - 4));
+      wing(x, back ? -wd + 2 : d - 2, ww, wd);
+      if (!back) { doorVol = vols.length - 1; doorFace = 0; doorU = ri(r, 4, Math.max(5, ww - 12)); }
+    }
+    // a lean-to shed on one end
+    if (!opts.simple && r() < 0.3) {
+      const east = r() < 0.5, lw = ri(r, 12, 18), ld = ri(r, 14, d - 2);
+      const v: Vol = { x: east ? w - 1 : -lw + 1, y: ri(r, 0, d - ld), z: 0, w: lw, d: ld, h: 16, wall: pick(r, ['plank', 'wood', 'stone'] as WallMat[]), tint: pick(r, WALL_TINT.plank), roof: null };
+      v.roof = { kind: 'shed', axis: east ? 1 : 3, rise: 7, over: 2, mat: m0.roof === 'flat' ? 'flat' : m0.roof, tint: m0.roofTint };
+      vols.push(v);
+      if (r() < 0.6) open.push({ vol: vols.length - 1, face: 0, u: ri(r, 2, lw - 10), v: 0, w: 8, h: 13, kind: 'door' });
+    }
+    // door, windows on every face, sometimes a porch or a balcony
+    const dv = vols[doorVol];
+    open.push({ vol: doorVol, face: doorFace, u: doorU, v: 0, w: 9, h: 16, kind: 'door', shutter });
+    const doorSkip: [number, number] = [doorU - 2, doorU + 11];
+    for (let k = 0; k < vols.length; k++) {
+      const v = vols[k];
+      if (v.chimney || v.h < 20) continue;
+      for (let f = 0; f < 4; f++) {
+        const len = faceLen(v, f);
+        const sk = [...(skip[`${k}:${f}`] ?? []), ...(k === doorVol && f === doorFace ? [doorSkip] : [])];
+        const big = r() < 0.4;
+        windows(r, open, k, f, len, 8, big ? [8, 9] : [6, 8], shutter, sk, f === 0);
+        if (v.h >= 40) windows(r, open, k, f, len, 26, [6, 8], shutter, f === 0 && k === doorVol ? [] : sk);
+      }
+    }
+    if (r() < 0.32 && !flat) {
+      // porch: posts and a little roof over the door
+      const px = dv.x + doorU - 5, pw = 19;
+      vols.push({ x: px, y: dv.y + dv.d, z: 0, w: 2, d: 2, h: 15, wall: 'wood', tint: [120, 80, 50], roof: null, open: true });
+      vols.push({ x: px + pw - 2, y: dv.y + dv.d, z: 0, w: 2, d: 2, h: 15, wall: 'wood', tint: [120, 80, 50], roof: null, open: true });
+      vols.push({ x: px, y: dv.y + dv.d - 1, z: 15, w: pw, d: 8, h: 1, wall: 'wood', tint: [120, 80, 50], roof: { kind: 'shed', axis: 0, rise: 4, over: 1, mat: m0.roof, tint: m0.roofTint }, open: true });
+    } else if (h >= 40 && r() < 0.35) {
+      // balcony on the upper floor
+      const bx = ri(r, 4, Math.max(5, w - 24));
+      vols.push({ x: bx, y: d, z: 22, w: 20, d: 6, h: 2, wall: 'wood', tint: [130, 90, 56], roof: null, open: true });
+      vols.push({ x: bx, y: d + 5, z: 24, w: 20, d: 1, h: 5, wall: 'wood', tint: [140, 98, 60], roof: null, open: true });
+      open.push({ vol: 0, face: 0, u: bx + 6, v: 22, w: 8, h: 14, kind: 'door' });
+    }
+    // chimneys, not in a regular place
+    if (!flat) for (let k = 0; k < (r() < 0.25 ? 2 : r() < 0.85 ? 1 : 0); k++) chimneyOn(r, vols, vols[k === 0 ? 0 : Math.min(vols.length - 1, 1)], main.wall);
+    return { doorVol, doorFace };
+  };
+
+  switch (kind) {
+    case 'house': {
+      const floors = r() < (size >= 1 ? 0.45 : 0.25) ? 2 : 1;
+      const plan = opts.simple ? 'rect' : pick(r, ['rect', 'rect', 'L', 'L', 'T', size >= 2 ? 'U' : 'L']);
+      house(floors, plan, ri(r, 30, 30 + size * 12), ri(r, 22, 28 + size * 6));
+      break;
+    }
+    case 'inn': {
+      house(2, pick(r, ['L', 'T', 'rect']), ri(r, 50, 64), ri(r, 30, 38));
+      open.push({ vol: 0, face: 0, u: 3, v: 20, w: 8, h: 8, kind: 'sign', colors: [[250, 210, 80]] });
+      break;
+    }
+    case 'shop': {
+      house(r() < 0.5 ? 2 : 1, 'rect', ri(r, 40, 52), ri(r, 26, 32));
+      const main = vols[0];
+      const door = open.find((o) => o.kind === 'door' && o.vol === 0 && o.face === 0)!;
+      // a wide shop window beside the door, an awning over the front, a hanging sign
+      const left = door.u > main.w / 2;
+      const wu = left ? 4 : door.u + 13, ww = left ? door.u - 9 : main.w - door.u - 17;
+      for (let k = open.length - 1; k >= 0; k--) if (open[k].vol === 0 && open[k].face === 0 && open[k].kind === 'window' && open[k].v < 20) open.splice(k, 1);
+      if (ww >= 10) open.push({ vol: 0, face: 0, u: wu, v: 3, w: ww, h: 11, kind: 'shop', colors: opts.goods ?? [[230, 60, 60], [250, 200, 60], [120, 170, 90]] });
+      if (opts.awning) vols.push({ x: 2, y: main.d, z: 18, w: main.w - 4, d: 7, h: 1, wall: 'canvas', tint: [236, 228, 212], roof: { kind: 'shed', axis: 0, rise: 4, over: 0, mat: 'canvas', tint: [236, 228, 212], stripe: opts.awning }, open: true });
+      open.push({ vol: 0, face: 0, u: left ? door.u - 9 : door.u + 11, v: 18, w: 8, h: 8, kind: 'sign', colors: [opts.sign ?? [200, 160, 90]] });
+      break;
+    }
+    case 'smithy': {
+      const w = ri(r, 30, 38), d = ri(r, 24, 30);
+      const main: Vol = { x: 0, y: 0, z: 0, w, d, h: 24, wall: 'stone', tint: [150, 146, 140], roof: null };
+      main.roof = roofOf(main, flat ? 'flat' : 'gable', undefined, 'shingle', [96, 84, 80]);
+      vols.push(main);
+      // open forge shed on one side: posts, a lean-to roof, the hearth glowing
+      const east = r() < 0.5, sw = ri(r, 20, 26);
+      const sx = east ? w : -sw;
+      vols.push({ x: sx + (east ? 1 : 0), y: d - 2, z: 0, w: 2, d: 2, h: 17, wall: 'wood', tint: [110, 72, 44], roof: null, open: true });
+      vols.push({ x: sx + (east ? sw - 2 : 0), y: d - 2, z: 0, w: 2, d: 2, h: 17, wall: 'wood', tint: [110, 72, 44], roof: null, open: true });
+      vols.push({ x: sx, y: 0, z: 17, w: sw, d, h: 1, wall: 'wood', tint: [110, 72, 44], roof: { kind: 'shed', axis: east ? 1 : 3, rise: 6, over: 2, mat: 'shingle', tint: [96, 84, 80] }, open: true });
+      vols.push({ x: sx + 4, y: 4, z: 0, w: 10, d: 8, h: 8, wall: 'forge', tint: [110, 104, 110], roof: null });
+      vols.push({ x: sx + 6, y: 4, z: 8, w: 6, d: 6, h: 26, wall: 'stone', tint: [130, 126, 130], roof: null, chimney: true, open: true });
+      open.push({ vol: 0, face: 0, u: ri(r, 6, w - 16), v: 0, w: 10, h: 16, kind: 'door' });
+      windows(r, open, 0, east ? 3 : 1, d, 8, [6, 7], undefined);
+      windows(r, open, 0, 0, w, 8, [6, 7], undefined, [[open[open.length - 1]?.u ?? 0, (open[open.length - 1]?.u ?? 0) + 12]]);
+      open.push({ vol: 0, face: 0, u: 2, v: 17, w: 8, h: 8, kind: 'sign', colors: [[60, 60, 70]] });
+      break;
+    }
+    case 'barn': {
+      const along = r() < 0.5;
+      const w = along ? ri(r, 56, 70) : ri(r, 40, 48), d = along ? ri(r, 36, 44) : ri(r, 52, 64);
+      const tint = pick(r, [[168, 58, 50], [150, 70, 50], [120, 90, 60], [140, 110, 80]] as RGB3[]);
+      const main: Vol = { x: 0, y: 0, z: 0, w, d, h: 30, wall: 'painted', tint, roof: null };
+      main.roof = { kind: r() < 0.7 ? 'gable' : 'hip', axis: along ? 0 : 1, rise: Math.round((along ? d : w) * 0.55), over: 3, mat: st.snow ? 'slate' : pick(r, ['shingle', 'thatch', 'tile'] as RoofMat[]), tint: [96, 74, 60] };
+      vols.push(main);
+      open.push({ vol: 0, face: 0, u: Math.round(w / 2) - 11, v: 0, w: 22, h: 24, kind: 'bigdoor' });
+      open.push({ vol: 0, face: 0, u: Math.round(w / 2) - 5, v: 26, w: 10, h: 8, kind: 'loft' });
+      if (r() < 0.6) { vols.push({ x: -16, y: 6, z: 0, w: 17, d: d - 12, h: 16, wall: 'plank', tint: pick(r, WALL_TINT.plank), roof: { kind: 'shed', axis: 3, rise: 8, over: 2, mat: 'shingle', tint: [110, 84, 64] } }); }
+      break;
+    }
+    case 'stable': {
+      const w = ri(r, 54, 68), d = ri(r, 26, 30);
+      const main: Vol = { x: 0, y: 0, z: 0, w, d, h: 22, wall: 'plank', tint: pick(r, WALL_TINT.plank), roof: null };
+      main.roof = roofOf(main, r() < 0.5 ? 'gable' : 'hip', ri(r, 12, 16));
+      vols.push(main);
+      for (let u = 4; u + 14 <= w - 2; u += 17) open.push({ vol: 0, face: 0, u, v: 0, w: 14, h: 16, kind: 'stall' });
+      break;
+    }
+    case 'sawmill': {
+      const w = ri(r, 54, 62), d = ri(r, 30, 36);
+      for (const x of [0, Math.round(w / 2) - 1, w - 3]) for (const y of [0, d - 3]) vols.push({ x, y, z: 0, w: 3, d: 3, h: 20, wall: 'wood', tint: [110, 72, 44], roof: null, open: true });
+      vols.push({ x: 0, y: 0, z: 20, w, d, h: 1, wall: 'wood', tint: [110, 72, 44], roof: { kind: 'gable', axis: 0, rise: 12, over: 3, mat: pick(r, ['shingle', 'moss'] as RoofMat[]), tint: [112, 84, 60] } });
+      vols.push({ x: 6, y: 10, z: 0, w: w - 14, d: 10, h: 5, wall: 'log', tint: [150, 104, 64], roof: null });
+      break;
+    }
+    case 'chapel': {
+      const w = ri(r, 26, 32), d = ri(r, 48, 60);
+      const stone: RGB3 = st.base === 'desert' ? [222, 196, 150] : [176, 172, 168];
+      const nave: Vol = { x: 0, y: 0, z: 0, w, d, h: 30, wall: 'stone', tint: stone, roof: { kind: 'gable', axis: 1, rise: Math.round(w * 0.7), over: 2, mat: 'slate', tint: st.snow ? [80, 92, 120] : pick(r, [[80, 92, 120], [168, 60, 56], [96, 84, 80]] as RGB3[]) } };
+      vols.push(nave);
+      const tw = 16, front = r() < 0.6;
+      const tower: Vol = { x: front ? Math.round(w / 2 - tw / 2) : (r() < 0.5 ? -tw + 4 : w - 4), y: front ? d - 4 : ri(r, 6, d - 20), z: 0, w: tw, d: tw, h: ri(r, 50, 64), wall: 'stone', tint: stone, roof: { kind: 'pyramid', axis: 0, rise: ri(r, 18, 26), over: 2, mat: 'slate', tint: nave.roof!.tint } };
+      vols.push(tower);
+      if (front) open.push({ vol: 1, face: 0, u: 3, v: 0, w: 10, h: 18, kind: 'arch' });
+      else open.push({ vol: 0, face: 0, u: Math.round(w / 2) - 5, v: 0, w: 10, h: 18, kind: 'arch' });
+      open.push({ vol: 1, face: 0, u: 5, v: tower.h - 16, w: 6, h: 8, kind: 'slit' });
+      open.push({ vol: 0, face: 0, u: Math.round(w / 2) - 5, v: 21, w: 10, h: 10, kind: 'rose', colors: [[200, 60, 80], [70, 110, 200], [240, 200, 80]] });
+      for (const f of [1, 3]) for (let v = 8; v < d - 8; v += 12) open.push({ vol: 0, face: f, u: v, v: 9, w: 4, h: 14, kind: 'slit' });
+      break;
+    }
+    case 'guardhouse': {
+      const w = ri(r, 28, 36), d = ri(r, 24, 28);
+      const main: Vol = { x: 0, y: 0, z: 0, w, d, h: 26, wall: 'stone', tint: [168, 162, 156], roof: null };
+      main.roof = roofOf(main, 'hip', undefined, 'slate', pick(r, [[96, 66, 64], [80, 88, 112]] as RGB3[]));
+      vols.push(main);
+      if (r() < 0.6) vols.push({ x: w - 12, y: -4, z: 0, w: 14, d: 14, h: 40, wall: 'stone', tint: [160, 156, 152], roof: null, crenel: true });
+      open.push({ vol: 0, face: 0, u: ri(r, 4, w - 14), v: 0, w: 9, h: 16, kind: 'door' });
+      for (const f of [0, 1, 3]) windows(r, open, 0, f, faceLen(main, f), 9, [4, 8], [150, 40, 46], f === 0 ? [[open[0].u - 2, open[0].u + 11]] : []);
+      break;
+    }
+    case 'castle': return designCastle(r, st);
+  }
+  return finish(r, vols, open, st);
+}
+
+function finish(r: Rnd, vols: Vol[], open: Opening[], st: Style): Model {
+  return { vols, open, angle: 0, wear: 0.2 + r() * 0.6, snow: st.snow, seed: Math.floor(r() * 1e9), tw: 0, th: 0, mask: [], door: [0, 0], lc: [0, 0], bc: [0, 0] };
+}
+
+/**
+ * A castle that is not one front: wings round an inner court, a keep, round and square towers of
+ * different heights and girths placed unevenly, a gatehouse with its own towers, battlements.
+ * Fits in a 12x8 tile box (192x128 px) with the gate facing south.
+ */
+function designCastle(r: Rnd, st: Style): Model {
+  const vols: Vol[] = [], open: Opening[] = [];
+  const stone: RGB3 = pick(r, [[176, 172, 168], [168, 160, 150], [186, 180, 170], [160, 160, 168]] as RGB3[]);
+  const roofMat: RoofMat = r() < 0.7 ? 'slate' : 'tile';
+  const roofTint: RGB3 = roofMat === 'slate' ? pick(r, [[70, 84, 120], [86, 98, 128], [96, 84, 110]] as RGB3[]) : pick(r, [[176, 64, 52], [160, 72, 60]] as RGB3[]);
+  const W = 188, D = 120;
+  const add = (v: Vol) => { vols.push(v); return vols.length - 1; };
+  const wingRoof = (axis: number, span: number): Roof => ({ kind: r() < 0.75 ? 'gable' : 'hip', axis, rise: Math.round(span * 0.6), over: 2, mat: roofMat, tint: roofTint });
+  const layout = pick(r, ['court', 'keep', 'L', 'twin', 'court']);
+  const wing = (x: number, y: number, w: number, d: number, h: number, axis: number) => { const v = add({ x, y, z: 0, w, d, h, wall: 'stone', tint: stone, roof: null }); vols[v].roof = wingRoof(axis, axis === 0 ? d : w); return v; };
+  const keep = (x: number, y: number, w: number, d: number, h: number) => add({ x, y, z: 0, w, d, h, wall: 'stone', tint: stone, roof: r() < 0.5 ? { kind: 'hip', axis: 0, rise: ri(r, 18, 26), over: 2, mat: roofMat, tint: roofTint } : null, crenel: true });
+  const backX = ri(r, 10, 30), backD = ri(r, 26, 34);
+  let backW = W - backX - ri(r, 10, 30);
+  if (layout === 'court') {
+    // a palace round an inner court: back wing, one or two side wings, a keep on the back
+    wing(backX, 4, backW, backD, ri(r, 44, 56), 0);
+    if (r() < 0.85) wing(backX - 6, backD, ri(r, 24, 30), ri(r, 40, 80), ri(r, 34, 48), 1);
+    if (r() < 0.7) { const ew = ri(r, 22, 28); wing(backX + backW - ew + 6, backD, ew, ri(r, 30, 80), ri(r, 30, 44), 1); }
+    const kw = ri(r, 34, 46); keep(ri(r, backX, backX + backW - kw), 0, kw, ri(r, 34, 42), ri(r, 78, 96));
+  } else if (layout === 'keep') {
+    // a mighty keep standing alone in a bailey, a hall leaning against one side
+    const kw = ri(r, 54, 70), kx = ri(r, 30, W - kw - 30);
+    keep(kx, ri(r, 4, 14), kw, ri(r, 44, 54), ri(r, 96, 120));
+    const left = r() < 0.5, hw = ri(r, 40, 60);
+    wing(left ? kx - hw + 6 : kx + kw - 6, ri(r, 20, 30), hw, ri(r, 24, 30), ri(r, 30, 40), 0);
+    backW = kw;
+  } else if (layout === 'L') {
+    // two ranges meeting at a corner tower, open to the court on the other side
+    const west = r() < 0.5;
+    wing(backX, 4, backW, backD, ri(r, 40, 54), 0);
+    wing(west ? backX - 4 : backX + backW - 28, backD, 28, ri(r, 50, 70), ri(r, 40, 54), 1);
+    const kw = ri(r, 30, 38); keep(west ? backX - 8 : backX + backW - kw + 8, 0, kw, kw, ri(r, 80, 100));
+  } else {
+    // twin keeps joined by a long hall
+    const kw = ri(r, 30, 36);
+    keep(ri(r, 14, 24), ri(r, 0, 8), kw, ri(r, 30, 36), ri(r, 76, 92));
+    keep(W - kw - ri(r, 14, 24), ri(r, 0, 12), kw, ri(r, 30, 36), ri(r, 64, 100));
+    wing(ri(r, 40, 50), ri(r, 10, 16), W - 2 * ri(r, 40, 50), ri(r, 24, 30), ri(r, 40, 52), 0);
+  }
+  // fortification: a front curtain with a gatehouse somewhere along it, sometimes a lower outer wall in front
+  const twoLines = r() < 0.4;
+  const fy = twoLines ? D - 34 : D - 16;
+  const gx = ri(r, 50, W - 90), gw = ri(r, 34, 42);
+  add({ x: 8, y: fy, z: 0, w: gx - 8, d: 10, h: twoLines ? 36 : 30, wall: 'stone', tint: stone, roof: null, crenel: true });
+  add({ x: gx + gw, y: fy, z: 0, w: W - 8 - gx - gw, d: 10, h: twoLines ? 36 : 30, wall: 'stone', tint: stone, roof: null, crenel: true });
+  const gateKind = pick(r, ['tall', 'wide', 'tower']);
+  const gate = add({ x: gx, y: fy - 8, z: 0, w: gw, d: 22, h: gateKind === 'tower' ? 64 : gateKind === 'tall' ? 50 : 42, wall: 'stone', tint: stone, roof: gateKind === 'tower' ? { kind: 'pyramid', axis: 0, rise: 20, over: 2, mat: roofMat, tint: roofTint } : null, crenel: gateKind !== 'tower' });
+  if (twoLines) {
+    // the outer, lower ring of the barbican with its own small gate in line with the inner one
+    const ox = gx + ri(r, -16, 16);
+    add({ x: 4, y: D - 12, z: 0, w: ox - 4, d: 8, h: 20, wall: 'stone', tint: stone, roof: null, crenel: true });
+    add({ x: ox + 26, y: D - 12, z: 0, w: W - 4 - ox - 26, d: 8, h: 20, wall: 'stone', tint: stone, roof: null, crenel: true });
+    const og = add({ x: ox, y: D - 16, z: 0, w: 26, d: 14, h: 28, wall: 'stone', tint: stone, roof: null, crenel: true });
+    open.push({ vol: og, face: 0, u: 6, v: 0, w: 14, h: 18, kind: 'gate' });
+  }
+  open.push({ vol: gate, face: 0, u: Math.round(gw / 2) - 8, v: 0, w: 16, h: 24, kind: 'gate' });
+  open.push({ vol: gate, face: 0, u: Math.round(gw / 2) - 6, v: 32, w: 4, h: 7, kind: 'slit' });
+  open.push({ vol: gate, face: 0, u: Math.round(gw / 2) + 2, v: 32, w: 4, h: 7, kind: 'slit' });
+  // side curtain walls
+  if (layout !== 'L' || r() < 0.5) add({ x: 4, y: 30, z: 0, w: 10, d: fy - 30, h: 30, wall: 'stone', tint: stone, roof: null, crenel: true });
+  add({ x: W - 14, y: 30, z: 0, w: 10, d: fy - 30, h: 30, wall: 'stone', tint: stone, roof: null, crenel: true });
+  // towers: corners always, sizes and roofs all different; a square bastion now and then
+  const tower = (cx0: number, cy0: number, rad: number, h: number) => {
+    const cx = Math.max(rad + 1, Math.min(W - rad - 1, cx0)), cy = Math.max(rad + 1, Math.min(D - rad - 1, cy0));
+    const square = r() < 0.25;
+    const roof: Roof | null = r() < 0.6 ? { kind: square ? 'pyramid' : 'cone', axis: 0, rise: Math.round(rad * (1.4 + r())), over: 2, mat: roofMat, tint: roofTint } : null;
+    const v = add({ x: cx - rad, y: cy - rad, z: 0, w: rad * 2, d: rad * 2, h, wall: 'stone', tint: stone, roof, round: square ? 0 : 14, crenel: !roof });
+    for (let k = 0; k < 2; k++) open.push({ vol: v, face: square ? 0 : Math.PI / 2 + (k - 0.5) * 0.7, u: square ? rad - 2 : 0, v: Math.round(h * (0.35 + k * 0.3)), w: 4, h: 7, kind: 'slit' });
+  };
+  tower(ri(r, 10, 16), fy + 4, ri(r, 11, 15), ri(r, 50, 66));
+  tower(W - ri(r, 10, 16), fy + 4, ri(r, 10, 14), ri(r, 44, 70));
+  tower(ri(r, 12, 18), ri(r, 20, 30), ri(r, 10, 13), ri(r, 54, 76));
+  tower(W - ri(r, 12, 18), ri(r, 18, 30), ri(r, 12, 16), ri(r, 60, 84));
+  if (gateKind !== 'tower') { tower(gx - 4, fy + 4, ri(r, 7, 9), ri(r, 52, 60)); tower(gx + gw + 4, fy + 4, ri(r, 7, 9), ri(r, 48, 62)); }
+  if (r() < 0.5) tower(ri(r, 20, W - 20), ri(r, 36, fy - 10), ri(r, 6, 9), ri(r, 40, 70)); // a stair turret in the court
+  if (r() < 0.6) tower(ri(r, backX + 20, backX + Math.max(21, backW - 20)), ri(r, 8, 16), ri(r, 7, 10), ri(r, 90, 110));
+  // windows on the wings facing the court
+  for (let k = 0; k < 3 && k < vols.length; k++) {
+    const v = vols[k];
+    if (v.round) continue;
+    for (const f of [0, 1, 3]) windows(r, open, k, f, faceLen(v, f), Math.round(v.h * 0.45), [5, 9], undefined);
+  }
+  const m = finish(r, vols, open, st);
+  m.wear = 0.3 + r() * 0.4;
+  return m;
+}
+
+// ------------------------------------------------------------------ placement
+export interface Placed { tw: number; th: number; mask: string[]; door: [number, number] }
+
+const rot = (x: number, y: number, a: number): [number, number] => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+
+/** Local footprint corners of a volume (with roof overhang if asked). */
+function corners(v: Vol, withOver: boolean): [number, number][] {
+  const o = withOver && v.roof ? v.roof.over : 0;
+  return [[v.x - o, v.y - o], [v.x + v.w + o, v.y - o], [v.x + v.w + o, v.y + v.d + o], [v.x - o, v.y + v.d + o]];
+}
+
+/**
+ * Turn the model by `angle`, find its tile box, the solid tiles under its walls and the tile in
+ * front of its door. Mutates and returns the model.
+ */
+export function place(m: Model, angle: number): Model {
+  m.angle = angle;
+  const solid = m.vols.filter((v) => !v.open);
+  const all = m.vols;
+  let lx0 = Infinity, ly0 = Infinity, lx1 = -Infinity, ly1 = -Infinity;
+  for (const v of all) for (const [x, y] of corners(v, false)) { lx0 = Math.min(lx0, x); ly0 = Math.min(ly0, y); lx1 = Math.max(lx1, x); ly1 = Math.max(ly1, y); }
+  const lc: [number, number] = [(lx0 + lx1) / 2, (ly0 + ly1) / 2];
+  // rotated extents of the walls (overhangs may poke out a little; the sprite allows for it)
+  let ex0 = Infinity, ey0 = Infinity, ex1 = -Infinity, ey1 = -Infinity;
+  for (const v of all) for (const [x, y] of corners(v, false)) {
+    const [rx, ry] = rot(x - lc[0], y - lc[1], angle);
+    ex0 = Math.min(ex0, rx); ey0 = Math.min(ey0, ry); ex1 = Math.max(ex1, rx); ey1 = Math.max(ey1, ry);
+  }
+  // re-centre so the turned building sits in the middle of its tile box
+  const [mx, my] = rot((ex0 + ex1) / 2, (ey0 + ey1) / 2, -angle);
+  lc[0] += mx; lc[1] += my;
+  const tw = Math.max(1, Math.ceil((ex1 - ex0) / 16)), th = Math.max(1, Math.ceil((ey1 - ey0) / 16));
+  const bc: [number, number] = [tw * 8, th * 8];
+  // a tile is solid when most of it lies under a wall volume
+  const inVol = (px: number, py: number) => {
+    const [x, y] = rot(px - bc[0], py - bc[1], -angle);
+    const qx = x + lc[0], qy = y + lc[1];
+    return solid.some((v) => qx >= v.x && qx <= v.x + v.w && qy >= v.y && qy <= v.y + v.d);
+  };
+  const mask: string[] = [];
+  for (let ty = 0; ty < th; ty++) {
+    let row = '';
+    for (let tx = 0; tx < tw; tx++) {
+      let n = 0;
+      for (const [sx, sy] of [[4, 4], [12, 4], [4, 12], [12, 12], [8, 8]]) if (inVol(tx * 16 + sx, ty * 16 + sy)) n++;
+      row += n >= 3 ? '#' : '.';
+    }
+    mask.push(row);
+  }
+  // the door: a step out from the middle of the door along the wall's outward normal
+  const d = m.open.find((o) => o.kind === 'door' || o.kind === 'gate' || o.kind === 'arch' || o.kind === 'bigdoor') ?? m.open[0];
+  let door: [number, number] = [Math.floor(tw / 2), th];
+  if (d && !m.vols[d.vol].round) {
+    const v = m.vols[d.vol];
+    const c = d.u + d.w / 2;
+    const [px, py, nx, ny] = d.face === 0 ? [v.x + c, v.y + v.d, 0, 1] : d.face === 1 ? [v.x + v.w, v.y + v.d - c, 1, 0] : d.face === 2 ? [v.x + v.w - c, v.y, 0, -1] : [v.x, v.y + c, -1, 0];
+    for (let step = 6; step <= 30; step += 4) {
+      const [rx, ry] = rot(px + nx * step - lc[0], py + ny * step - lc[1], angle);
+      const tx = Math.floor((rx + bc[0]) / 16), ty = Math.floor((ry + bc[1]) / 16);
+      const inside = tx >= 0 && ty >= 0 && tx < tw && ty < th;
+      if (!inside || mask[ty][tx] === '.') { door = [tx, ty]; break; }
+    }
+  }
+  Object.assign(m, { tw, th, mask, door, lc, bc });
+  return m;
+}
+
+/** Snap an angle to the steps buildings are drawn at (15°), so edges stay clean. */
+export function snapAngle(a: number): number {
+  const s = Math.PI / 12;
+  return Math.round(a / s) * s;
+}
+
+/** How each trade dresses its shop front. */
+export const TRADE_LOOK: Record<string, { awning: RGB3 | null; goods: RGB3[]; sign: RGB3; wall?: WallMat }> = {
+  general: { awning: [204, 56, 52], goods: [[176, 128, 78], [230, 60, 60], [250, 200, 60]], sign: [206, 160, 100] },
+  armorer: { awning: [80, 84, 100], goods: [[190, 192, 204], [150, 154, 166], [170, 40, 46]], sign: [190, 192, 204], wall: 'stone' },
+  weapons: { awning: [120, 40, 40], goods: [[226, 230, 238], [150, 154, 166]], sign: [226, 230, 238], wall: 'stone' },
+  alchemist: { awning: [90, 50, 130], goods: [[110, 220, 140], [220, 90, 200], [90, 170, 240]], sign: [110, 220, 140] },
+  bakery: { awning: [220, 150, 40], goods: [[236, 186, 110], [196, 130, 60]], sign: [236, 186, 110] },
+  butcher: { awning: [170, 50, 50], goods: [[214, 90, 80], [240, 230, 214]], sign: [214, 90, 80] },
+  tailor: { awning: [66, 112, 210], goods: [[200, 60, 80], [80, 120, 200], [230, 200, 90]], sign: [200, 60, 80] },
+  jeweler: { awning: null, goods: [[250, 214, 90], [140, 200, 250], [230, 80, 120]], sign: [140, 200, 250], wall: 'stone' },
+  books: { awning: [60, 90, 70], goods: [[150, 40, 50], [50, 70, 140], [214, 200, 170]], sign: [150, 40, 50], wall: 'timber' },
+  herbalist: { awning: [82, 132, 86], goods: [[120, 190, 90], [200, 120, 200]], sign: [120, 190, 90], wall: 'plank' },
+  fletcher: { awning: [140, 110, 60], goods: [[176, 128, 78], [220, 220, 200]], sign: [220, 220, 200], wall: 'plank' },
+  bank: { awning: null, goods: [[250, 214, 90], [190, 140, 40]], sign: [250, 214, 90], wall: 'stone' },
+  guild: { awning: [150, 40, 46], goods: [[226, 230, 238], [250, 200, 70]], sign: [250, 200, 70], wall: 'timber' },
+};

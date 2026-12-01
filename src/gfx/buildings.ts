@@ -3,6 +3,7 @@ import { mulberry32 } from '../world/rng';
 import { PAL } from './palette';
 import { OUTLINE, Pix, RGB } from './pixel';
 import { ancientOak } from './nature';
+import { renderModel } from './render3d';
 
 /**
  * Pixel-art buildings, all drawn in code. Houses are assembled from a random spec
@@ -2240,6 +2241,7 @@ export class BuildingSprites {
   }
 
   private key(s: Structure): string {
+    if (s.model) return `${s.kind}:m${s.model.seed}:${s.model.angle.toFixed(3)}:${s.ruined ? 'R' : ''}`;
     return `${s.kind}:${s.w}x${s.h}:${s.variant}:${s.theme ?? ''}:${s.form ?? ''}:${s.ruined ? 'R' : ''}:${s.trade ?? ''}`;
   }
 
@@ -2261,7 +2263,18 @@ export class BuildingSprites {
     const [themeName, region = ''] = (s.theme ?? 'meadow').split('|');
     const theme = (THEMES[themeName as Theme] ? themeName : 'meadow') as Theme;
     let p: Pix;
-    switch (s.kind) {
+    if (s.model) {
+      try {
+        const out = renderModel(s.model);
+        collect.windows.push(...out.windows);
+        collect.chimneys.push(...out.chimneys);
+        p = out.pix.outlined();
+      } catch (e) {
+        // a broken model must never stall the map: draw nothing rather than stop painting
+        console.warn('building render failed', s.kind, e);
+        p = new Pix(1, 1);
+      }
+    } else switch (s.kind) {
       case 'house': {
         const sp = randomSpec(r, theme, s.w, s.h, region);
         if (sp.roof === 'flat') { p = house(r, sp); break; }

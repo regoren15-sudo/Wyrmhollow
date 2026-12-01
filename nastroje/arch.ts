@@ -1,0 +1,50 @@
+// Dev tool: `npx vite` and open /nastroje/arch.html — a sheet of generated buildings at different turns.
+import { design, place, Kind, Style } from '../src/world/arch';
+import { renderModel } from '../src/gfx/render3d';
+import { mulberry32 } from '../src/world/rng';
+
+const params = new URLSearchParams(location.search);
+const seed = Number(params.get('seed') ?? 1);
+const S = Number(params.get('scale') ?? 3);
+const cells: { kind: Kind; style: Style; angle: number; label: string; size?: number }[] = [];
+const styles: Style[] = [
+  { base: 'farm', region: 'oakvale', snow: false }, { base: 'forest', region: 'pinewood', snow: false }, { base: 'coast', region: 'birchwood', snow: false },
+  { base: 'town', region: 'goldwood', snow: false }, { base: 'snow', region: 'frost', snow: true }, { base: 'desert', region: 'dunes', snow: false },
+  { base: 'mining', region: 'highland', snow: false }, { base: 'farm', region: 'heath', snow: false },
+];
+const deg = (d: number) => (d * Math.PI) / 180;
+const angles = [0, 15, -15, 30, -30, 45, 90, -90, 180, 165, 60, -45];
+const kinds: Kind[] = ['house', 'house', 'house', 'inn', 'shop', 'smithy', 'barn', 'stable', 'chapel', 'guardhouse', 'sawmill', 'house'];
+for (let i = 0; i < Number(params.get('n') ?? 24); i++) {
+  const kind = (params.get('kind') as Kind) ?? kinds[i % kinds.length];
+  const a = angles[(i * 5 + Math.floor(i / 12) * 3) % angles.length];
+  const CS: Record<string, string> = { house: 'dům', inn: 'hostinec', shop: 'obchod', smithy: 'kovárna', barn: 'stodola', stable: 'stáj', chapel: 'kaple', guardhouse: 'strážnice', sawmill: 'pila', castle: 'hrad' };
+  cells.push({ kind, style: styles[i % styles.length], angle: deg(a), label: `${CS[kind]} ${a}° · ${styles[i % styles.length].region}`, size: i % 3 });
+}
+if (params.has('castle')) for (let i = 0; i < Number(params.get('castles') ?? 4); i++) cells.unshift({ kind: 'castle', style: styles[i % styles.length], angle: 0, label: 'hrad · ' + styles[i % styles.length].region });
+const rendered = cells.map((c, i) => {
+  const r = mulberry32(seed * 1000 + i * 7919);
+  const m = place(design(r, c.kind, c.style, { size: c.size, goods: [[230, 60, 60], [250, 200, 60]], awning: [66, 112, 210], sign: [190, 40, 50] }), c.angle);
+  const out = renderModel(m);
+  return { ...c, img: out.pix.outlined().toCanvas(), m };
+});
+const cols = Number(params.get('cols') ?? 6);
+const cw = Math.max(...rendered.map((r) => r.img.width)) + 16, ch = Math.max(...rendered.map((r) => r.img.height)) + 28;
+const cv = document.getElementById('c') as HTMLCanvasElement;
+cv.width = cw * cols * S; cv.height = ch * Math.ceil(rendered.length / cols) * S;
+const ctx = cv.getContext('2d')!;
+ctx.imageSmoothingEnabled = false;
+ctx.fillStyle = '#5b8740'; ctx.fillRect(0, 0, cv.width, cv.height);
+rendered.forEach((r, i) => {
+  const x = (i % cols) * cw, y = Math.floor(i / cols) * ch;
+  // the tile box and the solid cells
+  const bx = x + (cw - r.m.tw * 16) / 2, by = y + ch - 20 - r.m.th * 16;
+  ctx.fillStyle = 'rgba(0,0,0,0.12)';
+  r.m.mask.forEach((row, ty) => [...row].forEach((c, tx) => { if (c === '#') ctx.fillRect((bx + tx * 16) * S, (by + ty * 16) * S, 16 * S, 16 * S); }));
+  ctx.fillStyle = 'rgba(255,220,60,0.5)';
+  ctx.fillRect((bx + r.m.door[0] * 16 + 4) * S, (by + r.m.door[1] * 16 + 4) * S, 8 * S, 8 * S);
+  ctx.drawImage(r.img, (x + (cw - r.img.width) / 2) * S, (y + ch - 20 - r.img.height + 1) * S, r.img.width * S, r.img.height * S);
+  ctx.fillStyle = '#14101c'; ctx.font = `${10 * S}px sans-serif`;
+  ctx.fillText(`${i + 1}. ${r.label}`, (x + 4) * S, (y + ch - 6) * S);
+});
+(window as unknown as { __done: boolean }).__done = true;

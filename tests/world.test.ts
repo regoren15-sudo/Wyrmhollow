@@ -259,7 +259,7 @@ describe('bandit camps', () => {
         if (isWalkable(w, x, y)) { seen.add(y * S + x); q.push({ x, y }); }
       }
       let escaped = false;
-      while (q.length && !escaped) {
+      while (q.length) {
         const p = q.pop()!;
         if (Math.hypot(p.x - c.x, p.y - c.y) > c.radius + 6) escaped = true;
         for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
@@ -271,6 +271,31 @@ describe('bandit camps', () => {
       expect(escaped).toBe(true);
       for (const s of w.structures.filter((s) => s.kind === 'chest' && Math.hypot(s.x - c.x, s.y - c.y) < c.radius + 2))
         expect([[0, 1], [1, 0], [-1, 0], [0, -1]].some(([dx, dy]) => seen.has((s.y + dy) * S + s.x + dx))).toBe(true);
+    }
+  });
+});
+
+describe('parametric architecture', () => {
+  const w = generateWorld(42);
+  const built = w.structures.filter((s) => s.model);
+
+  it('builds houses and castles from 3D models, turned many different ways', () => {
+    expect(built.length).toBeGreaterThan(100);
+    expect(built.some((s) => s.kind === 'castle')).toBe(true);
+    const angles = new Set(built.map((s) => Math.round((s.model!.angle * 180) / Math.PI)));
+    expect(angles.size).toBeGreaterThanOrEqual(6);
+    // more than one plan: some models have wings or annexes
+    expect(built.filter((s) => s.model!.vols.filter((v) => !v.open).length > 1).length).toBeGreaterThan(20);
+  });
+
+  it('makes the walls solid and keeps every door step walkable', () => {
+    for (const s of built) {
+      const m = s.model!;
+      m.mask.forEach((row, ty) => [...row].forEach((c, tx) => {
+        const i = (s.y + ty) * w.size + s.x + tx;
+        if (c === '#' && !(s.door && s.door.x === s.x + tx && s.door.y === s.y + ty)) expect(w.solid[i]).toBe(1);
+      }));
+      if (s.kind !== 'castle') expect(isWalkable(w, s.door!.x, s.door!.y)).toBe(true);
     }
   });
 });

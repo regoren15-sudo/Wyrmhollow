@@ -201,6 +201,10 @@ export interface Structure {
   ruined?: boolean;
   /** What is sold or offered inside (shops, guild, bank...): for later use by the game. */
   trade?: Trade;
+  /** Parametric 3D model the sprite is rendered from (houses, shops, castles...). */
+  model?: import('./arch').Model;
+  /** Tile in front of the entrance, when the building says so. */
+  door?: { x: number; y: number };
 }
 
 export type Trade =
@@ -209,6 +213,7 @@ export type Trade =
 
 /** The tile in front of a building's entrance. */
 export function doorOf(st: Structure): { x: number; y: number } {
+  if (st.door) return st.door;
   const by = st.y + st.h;
   switch (st.form) {
     case 'endL': return { x: st.x - 1, y: by - 1 };

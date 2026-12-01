@@ -169,3 +169,15 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   Tábor, ze kterého se nedá vyjít, se nevytvoří.
 - **Hrad:** velké oválné kamenné hradby po křivce, 6 věží + 2 u brány, stánky podél vnitřní strany hradeb,
   nádvoří se strážnicí, stájemi, studnou a kašnou, vojenský tábor venku.
+- **Parametrická architektura (3D model → pixel art):**
+  - `world/arch.ts` navrhne budovu jako 3D model: kvádry a válce (křídla L/T/U, přístavky, verandy, balkony,
+    markýzy, komíny, věže), střechy (sedlová, valbová, pultová, plochá, kužel, jehlan) s přesahem a sklonem,
+    otvory na konkrétních stěnách (dveře, okna s okenicemi, výlohy, vrata, střílny, rozety, vývěsní štíty).
+  - Natočení po 15° podle ulice/návsi s občasnou odchylkou; z modelu se spočítá dlaždicová maska zdí (kolize),
+    rám spritu a dlaždice přede dveřmi (pěšiny a vesničané k ní).
+  - `gfx/render3d.ts`: promítnutí do kamery hry (x, y − z), odvrácené plochy pryč, z-buffer, osvětlení plochy
+    zleva shora, materiály a otvory v souřadnicích plochy (sledují perspektivu), švy hran, stín pod okapem,
+    opotřebení, sníh; vrací i polohu oken (noční světla) a komínů (kouř).
+  - Hrady: 4 typy uspořádání (palác kolem nádvoří, samostatný donjon, nároží L, dvojice věží), věže různé
+    šířky, výšky a tvaru (kruhové/hranaté, kužel/jehlan/cimbuří), brána na různých místech a v různé podobě,
+    někdy druhá nižší hradba s předbraním, schodišťová věžička na nádvoří.
