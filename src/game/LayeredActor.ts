@@ -50,14 +50,16 @@ export class LayeredActor {
   }
   get wearing(): string[] { return [...this.worn]; }
 
-  /** Advance the animation: `speed` 0 stands idle, 1 walks at the drawn pace, more plays faster. */
+  /** Advance the animation: `speed` 0 stands idle, 1 walks at the drawn pace, about 1.8 runs (when the sheets have a run). */
   update(dtMs: number, dir: Dir, speed: number): void {
-    const anim = speed > 0.05 ? 'walk' : 'idle';
+    const any0 = this.layers.values().next().value as Layer;
+    const canRun = !!any0?.sheet.animations.run;
+    const anim = canRun && speed > 1.35 ? 'run' : speed > 0.05 ? 'walk' : 'idle';
     if (anim !== this.anim) { this.anim = anim; this.t = 0; }
     this.dir = dir;
     const any = this.layers.values().next().value as Layer;
     const a = any.sheet.animations[anim] ?? any.sheet.animations.idle;
-    this.t += (dtMs / 1000) * a.fps * (anim === 'walk' ? speed : 1);
+    this.t += (dtMs / 1000) * a.fps * (anim === 'walk' ? speed : anim === 'run' ? speed / 1.8 : 1);
     const frame = Math.floor(this.t) % a.frames;
     // depth: the feet decide who stands in front; within the figure the layer order of this direction
     const base = 10 + this.y / 100000;

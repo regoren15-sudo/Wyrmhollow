@@ -9,24 +9,33 @@
   32,
   58
  ],
- "dirs": 4,
+ "dirs": 8,
  "animations": {
   "idle": {
    "row": 0,
    "frames": 4,
-   "fps": 3
+   "fps": 4
   },
   "walk": {
-   "row": 4,
+   "row": 8,
    "frames": 8,
-   "fps": 10
+   "fps": 11
+  },
+  "run": {
+   "row": 16,
+   "frames": 8,
+   "fps": 14
   }
  },
  "slot": "main-hand",
  "z": {
-  "s": 25,
-  "n": 5,
-  "w": 4,
-  "e": 26
+  "s": 26,
+  "sw": 3,
+  "w": 3,
+  "nw": 3,
+  "n": 26,
+  "ne": 40,
+  "e": 40,
+  "se": 40
  }
 }

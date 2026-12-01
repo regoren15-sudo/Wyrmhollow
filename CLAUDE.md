@@ -29,4 +29,5 @@
   (nezvětšovat plošně, každý prvek k postavě 22 jednotek). Postavy a bytosti = vrstvené spritesheety (`src/gfx/sheets.ts`,
   `src/game/LayeredActor.ts`, assety `public/assets/postavy/`). Výtvarný styl 32 px: jedna paleta `src/gfx/hd/palette.ts` (snap, palRamp), terén `hd/ground.ts`, vegetace `hd/flora.ts`,
   materiály budov pro 32 px `swatchFor` (16 px hra beze změny). Ukázka `/nastroje/ukazka32.html`. Podrobnosti: `docs/grafika-32.md`.
+  **Výtvarná pravidla pro všechny nové assety: `docs/styl-32.md`** (perspektiva, světlo, paleta, obrysy, detail ve shlucích, materiály, vegetace, postavy).
   Svět nepřegenerovávat, dokud uživatel neschválí ukázku. Záloha hry před přechodem: větev `zaloha/pred-32px`.

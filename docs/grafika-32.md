@@ -69,7 +69,8 @@ Vrstva (`LayerSheet`):
 ```
 
 - `anchor` je bod chodidel ve snímku (tím se postava staví na svou polohu ve světě).
-- `dirs`: `8` (s, sw, w, nw, n, ne, e, se), `4` (s, w, n, e) nebo `"mirror-e"` (s, w, n; východ = zrcadlený západ).
+- `dirs`: `8` (s, sw, w, nw, n, ne, e, se; ukázková postava), `4` (s, w, n, e) nebo `"mirror-e"` (s, w, n; východ = zrcadlený západ).
+  Animace `idle`, `walk` a volitelně `run` (přehraje se při rychlosti nad 1,35× chůze).
   Každá animace má jeden řádek na směr v tomto pořadí, snímky zleva doprava.
 - `slot` říká, co vrstva nahrazuje (helma a kápě sdílí `head`).
 - `z` určuje pořadí vrstev podle směru (štít vpředu, když jde postava doleva, plášť vpředu, když jde nahoru).
@@ -81,6 +82,8 @@ a zapsat je do `postava.json`. Renderer (`src/game/LayeredActor.ts`) se nemění
 `npx vite-node scripts/postava.ts`, ale jde stejnou cestou jako cizí obrázky.
 
 ## Výtvarný styl (32 px)
+
+Závazná pravidla pro nové assety: `docs/styl-32.md`.
 
 Stoneshard je reference pro perspektivu, proporce, kontrast a míru detailu, ne předloha ke kopírování.
 
