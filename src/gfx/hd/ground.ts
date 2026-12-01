@@ -24,6 +24,15 @@ const RAMPS: RGB[][] = [R.grass, R.dry, R.dirt, R.stone, R.water, R.wood, R.oak,
 const enum G { Grass = 0, Dry = 1, Dirt = 2, Stone = 3, Water = 4, Wood = 5, Leaf = 6, Autumn = 7, Flower = 8, Straw = 9 }
 const enum K { Grass = 0, Way = 1, Paved = 2, Water = 3, Bank = 4 }
 
+/** A way drawn along a line (tiles): a road (gets ruts) or a footpath; narrows towards a free end. */
+export interface Way { pts: [number, number][]; w: number; kind: 'road' | 'path' }
+export interface GroundOpts {
+  /** Roads and paths as lines: smooth curves, junctions that flare into each other, tapering ends. */
+  ways?: Way[];
+  /** Water as a field over tiles (> 0.5 open water, 0.37..0.5 the muddy bank), instead of the tile grid. */
+  water?: (tx: number, ty: number) => number;
+}
+
 export interface GroundLayers { W: number; H: number; ramp: Uint8Array; step: Int8Array; kind: Uint8Array }
 
 /** Places that shape the ground around them (tiles): weeds at walls and fences, leaves and forest floor under trees, mud, straw. */
@@ -48,7 +57,7 @@ const STAMPS: Record<string, string[]> = {
 const FLOWER: Record<string, number> = { y: 1, w: 0, p: 2, r: 3, b: 4, k: 5 };
 
 /** Paint tiles x0..x1, y0..y1 at art scale A (pixels per logical unit). */
-export function paintGround(w: World, x0: number, y0: number, x1: number, y1: number, A: number, hints: GroundHint[] = []): GroundLayers {
+export function paintGround(w: World, x0: number, y0: number, x1: number, y1: number, A: number, hints: GroundHint[] = [], opts: GroundOpts = {}): GroundLayers {
   const T = 16 * A, W = (x1 - x0 + 1) * T, H = (y1 - y0 + 1) * T, N = W * H;
   const ramp = new Uint8Array(N), step = new Int8Array(N), kind = new Uint8Array(N), band = new Int8Array(N), wayT = new Float32Array(N), forest = new Uint8Array(N), hump = new Uint8Array(N);
   const s = w.seed;
@@ -59,7 +68,8 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
     return f(w.paving[i], w.biome[i]) ? 1 : 0;
   };
   const water = (b: number) => b === Biome.Water || b === Biome.River || b === Biome.Deep;
-  const wayAt = tileIs((pv, b) => !water(b) && (pv === Paving.Road || pv === Paving.Path || pv === Paving.Yard || pv === Paving.Plaza));
+  const vec = !!opts.ways;
+  const wayAt = tileIs((pv, b) => !water(b) && (((pv === Paving.Road || pv === Paving.Path) && !vec) || pv === Paving.Yard || pv === Paving.Plaza));
   const roadAt = tileIs((pv, b) => pv === Paving.Road || (pv === Paving.Bridge && water(b)));
   const plazaAt = tileIs((pv) => pv === Paving.Plaza);
   const waterAt = tileIs((_pv, b) => water(b));
@@ -92,6 +102,38 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
     return c;
   };
 
+  // ---- ways along lines: distance to their union (smoothly blended, so junctions flare), and for roads
+  // the position across and along the road, so ruts follow it
+  const wayD = new Float32Array(N).fill(1e9), roadLat = new Float32Array(N).fill(NaN), roadAlong = new Float32Array(N);
+  const smin = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+  for (const way of opts.ways ?? []) {
+    const P = way.pts, segL: number[] = [];
+    let total = 0;
+    for (let k = 0; k + 1 < P.length; k++) { const l = Math.hypot(P[k + 1][0] - P[k][0], P[k + 1][1] - P[k][1]); segL.push(l); total += l; }
+    const hw = way.w / 2;
+    const bx0 = Math.min(...P.map((p) => p[0])) - hw - 1.5, bx1 = Math.max(...P.map((p) => p[0])) + hw + 1.5;
+    const by0 = Math.min(...P.map((p) => p[1])) - hw - 1.5, by1 = Math.max(...P.map((p) => p[1])) + hw + 1.5;
+    const px0 = Math.max(0, Math.floor((bx0 - x0) * T)), px1 = Math.min(W - 1, Math.ceil((bx1 - x0) * T));
+    const py0 = Math.max(0, Math.floor((by0 - y0) * T)), py1 = Math.min(H - 1, Math.ceil((by1 - y0) * T));
+    for (let y = py0; y <= py1; y++)
+      for (let x = px0; x <= px1; x++) {
+        const tx = (gxOf(x) + 0.5) / T, ty = (gyOf(y) + 0.5) / T;
+        let best = Infinity, along = 0, lat = 0, acc = 0;
+        for (let k = 0; k + 1 < P.length; k++) {
+          const [ax, ay] = P[k], [bx, by] = P[k + 1], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy || 1e-6;
+          const t = Math.max(0, Math.min(1, ((tx - ax) * dx + (ty - ay) * dy) / l2));
+          const d = Math.hypot(tx - ax - dx * t, ty - ay - dy * t);
+          if (d < best) { best = d; along = acc + t * segL[k]; lat = ((tx - ax) * dy - (ty - ay) * dx) / Math.sqrt(l2); }
+          acc += segL[k];
+        }
+        // a footpath narrows where it ends; a road keeps its width
+        const taper = way.kind === 'path' ? Math.max(0.45, Math.min(1, along / 0.9, (total - along) / 0.9)) : 1;
+        const sd = best - hw * taper, i = y * W + x;
+        wayD[i] = smin(wayD[i], sd, 0.5);
+        if (way.kind === 'road' && best < hw + 0.6 && (Number.isNaN(roadLat[i]) || best < Math.abs(roadLat[i]))) { roadLat[i] = lat; roadAlong[i] = along; }
+      }
+  }
+
   // ---- pass 1: what lies where, and the broad tone of every area
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
@@ -99,16 +141,16 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
       const TX = Math.floor(tx), TY = Math.floor(ty);
       // warped low-frequency fields: patches of deeper and plainer green, a few drier places
       const wx = lx + nw.noise(lx * 0.018, ly * 0.018) * 22, wy = ly + nw.noise(lx * 0.018 + 31, ly * 0.018) * 22;
-      const lush = nl.fbm(wx * 0.011, wy * 0.011, 3) + nl.noise(lx * 0.22, ly * 0.22) * 0.035;
+      const lush = nl.fbm(wx * 0.011, wy * 0.011, 3) + nl.noise(lx * 0.22, ly * 0.22) * 0.05 + nl.noise(lx * 0.05 + 9, ly * 0.05) * 0.05;
       const dry = nd.fbm(wx * 0.007 + 50, wy * 0.007, 2) + nd.noise(lx * 0.2, ly * 0.2) * 0.03;
       let b = lush > 0.16 ? 3 : lush > -0.32 ? 4 : 5;
       let r: number = G.Grass;
-      if (dry > 0.3) { r = G.Dry; b = dry > 0.38 ? 2 : 1; }
+      if (dry > 0.3) { r = G.Dry; b = dry > 0.38 ? 2 : 1; } else if (dry > 0.23) b = 5; // a yellow-green ring eases into the dry patch
       band[i] = r === G.Dry ? 10 + b : b;
       ramp[i] = r; step[i] = b; kind[i] = K.Grass;
       // water: deeper away from the bank, the bank ragged at a medium scale
-      const edge = ne.noise(lx * 0.035, ly * 0.035) * 0.26 + ne.noise(lx * 0.12, ly * 0.12) * 0.07;
-      const wt = smooth(waterAt, tx, ty) + edge;
+      const edge = opts.water ? ne.noise(lx * 0.05, ly * 0.05) * 0.12 + ne.noise(lx * 0.14, ly * 0.14) * 0.05 : ne.noise(lx * 0.035, ly * 0.035) * 0.26 + ne.noise(lx * 0.12, ly * 0.12) * 0.07;
+      const wt = (opts.water ? opts.water(tx, ty) : smooth(waterAt, tx, ty)) + edge;
       if (wt > 0.5) {
         const depth = wt + nz.noise(lx * 0.08, ly * 0.05) * 0.06;
         kind[i] = K.Water; ramp[i] = G.Water; step[i] = depth > 0.84 ? 1 : depth > 0.7 ? 2 : depth > 0.58 ? 3 : 4;
@@ -122,13 +164,24 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
         continue;
       }
       // earth ways
-      const t = smooth(wayAt, tx, ty) + ne.noise(lx * 0.055, ly * 0.055) * 0.18 + ne.noise(lx * 0.16, ly * 0.16) * 0.08 + ne.noise(lx * 0.4, ly * 0.4) * 0.03;
+      const wn = ne.noise(lx * 0.055, ly * 0.055) * 0.18 + ne.noise(lx * 0.16, ly * 0.16) * 0.08 + ne.noise(lx * 0.4, ly * 0.4) * 0.03;
+      const t = Math.max(smooth(wayAt, tx, ty) + wn, 0.5 - wayD[i] * 1.6 + wn * 0.8);
       wayT[i] = t;
       if (t <= 0.5) continue;
       kind[i] = smooth(plazaAt, tx, ty) > 0.35 ? K.Paved : K.Way;
       ramp[i] = G.Dirt; step[i] = 3;
       // wheel ruts along the road: a groove with its north wall in shade and its south wall lit
-      if (roadAt(TX, TY) || roadAt(TX, Math.round(ty - 0.5)) || roadAt(Math.round(tx - 0.5), TY)) {
+      if (vec && !Number.isNaN(roadLat[i])) {
+        const d = roadLat[i] * T, along = roadAlong[i], gauge = 0.37 * T, wob = np.noise(along * 1.1, 3) * 3 * A / 2;
+        for (const side of [-1, 1]) {
+          const depth = np.noise(along * 0.9 + side * 13, 7);
+          if (depth < -0.15) continue;
+          const q = d - (side * gauge + wob + np.noise(along * 3 + side * 5, 2) * A);
+          if (q >= -0.5 * A && q < 0.5 * A) step[i] = depth > 0.25 && hash2(gxOf(x) >> 1, side, s, 701) < 0.85 ? 2 : 3;
+          else if (q >= 0.5 * A && q < A && depth > 0.1 && hash2(gxOf(x) >> 2, side, s, 702) < 0.5) step[i] = 4;
+        }
+        if (Math.abs(d - wob) < gauge - 3 * A && nc.noise(along * 2, 1) > 0.05) hump[i] = 1;
+      } else if (!vec && (roadAt(TX, TY) || roadAt(TX, Math.round(ty - 0.5)) || roadAt(Math.round(tx - 0.5), TY))) {
         const h = roadAt(TX - 1, TY) + roadAt(TX + 1, TY) >= roadAt(TX, TY - 1) + roadAt(TX, TY + 1);
         const along = h ? tx : ty, across = h ? ty : tx;
         const f = along - Math.floor(along), nb = f < 0.5 ? -1 : 1;
@@ -287,7 +340,7 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
     else { put(x, y, r, st - 1); put(x + 1, y, r, st - 1); }
   });
   // tall tussocks: big tufts close together where the zone says so, and along the forest's edge
-  scatter(Math.round(3.5 * A), 820, (lx, ly, x, y) => (isGrass(x, y) ? (zone(lx, ly) > 0.25 ? 0.75 : forest[at(x, y)] ? 0.1 : 0.06) : 0), (x, y, h) => tuft(x, y, h, 3 + 2 * A));
+  scatter(Math.round(3.5 * A), 820, (lx, ly, x, y) => (isGrass(x, y) ? Math.max(smoothstep(0.1, 0.4, zone(lx, ly)) * 0.75, forest[at(x, y)] ? 0.1 : 0.06) : 0), (x, y, h) => tuft(x, y, h, 3 + 2 * A));
   // short trodden grass: clover patches
   scatter(Math.round(4 * A), 830, (lx, ly, x, y) => (isGrass(x, y) && !forest[at(x, y)] && zone(lx, ly) < -0.15 ? 0.5 : 0), (x, y, h) => stamp(h < 0.8 ? 'clover' : 'cloverFlower', x, y));
   // herbs: plantain and dandelion near ways, yarrow and thistle in rough grass, sorrel and bluebells here and there

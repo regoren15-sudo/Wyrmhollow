@@ -21,6 +21,7 @@ import { Pix, RGB } from '../src/gfx/pixel';
 import { DIRS8, type CharacterDef, type Dir, type LayerSheet } from '../src/gfx/sheets';
 import { png } from './png';
 import { R, snap } from '../src/gfx/hd/palette';
+import { FORE } from '../src/world/arch';
 
 const OUT = 'public/assets/postavy/poutnik';
 const F = 64, COLS = 8, AX = 32, AY = 58;
@@ -88,7 +89,7 @@ class Frame {
   pt(v: V): [number, number, number] {
     const { F: Fv, Rv } = this.rg;
     const X = v[0] * Rv[0] + v[1] * Fv[0], Y = v[0] * Rv[1] + v[1] * Fv[1];
-    return [AX + X, AY - v[2] + Y * 0.32, Y + v[2] * 0.01];
+    return [AX + X, AY - v[2] + Y * FORE, Y + v[2] * 0.01]; // the same oblique view as the buildings
   }
   plot(x: number, y: number, d: number, c: RGB): void {
     x = Math.round(x); y = Math.round(y);

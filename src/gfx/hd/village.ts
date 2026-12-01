@@ -9,6 +9,7 @@ import { Pix, RGB } from '../pixel';
 import { R, snap } from './palette';
 import type { Sprite } from './flora';
 import { ovalShadow } from './props';
+import { FORE } from '../../world/arch';
 
 type Ramp = readonly RGB[];
 const at = (r: Ramp, i: number): RGB => r[Math.max(0, Math.min(r.length - 1, Math.round(i)))];
@@ -20,7 +21,7 @@ function box(p: Pix, x: number, yb: number, w: number, h: number, d: number, r: 
 }
 /** An upright cylinder: lit on the left, its top an ellipse. */
 function cyl(p: Pix, cx: number, yb: number, rx: number, h: number, r: Ramp, b: number, top?: Ramp, tb = 4): void {
-  const ry = rx * 0.45;
+  const ry = rx * FORE; // the same oblique view as the buildings
   for (let y = Math.floor(yb - h - ry); y <= yb + ry; y++)
     for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {
       const nx = (x + 0.5 - cx) / rx;

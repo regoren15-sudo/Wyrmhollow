@@ -6,6 +6,7 @@
 import { hash2 } from '../../world/rng';
 import { Pix } from '../pixel';
 import { R, snap } from './palette';
+import { FORE } from '../../world/arch';
 
 export interface BridgeArt {
   /** Deck, kerbs, the beams' side, the piers in the water and the cribbed abutments: lies under the figures. */
@@ -94,10 +95,10 @@ export function bridgeArt(L: number, D: number, A: number, seed = 1): BridgeArt 
 
 /** A well: a ring of stone with a deep shaft, a windlass between two posts, rope and bucket, a little shingle roof. */
 export function wellArt(A: number): { pix: Pix; ax: number; ay: number } {
-  const s = A / 2, W = Math.round(72 * s), H = Math.round(92 * s);
+  const s = A / 2, W = Math.round(72 * s), H = Math.round(98 * s);
   const p = new Pix(W, H);
-  const cx = W / 2, base = H - 6 * s, rx = 19 * s, ry = 9.5 * s, ringH = 17 * s, top = base - ringH;
-  const irx = 14.5 * s, iry = 7 * s;
+  const cx = W / 2, base = H - 6 * s, rx = 19 * s, ry = 19 * s * FORE, ringH = 17 * s, top = base - ringH;
+  const irx = 14.5 * s, iry = 14.5 * s * FORE;
   // the far half of the rim, then the shaft inside: its far wall darkening with depth, the water deep down
   for (let y = Math.floor(top - ry); y <= top + ry; y++)
     for (let x = Math.floor(cx - rx); x <= cx + rx; x++) {

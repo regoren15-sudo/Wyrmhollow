@@ -128,7 +128,32 @@ ne předloha. Nic se nekopíruje: ani tvary, ani palety, ani kompozice.
   - kolo vozu: zhruba 3/4 m.
 - Dřevo jednoho objektu (plot, most) je z jedné rampy. Rozdíl dílů dělá světlo, ne jiná barva.
 
-## 10. Kontrola
+## 10. Kompozice prostředí (level design)
+
+- **Jeden úhel pohledu:** kosý pohled od jihu se zkrácením hloubky `FORE` = 0,64 platí pro budovy, ploty,
+  postavy (kostra), studnu, sudy, vědra i špalky. Elipsy válců mají poměr os 0,64.
+- **Kamera se dívá k severu**, takže vidíme jižní stěny:
+  - hlavní řada domů stojí severně od cesty, čelem k ní;
+  - stavby jižně od cesty se obracejí čelem k nám a chodí se k nim pěšinou kolem boku;
+  - stěny obrácené k východu a západu nejsou vidět.
+- **Cesty:**
+  - Vedou se jako plynulé křivky (`Way`) a na křižovatkách se plynule rozšiřují.
+  - Volné konce pěšin se zužují.
+  - Každá cesta někam vede: ke dveřím, vratům, brance, studni, břehu nebo na paseku.
+  - Slepé výběžky se nepoužívají a pěšina začíná u prahu.
+- **Celky:** budovy tvoří hospodářské a obytné jednotky.
+  - **Statek:** stodola, dvůr a dům s dřevníkem.
+  - **Hospoda:** stáj a nádvoří u cesty.
+  - **Kovárna:** dílenský dvůr.
+  - **Chalupa:** zahrada.
+  - Mezi celky zůstává klidná tráva.
+- **Voda:** potok je čára s meandry a proměnlivou šířkou (`water` pole), na mělčinách úzký, v tůních
+  široký. Most stojí na úzkém a rovném úseku kolmo k toku.
+- **Denní světlo:** dopoledne je světlé a teplé, s tlumenou sytostí. Stíny se drží o dva stupně rampy,
+  žádné šednutí celé scény.
+- **Velikost staveb:** stodoly a stáje jsou zvětšené k nové postavě (vrata vyšší než člověk).
+
+## 11. Kontrola
 
 Kontroluje se vždy ve hře, v herním zvětšení (×2) i v přehledu (`?zoom=1`), na počítači i mobilu
 a s barevným doladěním i bez. Technicky funkční neznamená hotové: rozhoduje, jak výsledek
