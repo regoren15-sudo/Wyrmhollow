@@ -46,6 +46,9 @@ export class WorldScene extends Phaser.Scene {
   /** The saved map streaming in around the hero (null: a generated world, all in memory). */
   private stream: WorldStream | null = null;
   private streamTimer = 0;
+  private lastTile = { x: 0, y: 0 };
+  /** Set when the game runs inside the world editor: Esc goes back to editing. */
+  private onExit: ((tile: Pt) => void) | null = null;
   private pending = new Set<string>();
   private onReady: () => void = () => {};
   private ready = false;
@@ -61,12 +64,13 @@ export class WorldScene extends Phaser.Scene {
 
   constructor() { super('world'); }
 
-  init(data: { world: World; painter: Worker | null; stream?: WorldStream | null; onMove: (s: HeroState) => void; onReady?: () => void; onClock?: (c: ReturnType<DayNight['clock']>) => void }): void {
+  init(data: { world: World; painter: Worker | null; stream?: WorldStream | null; onExit?: (tile: Pt) => void; onMove: (s: HeroState) => void; onReady?: () => void; onClock?: (c: ReturnType<DayNight['clock']>) => void }): void {
     this.onClock = data.onClock ?? (() => {});
     this.world = data.world;
     this.onMove = data.onMove;
     this.painter = data.painter;
     this.stream = data.stream ?? null;
+    this.onExit = data.onExit ?? null;
     this.onReady = data.onReady ?? (() => {});
     this.painter?.addEventListener('message', (e: MessageEvent<FromWorker>) => {
       if (e.data.type === 'chunk') this.chunkArrived(e.data.cx, e.data.cy, e.data.sun, e.data.ground, e.data.over, e.data.lights);
@@ -139,6 +143,7 @@ export class WorldScene extends Phaser.Scene {
 
     const kb = this.input.keyboard!;
     this.keys = kb.addKeys('UP,DOWN,LEFT,RIGHT,W,A,S,D,SHIFT') as Record<string, Phaser.Input.Keyboard.Key>;
+    if (this.onExit) kb.on('keydown-ESC', () => this.onExit?.({ ...this.tile }));
 
     // tap / click to walk there
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
@@ -224,8 +229,15 @@ export class WorldScene extends Phaser.Scene {
     // keep the saved map loaded well beyond the view: villages wake up within 42 tiles
     this.streamTimer -= delta;
     if (this.stream && this.streamTimer <= 0) {
-      this.streamTimer = 250;
-      this.stream.want(Math.floor(this.hero.x / TILE), Math.floor(this.hero.y / TILE), 96);
+      this.streamTimer = 200;
+      const hx = Math.floor(this.hero.x / TILE), hy = Math.floor(this.hero.y / TILE);
+      // look ahead where the hero is going, so ground there is loaded and painted before it shows
+      const vx = hx - this.lastTile.x, vy = hy - this.lastTile.y;
+      this.lastTile = { x: hx, y: hy };
+      const ax = hx + Math.sign(vx) * 64, ay = hy + Math.sign(vy) * 64;
+      this.stream.want(hx, hy, 96);
+      if (vx || vy) this.stream.want(ax, ay, 64);
+      this.painter?.postMessage({ type: 'near', x: vx || vy ? ax : hx, y: vx || vy ? ay : hy, r: 80 } satisfies ToWorker);
     }
     if (!this.moving) this.tryStep();
     this.updateChunks(false);
@@ -345,7 +357,7 @@ export class WorldScene extends Phaser.Scene {
   private updateChunks(all: boolean): void {
     const v = this.cameras.main.worldView;
     // paint a full chunk ahead of the view so new ground is ready before you see it
-    const m = this.painter ? CHUNK_PX : CHUNK_PX / 2;
+    const m = this.painter ? CHUNK_PX * 2 : CHUNK_PX / 2;
     const cx0 = Math.floor((v.x - m) / CHUNK_PX), cx1 = Math.floor((v.right + m) / CHUNK_PX);
     const cy0 = Math.floor((v.y - m) / CHUNK_PX), cy1 = Math.floor((v.bottom + m) / CHUNK_PX);
     const max = this.world.size / CHUNK - 1;

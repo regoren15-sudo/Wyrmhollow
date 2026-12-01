@@ -233,6 +233,10 @@ export interface Structure {
   model?: import('./arch').Model;
   /** Tile in front of the entrance, when the building says so. */
   door?: { x: number; y: number };
+  /** Fine placement off the tile grid: sprite offset in pixels (each -8..8). Collision stays on tiles. */
+  off?: [number, number];
+  /** How to make this object again with the generator (set once it has been edited in the editor). */
+  gen?: import('./edit/recipes').Recipe;
 }
 
 export type Trade =

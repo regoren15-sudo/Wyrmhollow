@@ -11,6 +11,10 @@ export type ToWorker =
   | { type: 'gen'; seed: number }
   /** Paint from the saved map at `base` (it streams in here independently of the main thread). */
   | { type: 'open'; base: string }
+  /** Paint this world (the editor's working copy; sent again after edits). */
+  | { type: 'adopt'; world: World }
+  /** Where the hero is heading: load the map data there before it is needed. */
+  | { type: 'near'; x: number; y: number; r: number }
   | { type: 'chunk'; cx: number; cy: number; sun: number };
 
 export type FromWorker =
@@ -32,6 +36,14 @@ const post = (m: FromWorker, transfer: Transferable[] = []) => (self as unknown 
 
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const m = e.data;
+  if (m.type === 'near') { stream?.want(m.x, m.y, m.r); return; }
+  if (m.type === 'adopt') {
+    world = m.world;
+    stream = null;
+    invalidateWorldIndexes(world);
+    post(canPaint ? { type: 'opened' } : { type: 'nochunks' });
+    return;
+  }
   if (m.type === 'open') {
     try {
       stream = await WorldStream.open(fetchSource(m.base));

@@ -41,7 +41,7 @@ export function quantiseElevation(w: World): void {
   for (let i = 0; i < w.elevation.length; i++) w.elevation[i] = quantU16(w.elevation[i]);
 }
 
-export function bakeWorld(w: World, info: MapInfo, prev?: MapManifest): BakedMap {
+export function bakeWorld(w: World, info: MapInfo, prev?: MapManifest, locks: MapManifest['locks'] = prev?.locks ?? []): BakedMap {
   const ids = prev ? { ...prev.ids } : freshIds();
   assignUids(w, ids);
   quantiseElevation(w);
@@ -97,7 +97,7 @@ export function bakeWorld(w: World, info: MapInfo, prev?: MapManifest): BakedMap
 
   // the revision only moves when some content really changed; unchanged chunks keep their revision
   const same = (k: string) => prev?.chunks[k]?.hash === chunks[k].hash;
-  const changed = !prev || prev.places.hash !== ph || Object.keys(chunks).some((k) => !same(k)) || Object.keys(prev.chunks).some((k) => !chunks[k]);
+  const changed = !prev || prev.places.hash !== ph || canon(prev.locks) !== canon(locks) || Object.keys(chunks).some((k) => !same(k)) || Object.keys(prev.chunks).some((k) => !chunks[k]);
   const revision = changed ? (prev?.revision ?? 0) + 1 : prev!.revision;
   for (const k of Object.keys(chunks)) chunks[k].rev = same(k) ? prev!.chunks[k].rev : revision;
 
@@ -106,7 +106,7 @@ export function bakeWorld(w: World, info: MapInfo, prev?: MapManifest): BakedMap
     origin: { tool: 'generator', seed: info.seed, size: w.size },
     chunkSize: N, bounds: { cx0: 0, cy0: 0, cols, rows: cols }, ids,
     places: { hash: ph, rev: prev?.places.hash === ph ? prev.places.rev : revision },
-    chunks, locks: prev?.locks ?? [],
+    chunks, locks,
   };
   files.set('manifest.json', JSON.stringify(sortedManifest(manifest), null, 1));
   return { manifest, files };

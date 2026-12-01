@@ -202,3 +202,7 @@ Název: **Wyrmhollow** (česky Dračí sluj).
   64×64, stabilní ID, verze formátu, hash souborů, revize obsahu). Generátor slouží jako nástroj autora
   (`npm run bake`), hra jen načítá okolí hrdiny. Statická mapa je oddělená od stavu světa a postupu hráčů.
   Podrobnosti a plán editoru: `docs/trvaly-svet.md`.
+- **Editor světa (etapa 1):** samostatný vývojářský nástroj nad stejným rendererem jako hra: výběr, přesun,
+  3D natáčení, parametry budov (recepty, stejné ID), knihovna s náhledy, hledání, zámky objektů i oblastí,
+  Undo/Redo, generátory s náhledem a variantami (přestavba budov, vegetace), kontrola průchodnosti,
+  bezpečné ukládání po chuncích, zálohy, publikace a herní režim přímo v editoru. Popis: `docs/editor.md`.

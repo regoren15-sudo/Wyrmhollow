@@ -825,7 +825,7 @@ export function chunkLights(w: World, buildings: BuildingSprites, cx: number, cy
     if (st.x < x0 || st.x >= x0 + CHUNK || st.y < y0 || st.y >= y0 + CHUNK) continue; // each structure once
     const m = buildings.meta(st);
     const dy = st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
-    const left = Math.round((st.x + st.w / 2) * TILE - m.w / 2), top = (st.y + st.h) * TILE + dy - m.h;
+    const left = Math.round((st.x + st.w / 2) * TILE - m.w / 2) + (st.off?.[0] ?? 0), top = (st.y + st.h) * TILE + dy - m.h + (st.off?.[1] ?? 0);
     if (!st.ruined) { // nobody lives in a ruin: no light, no smoke
       for (const [x, y, ww, hh] of m.windows) out.windows.push([left + x, top + y, ww, hh]);
       for (const [x, y] of m.chimneys) out.chimneys.push([left + x, top + y]);
@@ -1103,11 +1103,12 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
     const img = buildings.get(st);
     const dy = st.model ? 0 : st.kind === 'fence' ? -3 : st.kind === 'boat' ? -1 : st.kind === 'cave' ? 2 : 0;
     const shadow: Shadow = BUILDING.has(st.kind) ? 'building' : st.kind === 'fence' || st.kind === 'boat' || st.kind === 'cave' ? 'none' : 'small';
+    const [offX, offY] = st.off ?? [0, 0];
     objs.push({
       img,
-      x: Math.round((st.x + st.w / 2) * TILE - img.width / 2) - ox,
-      y: (st.y + st.h) * TILE + dy - img.height - oy,
-      top: st.y * TILE - oy,
+      x: Math.round((st.x + st.w / 2) * TILE - img.width / 2) - ox + offX,
+      y: (st.y + st.h) * TILE + dy - img.height - oy + offY,
+      top: st.y * TILE - oy + offY,
       shadow,
       foot: st.h * TILE,
       st: st.model ? st : undefined,
@@ -1136,7 +1137,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
     if (ob.st?.model) {
       // a building's shade comes from its 3D shape: cast shadow, contact edge, occlusion
       const sh = groundShadowCached(ob.st.model, sun.kx, sun.ky, sun.soft);
-      const bx = ob.st.x * TILE - ox + sh.x0, by = ob.st.y * TILE - oy + sh.y0;
+      const bx = ob.st.x * TILE - ox + sh.x0 + (ob.st.off?.[0] ?? 0), by = ob.st.y * TILE - oy + sh.y0 + (ob.st.off?.[1] ?? 0);
       for (let y = 0; y < sh.h; y++) for (let x = 0; x < sh.w; x++) { const v = sh.data[y * sh.w + x]; if (v) mark(bx + x, by + y, v); }
       continue;
     }
@@ -1211,7 +1212,7 @@ export function renderChunk(w: World, sprites: NatureSprites, buildings: Buildin
     if (ob.st?.model) {
       // split along the back edge of the footprint, column by column
       const m = ob.st.model, W = ob.img.width;
-      const boxX = ob.st.x * TILE - ox, boxY = ob.st.y * TILE - oy;
+      const boxX = ob.st.x * TILE - ox + (ob.st.off?.[0] ?? 0), boxY = ob.st.y * TILE - oy + (ob.st.off?.[1] ?? 0);
       const edge = backEdge(m, ob.x - boxX, ob.x - boxX + W);
       const path = (ctx: CanvasRenderingContext2D, below: boolean) => {
         ctx.beginPath();

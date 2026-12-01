@@ -1,3 +1,7 @@
 node_modules
 dist
 *.log
+mapa/zalohy/
+public/world.next/
+public/world.old/
+mapa/pracovni.restore/

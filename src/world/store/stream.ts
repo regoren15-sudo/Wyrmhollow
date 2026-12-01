@@ -14,13 +14,18 @@ import { ChunkFile, LAYERS, MAP_FORMAT, MapManifest, PlacesFile, chunkKey, chunk
 
 /** Where map files come from: fetch in the browser, the file system in tools and tests. */
 export interface ChunkSource {
-  read(path: string): Promise<string>;
+  /** `version` is the file's content hash when known: a cache key that changes with the content. */
+  read(path: string, version?: string): Promise<string>;
 }
 
 export function fetchSource(base: string): ChunkSource {
   return {
-    async read(path) {
-      const r = await fetch(new URL(path, base).href);
+    async read(path, version) {
+      // the manifest is always asked for fresh; every other file by its content hash, so a browser or
+      // CDN cache can never hand out a file from another revision of the map
+      const url = new URL(path, base);
+      if (version) url.searchParams.set('h', version);
+      const r = await fetch(url.href, { cache: version ? 'default' : 'no-cache' });
       if (!r.ok) throw new Error(`map file ${path}: HTTP ${r.status}`);
       return r.text();
     },
@@ -96,7 +101,7 @@ export class WorldStream {
 
   static async open(src: ChunkSource): Promise<WorldStream> {
     const manifest = parseManifest(await src.read('manifest.json'));
-    const text = await src.read('places.json');
+    const text = await src.read('places.json', manifest.places.hash);
     if (hashText(text) !== manifest.places.hash) throw new FormatError('places.json does not match the manifest');
     const places = upgrade<PlacesFile>(JSON.parse(text), PLACES_STEPS, MAP_FORMAT, 'places');
     return new WorldStream(manifest, places, src);
@@ -114,7 +119,7 @@ export class WorldStream {
     let job = this.jobs.get(k);
     if (!job) {
       const entry = this.manifest.chunks[k];
-      job = (entry ? this.src.read(chunkPath(cx, cy)) : Promise.reject(new FormatError(`chunk ${k} is not in the map`)))
+      job = (entry ? this.src.read(chunkPath(cx, cy), entry.hash) : Promise.reject(new FormatError(`chunk ${k} is not in the map`)))
         .then((text) => {
           if (this.isLoaded(cx, cy)) return;
           const c = parseChunk(text, entry!.hash);

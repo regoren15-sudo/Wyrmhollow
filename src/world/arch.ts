@@ -109,7 +109,7 @@ const REGION: Record<string, { walls: WallMat[]; roofs: RoofMat[]; roofTint?: RG
   highland: { walls: ['stone', 'stone', 'plank'], roofs: ['slate', 'shingle'], roofTint: [[96, 90, 104], [80, 84, 98]] },
   frost: { walls: ['log', 'stone'], roofs: ['slate'], roofTint: [[72, 82, 110], [90, 96, 118]] },
 };
-const WALL_TINT: Record<WallMat, RGB3[]> = {
+export const WALL_TINT: Record<WallMat, RGB3[]> = {
   timber: [[222, 206, 172], [210, 194, 160], [226, 214, 188]],
   plank: [[178, 128, 82], [164, 116, 74], [192, 144, 94]],
   painted: [[110, 140, 172], [204, 194, 172], [164, 92, 80], [128, 146, 118]],
@@ -124,7 +124,7 @@ const WALL_TINT: Record<WallMat, RGB3[]> = {
   stripes: [[238, 232, 220]],
   glass: [[250, 220, 120]],
 };
-const ROOF_TINT: Record<RoofMat, RGB3[]> = {
+export const ROOF_TINT: Record<RoofMat, RGB3[]> = {
   tile: [[196, 70, 52], [214, 112, 56], [168, 60, 56], [190, 96, 70]],
   thatch: [[196, 160, 86], [180, 146, 76], [206, 174, 100]],
   slate: [[98, 110, 140], [88, 98, 122], [112, 116, 132]],
@@ -185,12 +185,22 @@ export interface DesignOpts {
   goods?: RGB3[]; awning?: RGB3 | null; sign?: RGB3; wall?: WallMat;
   /** Keep the plan simple (narrow lots). */
   simple?: boolean;
+  /** Editor overrides: storeys, ground plan, roof material and colours. */
+  floors?: 1 | 2;
+  plan?: 'rect' | 'L' | 'T' | 'U';
+  roof?: RoofMat;
+  roofTint?: RGB3;
+  wallTint?: RGB3;
 }
 
 /** Design a building of the given kind. Rotation and placement are applied by place(). */
 export function design(r: Rnd, kind: Kind, st: Style, opts: DesignOpts = {}): Model {
   const vols: Vol[] = [], open: Opening[] = [];
   const m0 = materials(r, st);
+  if (opts.wall) { m0.wall = opts.wall; if (!opts.wallTint && !WALL_TINT[m0.wall].some((t) => t === m0.wallTint)) m0.wallTint = WALL_TINT[m0.wall][0]; }
+  if (opts.wallTint) m0.wallTint = opts.wallTint;
+  if (opts.roof) { m0.roof = opts.roof; m0.roofTint = opts.roofTint ?? ROOF_TINT[opts.roof][0]; }
+  else if (opts.roofTint) m0.roofTint = opts.roofTint;
   const flat = m0.roof === 'flat';
   const roofOf = (v: Vol, kindR?: RoofKind, rise?: number, mat = m0.roof, tint = m0.roofTint): Roof => {
     const k = kindR ?? (flat ? 'flat' : pick(r, ['gable', 'gable', 'hip', 'gable'] as RoofKind[]));
@@ -273,18 +283,18 @@ export function design(r: Rnd, kind: Kind, st: Style, opts: DesignOpts = {}): Mo
 
   switch (kind) {
     case 'house': {
-      const floors = r() < (size >= 2 ? 0.35 : size >= 1 ? 0.18 : 0.08) ? 2 : 1;
-      const plan = opts.simple ? 'rect' : pick(r, ['rect', 'rect', 'L', 'L', 'T', size >= 2 ? 'U' : 'L']);
+      const floors = opts.floors ?? (r() < (size >= 2 ? 0.35 : size >= 1 ? 0.18 : 0.08) ? 2 : 1);
+      const plan = opts.plan ?? (opts.simple ? 'rect' : pick(r, ['rect', 'rect', 'L', 'L', 'T', size >= 2 ? 'U' : 'L']));
       house(floors, plan, ri(r, 34 + size * 4, 40 + size * 8), ri(r, 24, 28 + size * 2));
       break;
     }
     case 'inn': {
-      house(2, pick(r, ['L', 'T', 'rect']), ri(r, 50, 64), ri(r, 30, 38));
+      house(opts.floors ?? 2, opts.plan ?? pick(r, ['L', 'T', 'rect']), ri(r, 50, 64), ri(r, 30, 38));
       open.push({ vol: 0, face: 0, u: 3, v: 16, w: 8, h: 8, kind: 'sign', colors: [[250, 210, 80]] });
       break;
     }
     case 'shop': {
-      house(r() < 0.5 ? 2 : 1, 'rect', ri(r, 40, 52), ri(r, 26, 32));
+      house(opts.floors ?? (r() < 0.5 ? 2 : 1), 'rect', ri(r, 40, 52), ri(r, 26, 32));
       const main = vols[0];
       const door = open.find((o) => o.kind === 'door' && o.vol === 0 && o.face === 0)!;
       // a wide shop window beside the door, an awning over the front, a hanging sign
