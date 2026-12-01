@@ -31,3 +31,8 @@
   materiály budov pro 32 px `swatchFor` (16 px hra beze změny). Ukázka `/nastroje/ukazka32.html`. Podrobnosti: `docs/grafika-32.md`.
   **Výtvarná pravidla pro všechny nové assety: `docs/styl-32.md`** (perspektiva, světlo, paleta, obrysy, detail ve shlucích, materiály, vegetace, postavy).
   Svět nepřegenerovávat, dokud uživatel neschválí ukázku. Záloha hry před přechodem: větev `zaloha/pred-32px`.
+- **Grafika od teď externě** (rozhodnutí uživatele): Claude dál nepřekresluje grafiku kódem, ale řeší mechaniky, generování,
+  rozmístění, kolize, animace a import. Assety dodává uživatel (generování obrázků) nebo kreslíř.
+  Import: `python3 scripts/import_sprite.py zdroj.png cíl.png --width W --canvas WxH --anchor x,y`
+  (odstraní pozadí, zmenší, převede do palety, obrys, kotva). Zdroje do `mapa/zdroje/`. Postup a šablona zadání: `docs/obrazove-assety.md`.
+  Srovnávací scéna `/nastroje/dum32.html`: parcela 2 načte `public/assets/test/dum-ext.png`.
