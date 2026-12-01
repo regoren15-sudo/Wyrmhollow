@@ -135,3 +135,60 @@ export const BASE = {
   moss: [104, 134, 78] as RGB,
   water: [52, 92, 146] as RGB,
 };
+
+// ------------------------------------------------------------------ finer art (ART > 1)
+const detailCache = new Map<Swatch, Map<number, Swatch>>();
+/**
+ * A swatch redrawn for a finer art scale: the same courses, boards and slates at the same size in
+ * the world, but each one with a lit top-left edge, a shaded lower-right edge and a little grain
+ * inside, so twice the pixels show more detail instead of bigger blocks.
+ */
+export function detail(s: Swatch, A: number): Swatch {
+  if (A === 1) return s;
+  let byA = detailCache.get(s);
+  if (!byA) detailCache.set(s, (byA = new Map()));
+  const hit = byA.get(A);
+  if (hit) return hit;
+  const W = s.w * A, H = s.h * A, d = new Int8Array(W * H);
+  const src = (x: number, y: number) => s.d[(((y % s.h) + s.h) % s.h) * s.w + (((x % s.w) + s.w) % s.w)];
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const cx = Math.floor(x / A), cy = Math.floor(y / A), bx = x % A, by = y % A; // by: 0 = lowest row (v runs up)
+      const o = src(cx, cy);
+      let v = o;
+      if (bx === 0 && src(cx - 1, cy) < o) v += 1; // lit left edge
+      if (by === A - 1 && src(cx, cy + 1) < o) v += 1; // lit top edge
+      if (bx === A - 1 && src(cx + 1, cy) < o) v -= 1; // shaded right edge
+      if (by === 0 && src(cx, cy - 1) < o) v -= 1; // shaded bottom edge
+      const h = (Math.imul(x * 374761393 + y * 668265263, 1274126177) >>> 0) / 4294967296;
+      if (o > -2 && h < 0.1) v -= 1; else if (h > 0.93) v += 1; // grain
+      d[y * W + x] = Math.max(-2, Math.min(2, v));
+    }
+  const out = { w: W, h: H, d };
+  byA.set(A, out);
+  return out;
+}
+
+/** A window drawn pixel by pixel at any size: frame lit on the top and left, mullion and transom, panes with a glint. */
+export function windowArt(x: number, y: number, W: number, H: number): string {
+  // y counts from the bottom (v up)
+  const t = Math.max(1, Math.round(W / 8));
+  if (x < t || y >= H - t) return 'F';
+  if (x >= W - t || y < t) return 'f';
+  const mx = Math.floor(W / 2), my = Math.floor(H / 2);
+  if (x === mx || (W > 9 && x === mx - 1) || y === my) return 'f';
+  const px = x < mx ? x - t : x - mx - 1, py = y < my ? my - 1 - y : H - t - 1 - y; // position inside the pane from its top-left
+  if (px + py <= 1 && px <= 1) return 'w';
+  return px + py > Math.min(W, H) / 3 ? 'G' : 'g';
+}
+
+/** A plank door drawn pixel by pixel: frame, boards with joints, two iron straps with nails, a ring handle. */
+export function doorArt(x: number, y: number, W: number, H: number): string {
+  if (x === 0 || y === H - 1) return 'F';
+  if (x === W - 1) return 'f';
+  const band = (k: number) => Math.abs(y - Math.round(H * k)) <= 0;
+  if (band(0.22) || band(0.72)) return (x % 3 === 1) ? 'h' : 'b';
+  if ((x - 1) % 4 === 3) return 'D';
+  if (x === W - 4 && Math.abs(y - Math.round(H * 0.45)) <= 1) return 'h';
+  return 'd';
+}

@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
+import { ART, fromPx, tilePx, toPx } from '../gfx/scale';
 import { buildCritters, cloudShadow } from '../gfx/critters';
 import type { DayNight } from './DayNight';
-import { TILE, sunPhase } from '../gfx/terrain';
+import { sunPhase } from '../gfx/terrain';
 import { Biome, Deco, World, biomeAt, decoAt, isWaterBiome, isWalkable, canStep } from '../world/types';
 
 /**
@@ -93,10 +94,10 @@ export class Ambient {
   }
 
   private view() { return this.scene.cameras.main.worldView; }
-  private biomeAtPx(x: number, y: number) { return biomeAt(this.world, Math.floor(x / TILE), Math.floor(y / TILE)); }
+  private biomeAtPx(x: number, y: number) { return biomeAt(this.world, Math.floor(fromPx(x)), Math.floor(fromPx(y))); }
   private randomTileInView(margin = 0) {
     const v = this.view();
-    return { tx: Math.floor(rnd(v.x - margin, v.right + margin) / TILE), ty: Math.floor(rnd(v.y - margin, v.bottom + margin) / TILE) };
+    return { tx: Math.floor(fromPx(rnd(v.x - margin, v.right + margin))), ty: Math.floor(fromPx(rnd(v.y - margin, v.bottom + margin))) };
   }
   private outside(x: number, y: number, margin: number) {
     const v = this.view();
@@ -154,7 +155,7 @@ export class Ambient {
       const { tx, ty } = this.randomTileInView(-16);
       const b = biomeAt(this.world, tx, ty);
       if (b === Biome.Forest || b === Biome.Grass || b === Biome.Swamp) {
-        const s = this.scene.add.image(tx * TILE + 8, ty * TILE + 4, 'firefly').setDepth(42).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+        const s = this.scene.add.image(toPx(tx + 0.5), toPx(ty + 0.25), 'firefly').setDepth(42).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
         this.fireflies.push({ s, vx: rnd(-6, 6), vy: rnd(-4, 4), t: rnd(0, 6) });
       }
     }
@@ -172,7 +173,7 @@ export class Ambient {
   // ---------------------------------------------------------------- water
   private water(time: number): void {
     const v = this.view();
-    const area = (v.width * v.height) / (TILE * TILE);
+    const area = (v.width * v.height) / (tilePx() * tilePx());
     for (let i = 0; i < Math.ceil(area / 120); i++) {
       const { tx, ty } = this.randomTileInView();
       const b = biomeAt(this.world, tx, ty);
@@ -181,7 +182,7 @@ export class Ambient {
         const n = biomeAt(this.world, tx + dx, ty + dy);
         return !isWaterBiome(n) && n !== Biome.Ford;
       };
-      const x = tx * TILE, y = ty * TILE;
+      const x = toPx(tx), y = toPx(ty);
       if (land(0, -1) && Math.random() < 0.5) this.once('foam', x + 8, y + 6, D_GROUND_FX, 6);
       else if (land(0, 1) && Math.random() < 0.5) this.once('foam', x + 8, y + 14, D_GROUND_FX, 6);
       else if (land(-1, 0) && Math.random() < 0.5) this.once('foam', x + 3, y + 8, D_GROUND_FX, 6, 90);
@@ -194,7 +195,7 @@ export class Ambient {
         const { tx, ty } = this.randomTileInView(-32);
         const b = biomeAt(this.world, tx, ty);
         if ((b === Biome.Water || b === Biome.Deep || b === Biome.River) && [[0, 1], [1, 0], [-1, 0], [0, -1]].every(([dx, dy]) => isWaterBiome(biomeAt(this.world, tx + dx, ty + dy)))) {
-          const x = tx * TILE + 8, y = ty * TILE + 8;
+          const x = toPx(tx + 0.5), y = toPx(ty + 0.5);
           const f = this.once('fish', x, y - 2, D_GROUND_FX + 1, 9);
           if (Math.random() < 0.5) f?.setFlipX(true);
           this.scene.time.delayedCall(80, () => this.once('splash', x - 4, y + 2, D_GROUND_FX, 8));
@@ -217,7 +218,7 @@ export class Ambient {
         key = pickOne(['fly-250-250-250', 'fly-250-220-70', 'fly-240-140-60', 'fly-120-170-250']);
       else if (b === Biome.Swamp || b === Biome.River || (b === Biome.Water && this.nearLand(tx, ty))) key = 'dragonfly';
       if (key) {
-        const s = this.scene.add.sprite(tx * TILE + 8, ty * TILE + 8, key, 0).setDepth(D_AIR);
+        const s = this.scene.add.sprite(toPx(tx + 0.5), toPx(ty + 0.5), key, 0).setDepth(D_AIR);
         s.play({ key, frameRate: key === 'dragonfly' ? 16 : rnd(7, 10), startFrame: Math.floor(Math.random() * 2) });
         s.setAlpha(0);
         this.scene.tweens.add({ targets: s, alpha: 1, duration: 400 });
@@ -258,7 +259,7 @@ export class Ambient {
         else if (d === Deco.Birch) key = 'leaf-birch';
         else if (d === Deco.Tree || d === Deco.BigOak || d === Deco.Willow) key = Math.random() < 0.3 ? 'leaf-green' : null;
         if (!key || Math.random() > 0.15) continue;
-        const s = this.scene.add.sprite(tx * TILE + rnd(2, 14), ty * TILE - rnd(4, 14), key, 0).setDepth(D_AIR);
+        const s = this.scene.add.sprite(toPx(tx + rnd(2, 14) / 16), toPx(ty - rnd(4, 14) / 16), key, 0).setDepth(D_AIR);
         this.leaves.push({ s, vx: this.wind.x * 0.6 + rnd(-3, 3), vy: rnd(7, 12), age: 0, life: rnd(2.2, 3.4), phase: rnd(0, 6) });
       }
     for (let i = this.leaves.length - 1; i >= 0; i--) {
@@ -275,14 +276,14 @@ export class Ambient {
   // ---------------------------------------------------------------- rabbits
   private updateRabbits(time: number): void {
     const h = this.hero();
-    const hx = h.x / TILE, hy = h.y / TILE;
+    const hx = fromPx(h.x), hy = fromPx(h.y);
     if (this.rabbits.length < 3 && Math.random() < 0.02) {
       const { tx, ty } = this.randomTileInView(-24);
       const b = biomeAt(this.world, tx, ty);
       const dist = Math.hypot(tx - hx, ty - hy);
       if (dist > 5 && isWalkable(this.world, tx, ty) && (b === Biome.Grass || b === Biome.Forest || b === Biome.Hills || b === Biome.Snow)) {
         const key = b === Biome.Snow ? 'rabbit-white' : b === Biome.Hills ? 'rabbit-grey' : 'rabbit-brown';
-        const s = this.scene.add.sprite(tx * TILE + 8, ty * TILE + 10, key, 0).setDepth(D_ACTOR).setFlipX(Math.random() < 0.5).setAlpha(0);
+        const s = this.scene.add.sprite(toPx(tx + 0.5), toPx(ty + 0.625), key, 0).setDepth(D_ACTOR).setFlipX(Math.random() < 0.5).setAlpha(0);
         this.scene.tweens.add({ targets: s, alpha: 1, duration: 500 });
         this.rabbits.push({ s, tx, ty, hops: 0, busy: false, next: time + rnd(500, 3000) });
       }
@@ -325,7 +326,7 @@ export class Ambient {
       const d = decoAt(this.world, tx, ty);
       if (d === Deco.None || d === Deco.Fern || d === Deco.TallGrass) continue;
       const morning = sunPhase(hour) <= 1;
-      const img = this.scene.add.image(tx * TILE + 8, ty * TILE - 50, 'ray').setDepth(21).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setFlipX(morning);
+      const img = this.scene.add.image(toPx(tx + 0.5), toPx(ty) - 50 * ART, 'ray').setDepth(21).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0).setFlipX(morning);
       const peak = rnd(0.32, 0.46);
       this.rays.push(img);
       this.scene.tweens.add({
@@ -340,7 +341,7 @@ export class Ambient {
   /** A few deer graze in open country, wander a little and bolt when the hero comes close. */
   private updateDeer(time: number): void {
     const h = this.hero();
-    const hx = h.x / TILE, hy = h.y / TILE;
+    const hx = fromPx(h.x), hy = fromPx(h.y);
     for (let attempt = 0; attempt < 6 && !this.deer.length && time > this.nextDeer; attempt++) {
       if (attempt === 5) this.nextDeer = time + rnd(4000, 9000);
       const { tx, ty } = this.randomTileInView(-16);
@@ -353,7 +354,7 @@ export class Ambient {
           const ox = tx + (k ? Math.floor(rnd(-2, 3)) : 0), oy = ty + (k ? Math.floor(rnd(-1, 2)) : 0);
           if (!isWalkable(this.world, ox, oy)) continue;
           const key = k === 0 && Math.random() < 0.7 ? 'deer-stag' : 'deer-doe';
-          const s = this.scene.add.sprite(ox * TILE + 8, oy * TILE + 8, key, Math.random() < 0.5 ? 1 : 0).setOrigin(0.5, 0.8).setDepth(D_ACTOR).setFlipX(Math.random() < 0.5).setAlpha(0);
+          const s = this.scene.add.sprite(toPx(ox + 0.5), toPx(oy + 0.5), key, Math.random() < 0.5 ? 1 : 0).setOrigin(0.5, 0.8).setDepth(D_ACTOR).setFlipX(Math.random() < 0.5).setAlpha(0);
           const sh = this.scene.add.image(s.x, s.y + 1, 'footshadow').setDepth(5).setScale(1.6, 1).setAlpha(0);
           this.scene.tweens.add({ targets: [s, sh], alpha: 1, duration: 700 });
           this.deer.push({ s, sh, tx: ox, ty: oy, busy: false, next: time + rnd(800, 4000), flee: 0 });
@@ -396,7 +397,7 @@ export class Ambient {
     if (dx) d.s.setFlipX(dx < 0);
     let f = 0;
     this.scene.tweens.add({
-      targets: d.s, x: d.tx * TILE + 8, y: d.ty * TILE + 8, duration: ms,
+      targets: d.s, x: toPx(d.tx + 0.5), y: toPx(d.ty + 0.5), duration: ms,
       onUpdate: (tw) => { if (!d.s.active) return; const nf = tw.progress < 0.5 ? 2 : 3; if (nf !== f) { f = nf; d.s.setFrame(nf); } d.sh.setPosition(d.s.x, d.s.y + 1); },
       onComplete: () => { d.busy = false; if (d.s.active) { d.s.setFrame(0); d.sh.setPosition(d.s.x, d.s.y + 1); } },
     });
@@ -408,7 +409,7 @@ export class Ambient {
     if (dx) r.s.setFlipX(dx < 0);
     r.s.setFrame(2);
     this.scene.tweens.add({
-      targets: r.s, x: r.tx * TILE + 8, y: r.ty * TILE + 10, duration: ms,
+      targets: r.s, x: toPx(r.tx + 0.5), y: toPx(r.ty + 0.625), duration: ms,
       onUpdate: (tw) => { if (r.s.active) r.s.setFrame(tw.progress < 0.5 ? 2 : 3); },
       onComplete: () => { r.busy = false; if (r.s.active) r.s.setFrame(0); },
     });

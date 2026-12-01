@@ -1,10 +1,11 @@
 import Phaser from 'phaser';
+import { ART, fromPx, tilePx, toPx } from '../gfx/scale';
 import { buildHeroSheet } from '../gfx/hero';
 import { NatureSprites } from '../gfx/nature';
 import { BuildingSprites } from '../gfx/buildings';
 import { GradeFX, gradeAt } from './GradeFX';
 import type { WorldStream } from '../world/store/stream';
-import { CHUNK, CHUNK_PX, ChunkLights, TILE, chunkLights, renderChunk, sunPhase } from '../gfx/terrain';
+import { CHUNK, CHUNK_PX, ChunkLights, chunkLights, renderChunk, sunPhase } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { canStep8 } from '../world/types';
 import { Biome, Deco, World, biomeAt, canStep, decoAt } from '../world/types';
@@ -118,10 +119,10 @@ export class WorldScene extends Phaser.Scene {
     const mask = this.peek.createBitmapMask();
     mask.invertAlpha = true;
     this.overLayer.setMask(mask);
-    this.hero = this.add.sprite(this.tile.x * TILE + 8, this.tile.y * TILE + 8, 'hero', 0).setDepth(10);
+    this.hero = this.add.sprite(toPx(this.tile.x + 0.5), toPx(this.tile.y + 0.5), 'hero', 0).setDepth(10);
     this.marker = this.add.graphics().setDepth(9);
 
-    const size = this.world.size * TILE;
+    const size = toPx(this.world.size);
     const cam = this.cameras.main;
     cam.setBounds(0, 0, size, size);
     // Pixel-perfect camera: the zoom is a whole number of screen pixels per art pixel, the view
@@ -148,7 +149,7 @@ export class WorldScene extends Phaser.Scene {
     // tap / click to walk there
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       if (p.getDistance() > 12) return; // was a drag
-      const tx = Math.floor(p.worldX / TILE), ty = Math.floor(p.worldY / TILE);
+      const tx = Math.floor(fromPx(p.worldX)), ty = Math.floor(fromPx(p.worldY));
       const route = findPath(this.world, this.moving ? this.nextTile() : this.tile, { x: tx, y: ty }, 12000, true);
       if (!route) { this.flashMarker(tx, ty, 0xe04848); return; }
       this.path = route;
@@ -160,7 +161,7 @@ export class WorldScene extends Phaser.Scene {
     if (location.search.includes('debug')) {
       // test hook: jump anywhere (used by automated soak tests)
       (window as unknown as { __wyrm: unknown }).__wyrm = {
-        teleport: (x: number, y: number) => { this.path = []; this.tile = { x, y }; this.hero.setPosition(x * TILE + 8, y * TILE + 8); this.emitMove(); },
+        teleport: (x: number, y: number) => { this.path = []; this.tile = { x, y }; this.hero.setPosition(toPx(x + 0.5), toPx(y + 0.5)); this.emitMove(); },
         pois: () => this.world.pois.map((p) => [p.x, p.y + 2]),
         poiInfo: () => this.world.pois.map((p) => ({ kind: p.kind, x: p.x, y: p.y, name: p.name, trait: p.trait })),
         tile: () => [this.tile.x, this.tile.y],
@@ -191,19 +192,19 @@ export class WorldScene extends Phaser.Scene {
   private applyZoom(): void {
     // the canvas is in device pixels: pick a whole-number zoom so every art pixel is the same size
     const { width, height } = this.scale.gameSize;
-    const zoom = Math.max(2, Math.round(Math.min(width, height) / (TILE * TILES_ACROSS)));
+    const zoom = Math.max(Math.max(1, Math.round(2 / ART)), Math.round(Math.min(width, height) / (tilePx() * TILES_ACROSS)));
     this.cameras.main.setZoom(zoom);
   }
 
   private nextTile(): Pt {
-    return { x: Math.round((this.hero.x - 8) / TILE), y: Math.round((this.hero.y - 8) / TILE) };
+    return { x: Math.floor(fromPx(this.hero.x)), y: Math.floor(fromPx(this.hero.y)) };
   }
 
   private flashMarker(tx: number, ty: number, color: number): void {
     const g = this.marker;
     g.clear();
     g.lineStyle(1, color, 1);
-    const x = tx * TILE, y = ty * TILE;
+    const x = toPx(tx), y = toPx(ty);
     for (const [ax, ay, sx, sy] of [[0, 0, 1, 1], [15, 0, -1, 1], [0, 15, 1, -1], [15, 15, -1, -1]]) {
       g.fillStyle(color, 1);
       g.fillRect(x + ax + (sx < 0 ? -3 : 0), y + ay, 4, 1);
@@ -231,7 +232,7 @@ export class WorldScene extends Phaser.Scene {
     this.streamTimer -= delta;
     if (this.stream && this.streamTimer <= 0) {
       this.streamTimer = 200;
-      const hx = Math.floor(this.hero.x / TILE), hy = Math.floor(this.hero.y / TILE);
+      const hx = Math.floor(fromPx(this.hero.x)), hy = Math.floor(fromPx(this.hero.y));
       // look ahead where the hero is going, so ground there is loaded and painted before it shows
       const vx = hx - this.lastTile.x, vy = hy - this.lastTile.y;
       this.lastTile = { x: hx, y: hy };
@@ -310,8 +311,8 @@ export class WorldScene extends Phaser.Scene {
     this.ambient.footstep(this.hero.x, this.hero.y);
     this.tweens.add({
       targets: this.hero,
-      x: nx * TILE + 8,
-      y: ny * TILE + 8,
+      x: toPx(nx + 0.5),
+      y: toPx(ny + 0.5),
       duration: (this.keys.SHIFT.isDown || input.run ? RUN_MS : STEP_MS) * (slow ? 1.5 : 1) * (diag ? Math.SQRT2 : 1),
       onComplete: () => {
         this.tile = { x: nx, y: ny };
@@ -328,7 +329,7 @@ export class WorldScene extends Phaser.Scene {
 
   /** Is the hero standing behind a tree, rock spire or building (something drawn over them)? */
   private heroHidden(): boolean {
-    const tx = Math.round((this.hero.x - 8) / TILE), ty = Math.round((this.hero.y - 8) / TILE);
+    const tx = Math.floor(fromPx(this.hero.x)), ty = Math.floor(fromPx(this.hero.y));
     const w = this.world;
     const TALL = new Set<number>([Deco.Tree, Deco.Pine, Deco.SnowPine, Deco.Birch, Deco.AutumnTree, Deco.BigOak, Deco.Willow, Deco.Palm, Deco.DeadTree, Deco.Crag, Deco.Boulder]);
     for (let dy = 1; dy <= 2; dy++)

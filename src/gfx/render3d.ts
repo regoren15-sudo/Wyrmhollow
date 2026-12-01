@@ -1,6 +1,6 @@
 import { FORE, type Model, type Opening, type Roof, type Vol } from '../world/arch';
 import { Pix, RGB } from './pixel';
-import { BASE, Ramp, STAMP, SW, Stamp, at, ramp, stampAt } from './materials';
+import { BASE, Ramp, STAMP, SW, Stamp, Swatch, at, detail, doorArt, ramp, stampAt, windowArt } from './materials';
 
 /**
  * A tiny software rasteriser that turns a parametric building (world/arch.ts) into pixel art.
@@ -148,6 +148,10 @@ const S = (base: RGB, i = 4): Smp => ({ r: ramp(base), i });
  * units, so the swatch is stretched by that much: joints never shrink below a pixel.
  */
 const fit = (q: number, s: number) => q / Math.max(1, s * 0.85);
+/** Art scale of the render in progress (1: classic 16 px tiles). Samplers read swatches at this detail. */
+let DET = 1;
+/** A swatch looked up at the current art scale (finer, bevelled variant when DET > 1). */
+const atD = (sw: Swatch, u: number, v: number) => (DET === 1 ? at(sw, u, v) : at(detail(sw, DET), u * DET, v * DET));
 
 function timberBeam(U: number, V: number, h: number, bay: number): boolean {
   const ub = ((U % bay) + bay) % bay;
@@ -164,29 +168,29 @@ function wallSample(v: Vol, u: number, vv: number, seed: number, wear: number, s
   const U = Math.floor(fu), Vr = Math.floor(vv);
   let out: Smp;
   switch (v.wall) {
-    case 'plank': case 'painted': out = S(base, 4 + at(SW.plank, fu + (seed % 7), fv)); break;
-    case 'log': out = S(base, 4 + at(SW.log, fu + (seed % 5), fv)); break;
-    case 'stone': case 'forge': out = S(base, 4 + at(SW.stone, fu + (seed % 9), fv)); if (v.wall === 'forge' && Vr >= v.h - 3) out = S([250, 150, 60], 4 + ((U + Vr) % 3 ? 0 : 2)); break;
-    case 'brick': out = S(base, 4 + at(SW.brick, fu + (seed % 6), fv)); break;
-    case 'adobe': out = S(base, 4 + at(SW.adobe, fu, fv)); break;
-    case 'wood': out = S(base, 4 + at(SW.wood, fu, fv)); break;
-    case 'canvas': out = S(base, 4 + at(SW.canvas, fu, fv)); break;
-    case 'barrel': out = S(base, 4 + at(SW.barrel, fu, fv * 0.75)); break;
-    case 'stripes': out = Math.floor(Vr / 8) % 2 ? S([214, 70, 62], 4 + at(SW.plaster, fu, fv)) : S([238, 232, 220], 4 + at(SW.plaster, fu, fv)); break;
+    case 'plank': case 'painted': out = S(base, 4 + atD(SW.plank, fu + (seed % 7), fv)); break;
+    case 'log': out = S(base, 4 + atD(SW.log, fu + (seed % 5), fv)); break;
+    case 'stone': case 'forge': out = S(base, 4 + atD(SW.stone, fu + (seed % 9), fv)); if (v.wall === 'forge' && Vr >= v.h - 3) out = S([250, 150, 60], 4 + ((U + Vr) % 3 ? 0 : 2)); break;
+    case 'brick': out = S(base, 4 + atD(SW.brick, fu + (seed % 6), fv)); break;
+    case 'adobe': out = S(base, 4 + atD(SW.adobe, fu, fv)); break;
+    case 'wood': out = S(base, 4 + atD(SW.wood, fu, fv)); break;
+    case 'canvas': out = S(base, 4 + atD(SW.canvas, fu, fv)); break;
+    case 'barrel': out = S(base, 4 + atD(SW.barrel, fu, fv * 0.75)); break;
+    case 'stripes': out = Math.floor(Vr / 8) % 2 ? S([214, 70, 62], 4 + atD(SW.plaster, fu, fv)) : S([238, 232, 220], 4 + atD(SW.plaster, fu, fv)); break;
     case 'glass': out = S([250, 220, 120], 5); break;
     default: {
       // timber frame: lime plaster between protruding oak beams
       const bay = Math.max(12, Math.round(14 * Math.max(1, su * 0.85)));
       if (timberBeam(U, Vr, v.h, bay)) { const edge = timberBeam(U - 1, Vr, v.h, bay) ? 0 : 1; out = S(BASE.beam, 4 + edge); }
       else {
-        out = S(base, 4 + at(SW.plaster, fu, fv));
+        out = S(base, 4 + atD(SW.plaster, fu, fv));
         // the beam stands proud of the plaster: a step of shade beside and under it
         if (timberBeam(U - 1, Vr, v.h, bay) || timberBeam(U, Vr + 1, v.h, bay)) out.i -= 1;
       }
     }
   }
   // stone footing under plastered and boarded walls
-  if (Vr < 3 && (v.wall === 'timber' || v.wall === 'plank' || v.wall === 'painted' || v.wall === 'adobe')) out = S(BASE.footing, 4 + at(SW.stone, fu, Vr + 1));
+  if (Vr < 3 && (v.wall === 'timber' || v.wall === 'plank' || v.wall === 'painted' || v.wall === 'adobe')) out = S(BASE.footing, 4 + atD(SW.stone, fu, Vr + 1));
   // weathering: damp at the foot, a few darker patches
   if (v.wall !== 'canvas' && v.wall !== 'glass') {
     if (Vr < 2) out.i -= 1;
@@ -202,13 +206,13 @@ function roofSample(rf: Roof, u: number, v: number, slant: number, seed: number,
   const lip = Math.max(1, Math.ceil(sv));
   let out: Smp;
   switch (rf.mat) {
-    case 'tile': out = S(base, 4 + at(SW.terracotta, fu, fv)); break;
-    case 'slate': case 'lead': out = S(base, 4 + at(SW.slate, fu + (seed % 5), fv)); break;
-    case 'shingle': out = S(base, 4 + at(SW.shingle, fu + (seed % 7), fv)); break;
-    case 'moss': out = S(base, 4 + at(SW.shingle, fu + (seed % 7), fv)); if (hh(Math.floor(fu / 3), Math.floor(fv / 3), seed + 5) < 0.16) out = S(BASE.moss, out.i); break;
-    case 'thatch': out = S(base, 4 + at(SW.thatch, fu, fv)); if (V < 2 * lip) out.i -= 1; break;
-    case 'canvas': out = rf.stripe ? S(Math.floor(fu / 4) % 2 ? (rf.stripe as RGB) : [240, 234, 220], 4) : S(base, 4 + at(SW.canvas, fu, fv)); break;
-    default: out = S(base, 4 + at(SW.plaster, fu, fv));
+    case 'tile': out = S(base, 4 + atD(SW.terracotta, fu, fv)); break;
+    case 'slate': case 'lead': out = S(base, 4 + atD(SW.slate, fu + (seed % 5), fv)); break;
+    case 'shingle': out = S(base, 4 + atD(SW.shingle, fu + (seed % 7), fv)); break;
+    case 'moss': out = S(base, 4 + atD(SW.shingle, fu + (seed % 7), fv)); if (hh(Math.floor(fu / 3), Math.floor(fv / 3), seed + 5) < 0.16) out = S(BASE.moss, out.i); break;
+    case 'thatch': out = S(base, 4 + atD(SW.thatch, fu, fv)); if (V < 2 * lip) out.i -= 1; break;
+    case 'canvas': out = rf.stripe ? S(Math.floor(fu / 4) % 2 ? (rf.stripe as RGB) : [240, 234, 220], 4) : S(base, 4 + atD(SW.canvas, fu, fv)); break;
+    default: out = S(base, 4 + atD(SW.plaster, fu, fv));
   }
   if (rf.mat !== 'canvas' && rf.mat !== 'flat') {
     if (V >= Math.floor(slant) - lip) out = S(rf.mat === 'thatch' ? base : rf.mat === 'tile' ? base : [Math.min(255, base[0] * 0.9 + 20), Math.min(255, base[1] * 0.9 + 18), Math.min(255, base[2] * 0.9 + 16)], 5); // ridge cap
@@ -216,16 +220,16 @@ function roofSample(rf: Roof, u: number, v: number, slant: number, seed: number,
     // moss creeping up from the eave on old roofs
     if (t < 0.35 && rf.mat !== 'slate' && hh(Math.floor(fu / 3), Math.floor(fv / 2), seed + 8) < wear * 0.08) out = S(BASE.moss, out.i);
   }
-  if (snow && t > 0.2 && rf.mat !== 'canvas') out = S([236, 242, 250], 4 + Math.min(1, at(SW.slate, fu, fv)));
+  if (snow && t > 0.2 && rf.mat !== 'canvas') out = S([236, 242, 250], 4 + Math.min(1, atD(SW.slate, fu, fv)));
   return out;
 }
 
 function topSample(v: Vol, u: number, vv: number): Smp {
   if (v.water) return S(BASE.water, 4 + (hh(Math.floor(u / 3), Math.floor(vv / 2), 7) < 0.2 ? 2 : 0));
-  if (v.roof?.kind === 'flat') return S(v.roof.tint as RGB, 4 + at(SW.plaster, u, vv));
+  if (v.roof?.kind === 'flat') return S(v.roof.tint as RGB, 4 + atD(SW.plaster, u, vv));
   if (v.chimney) return S([60, 54, 60], 2);
   if (v.wall === 'barrel' || v.wall === 'wood' || v.wall === 'plank') return S(v.tint as RGB, 5 + (Math.floor(u) % 3 === 0 ? -1 : 0));
-  return S(v.tint as RGB, 5 + at(SW.plaster, u, vv));
+  return S(v.tint as RGB, 5 + atD(SW.plaster, u, vv));
 }
 
 /** A pixel of a door, window or other opening at face position (u, v), or null outside it. */
@@ -253,6 +257,20 @@ function openingSample(o: Opening, u: number, v: number): Smp | null {
       default: return null;
     }
   };
+  const art = (ch: string): Smp | null => {
+    switch (ch) {
+      case 'f': return S(BASE.frame, 3); case 'F': return S(BASE.frame, 5);
+      case 'g': return S(BASE.glass, 4); case 'G': return S(BASE.glass, 2); case 'w': return S(BASE.glass, 7);
+      case 'd': return S(BASE.door, 4); case 'D': return S(BASE.door, 2);
+      case 'b': return S(BASE.iron, 4); case 'h': return S(BASE.gold, 5);
+    }
+    return null;
+  };
+  if (DET > 1 && (o.kind === 'window' || o.kind === 'door')) {
+    // finer art: drawn pixel by pixel at the window's own size, not a stretched stamp
+    const ax = Math.floor((u - o.u) * DET), ay = Math.floor((v - o.v) * DET), W = Math.round(o.w * DET), H = Math.round(o.h * DET);
+    return art(o.kind === 'window' ? windowArt(ax, ay, W, H) : doorArt(ax, ay, W, H));
+  }
   switch (o.kind) {
     case 'window': return stamp(o.w >= 7 ? STAMP.window4 : STAMP.window2);
     case 'door': return stamp(o.h >= 17 ? STAMP.doorArch : STAMP.door);
@@ -300,7 +318,12 @@ function openingSample(o: Opening, u: number, v: number): Smp | null {
 // ------------------------------------------------------------------ render
 export interface Rendered { pix: Pix; windows: [number, number, number, number][]; chimneys: [number, number][] }
 
-export function renderModel(m: Model): Rendered {
+export function renderModel(m: Model, art = 1): Rendered {
+  DET = art;
+  try { return renderAt(m, art); } finally { DET = 1; }
+}
+
+function renderAt(m: Model, A: number): Rendered {
   const vols = m.vols.slice();
   for (const v of m.vols) if (v.crenel) vols.push(...merlons(vols, v));
   const faces: Face[] = [];
@@ -309,7 +332,7 @@ export function renderModel(m: Model): Rendered {
   // turned model space (true proportions): lighting, culling and depth are worked out here
   const rotP = (p: V3): V3 => { const x = p[0] - m.lc[0], y = p[1] - m.lc[1]; return [x * ca - y * sa, x * sa + y * ca, p[2]]; };
   // screen: ground depth foreshortened by FORE, heights at full length
-  const tr = (p: V3): V3 => { const q = rotP(p); return [q[0] + m.bc[0], q[1] * FORE + m.bc[1], q[2]]; };
+  const tr = (p: V3): V3 => { const q = rotP(p); return [(q[0] + m.bc[0]) * A, (q[1] * FORE + m.bc[1]) * A, q[2] * A]; };
   for (const f of faces) {
     const pr = f.p.map(rotP);
     const a = pr[0], b = pr[1], c = pr[2];
@@ -330,11 +353,12 @@ export function renderModel(m: Model): Rendered {
     f.light = lam > 0.6 ? 1 : lam > -0.2 ? 0 : lam > -0.75 ? -1 : -2;
   }
   const visible = faces.filter((f) => f.n[1] * FORE + f.n[2] > 0.02);
-  let minX = 0, maxX = m.tw * 16, minY = 0;
+  const TW = m.tw * 16 * A, TH = m.th * 16 * A;
+  let minX = 0, maxX = TW, minY = 0;
   for (const f of visible) for (const p of f.p) { minX = Math.min(minX, p[0]); maxX = Math.max(maxX, p[0]); minY = Math.min(minY, p[1] - p[2]); }
-  const pad = Math.ceil(Math.max(-minX, maxX - m.tw * 16)) + 1;
+  const pad = Math.ceil(Math.max(-minX, maxX - TW)) + 1;
   const top = Math.ceil(-minY) + 1;
-  const W = m.tw * 16 + pad * 2, H = m.th * 16 + top;
+  const W = TW + pad * 2, H = TH + top;
   const ox = pad, oy = top;
   const zb = new Float32Array(W * H).fill(-1e9), fid = new Int32Array(W * H).fill(-1);
   const rmp: (Ramp | null)[] = new Array(W * H).fill(null);
@@ -406,7 +430,7 @@ export function renderModel(m: Model): Rendered {
       if ((fr >= 0 && fr !== f && visible[fr].light > F.light) || (fd >= 0 && fd !== f && visible[fd].light > F.light && F.surf === visible[fd].surf)) d = -1;
       else if ((fl >= 0 && fl !== f && visible[fl].light < F.light) || (fr >= 0 && fr !== f && visible[fr].light < F.light && F.surf === 'wall')) d = 1;
       if (F.surf === 'roof' && fd >= 0 && visible[fd].surf === 'wall') d = 1;
-      if (F.surf === 'wall') for (let s2 = 1; s2 <= 3; s2++) { const fu2 = y - s2 >= 0 ? fid[i - s2 * W] : -1; if (fu2 >= 0 && visible[fu2].surf === 'roof') { d -= s2 <= 2 ? 2 : 1; break; } }
+      if (F.surf === 'wall') for (let s2 = 1; s2 <= 3 * A; s2++) { const fu2 = y - s2 >= 0 ? fid[i - s2 * W] : -1; if (fu2 >= 0 && visible[fu2].surf === 'roof') { d -= s2 <= 2 * A ? 2 : 1; break; } }
       const r = rmp[i]!;
       pix.set(x, y, r[Math.max(0, Math.min(7, idx[i] + d))]);
     }
@@ -418,10 +442,10 @@ export function renderModel(m: Model): Rendered {
     const p = tr(m.sails as V3), cx = p[0] + ox, cy = p[1] - p[2] + oy;
     const sail = ramp([236, 228, 210]), wood = ramp(BASE.beam);
     for (const [ax, ay] of [[1, 1], [1, -1], [-1, 1], [-1, -1]])
-      for (let k = 2; k < 25; k++) {
+      for (let k = 2; k < 25 * A; k++) {
         const x = Math.round(cx + ax * k), y = Math.round(cy + ay * k * 0.9);
         pix.set(x, y, wood[3]);
-        if (k > 5) { pix.set(x - ax, y, sail[ax < 0 ? 5 : 4]); pix.set(x, y - ay, sail[3]); }
+        if (k > 5 * A) { pix.set(x - ax, y, sail[ax < 0 ? 5 : 4]); pix.set(x, y - ay, sail[3]); }
       }
     pix.rect(Math.round(cx) - 1, Math.round(cy) - 1, Math.round(cx) + 1, Math.round(cy) + 1, wood[2]);
   }

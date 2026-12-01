@@ -1,8 +1,8 @@
 import Phaser from 'phaser';
+import { fromPx, toPx } from '../gfx/scale';
 import { AnimalKind, animalVariants, buildAnimalSheet } from '../gfx/animals';
 import { Look, buildCharSheet } from '../gfx/hero';
 import type { RGB } from '../gfx/pixel';
-import { TILE } from '../gfx/terrain';
 import { findPath, Pt } from '../world/pathfind';
 import { mulberry32 } from '../world/rng';
 import { Paving, Poi, areaLoaded, VillageTrait, World, canStep, doorOf, isWalkable } from '../world/types';
@@ -158,7 +158,7 @@ export class Villagers {
       this.charTexture(key, lookFor(trait, r));
       const home = t.doors.length ? t.doors[i % t.doors.length] : spots[0];
       const start = spots[Math.floor(r() * spots.length)];
-      const s = this.scene.add.sprite(start.x * TILE + 8, start.y * TILE + 8, key, 0);
+      const s = this.scene.add.sprite(toPx(start.x + 0.5), toPx(start.y + 0.5), key, 0);
       s.setAlpha(0);
       this.scene.tweens.add({ targets: s, alpha: 1, duration: 600 });
       const sh = this.scene.add.image(s.x, s.y + 7, 'footshadow').setDepth(5);
@@ -202,7 +202,7 @@ export class Villagers {
 
   private addAnimal(t: Town, kind: AnimalKind, variant: number, tile: Pt, area: Set<number>, speed: number): void {
     const key = this.animalTexture(kind, variant);
-    const s = this.scene.add.sprite(tile.x * TILE + 8, tile.y * TILE + 10, key, 0).setOrigin(0.5, 0.85).setFlipX(Math.random() < 0.5);
+    const s = this.scene.add.sprite(toPx(tile.x + 0.5), toPx(tile.y + 0.625), key, 0).setOrigin(0.5, 0.85).setFlipX(Math.random() < 0.5);
     const sh = this.scene.add.image(s.x, s.y + 1, 'footshadow').setDepth(5).setScale(kind === 'chicken' ? 0.6 : 1.2, 1);
     t.animals.push({ s, sh, tile: { ...tile }, area, wait: Math.random() * 3000, moving: false, speed });
   }
@@ -219,7 +219,7 @@ export class Villagers {
   // ---------------------------------------------------------------- update
   update(dtMs: number): void {
     const h = this.hero();
-    const hx = h.x / TILE, hy = h.y / TILE;
+    const hx = fromPx(h.x), hy = fromPx(h.y);
     for (const poi of this.world.pois) {
       if (poi.kind !== 'village' && poi.kind !== 'port' && poi.kind !== 'capital' && poi.kind !== 'castle') continue;
       const d = Math.hypot(poi.x - hx, poi.y - hy);
@@ -273,7 +273,7 @@ export class Villagers {
     n.moving = true;
     n.s.anims.play(`${n.key}-${dir}`, true);
     this.scene.tweens.add({
-      targets: n.s, x: next.x * TILE + 8, y: next.y * TILE + 8, duration: STEP_MS,
+      targets: n.s, x: toPx(next.x + 0.5), y: toPx(next.y + 0.5), duration: STEP_MS,
       onComplete: () => {
         n.tile = next;
         n.moving = false;
@@ -299,7 +299,7 @@ export class Villagers {
       a.moving = true;
       a.s.anims.play(`${a.s.texture.key}-walk`, true);
       this.scene.tweens.add({
-        targets: a.s, x: nx * TILE + 8 + (Math.random() * 4 - 2), y: ny * TILE + 10, duration: a.speed,
+        targets: a.s, x: toPx(nx + 0.5 + (Math.random() * 4 - 2) / 16), y: toPx(ny + 0.625), duration: a.speed,
         onComplete: () => { a.tile = { x: nx, y: ny }; a.moving = false; if (a.s.active) { a.s.anims.stop(); a.s.setFrame(0); } },
       });
       return;
