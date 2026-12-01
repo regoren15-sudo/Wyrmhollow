@@ -323,8 +323,8 @@ const SAMPLE = {
 };
 /** Texts of the 32 px sample scene (a developer tool). */
 const DUM = {
-  cs: { title: 'Výtvarný test: dům', help: 'WASD / šipky = chůze (Shift = běh) · klik = jdi sem · tři způsoby tvorby vedle sebe', labels: ['1 · procedurální (A)', '2 · ručně kreslený PNG', '3 · geometrie + navržené textury'], missing: 'čeká na PNG: public/assets/test/dum-ext.png (zadání: docs/specifikace-dum.md)' },
-  en: { title: 'Art test: a house', help: 'WASD / arrows = walk (Shift = run) · click = go here · three ways of making art side by side', labels: ['1 · procedural (A)', '2 · hand-drawn PNG', '3 · geometry + designed textures'], missing: 'awaiting PNG: public/assets/test/dum-ext.png (brief: docs/specifikace-dum.md)' },
+  cs: { title: 'Výtvarný test: dům', help: 'WASD / šipky = chůze (Shift = běh) · klik = jdi sem · tři způsoby tvorby vedle sebe', labels: ['1 · procedurální (A)', '2 · vygenerovaný PNG (?raw = původní barvy)', '3 · geometrie + navržené textury'], missing: 'čeká na PNG: public/assets/test/dum-ext.png (zadání: docs/specifikace-dum.md)' },
+  en: { title: 'Art test: a house', help: 'WASD / arrows = walk (Shift = run) · click = go here · three ways of making art side by side', labels: ['1 · procedural (A)', '2 · generated PNG (?raw = original colours)', '3 · geometry + designed textures'], missing: 'awaiting PNG: public/assets/test/dum-ext.png (brief: docs/specifikace-dum.md)' },
 };
 /** Texts of the house art test (nastroje/dum32). */
 export function dumText(): (typeof DUM)['cs'] { return DUM[lang]; }

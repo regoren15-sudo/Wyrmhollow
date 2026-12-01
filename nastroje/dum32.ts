@@ -41,19 +41,21 @@ const put = (sp: Sprite, x: number, y: number, solid = true) => { plants.push({ 
 // the house: walls 132×70 px from the front-left corner at (ox + 4, FRONT); the door 85 px in from the left
 const houseAt = (k: number) => k * PLOT + 1 + 4;
 for (let k = 0; k < 3; k++) {
-  const ox = k * PLOT + 1, hx = houseAt(k);
-  for (let y = FRONT - 3; y < FRONT; y++) for (let x = hx; x < hx + 5; x++) w.solid[I(x, y)] = 1;
-  const doorX = hx + 85 / T;
+  const ox = k * PLOT + 1, hx = houseAt(k), ext = k === 1;
+  // the imported house (plot 2) is bigger and brings its own barrel and firewood: its base, its door
+  if (ext) { for (let y = FRONT - 3; y < FRONT; y++) for (let x = hx - 2; x < hx + 7; x++) w.solid[I(x, y)] = 1; }
+  else for (let y = FRONT - 3; y < FRONT; y++) for (let x = hx; x < hx + 5; x++) w.solid[I(x, y)] = 1;
+  const doorX = ext ? hx + 67 / T : hx + 85 / T;
   ways.push({ pts: [[doorX, FRONT + 0.15], [doorX + 0.2, FRONT + 1.6], [doorX + 1.2, 13.4]], w: 0.9, kind: 'path' });
   // firewood under the eave of the right wall, the block where it is split, the barrow by the garden
-  put(tree('wood'), hx + 5.5, FRONT - 0.2); put(village('chopping'), hx + 6.6, FRONT + 1.3); put(village('logpile'), hx + 8.2, FRONT - 0.6);
-  put(village('bucket'), hx + 1.4, FRONT + 0.5, false); put(village('barrow'), ox + 4.2, FRONT + 2.9);
+  if (!ext) { put(tree('wood'), hx + 5.5, FRONT - 0.2); put(village('chopping'), hx + 6.6, FRONT + 1.3); put(village('logpile'), hx + 8.2, FRONT - 0.6); put(village('bucket'), hx + 1.4, FRONT + 0.5, false); }
+  else { put(village('chopping'), hx + 7.6, FRONT + 1.3); put(village('logpile'), hx + 9.2, FRONT + 0.2); } put(village('barrow'), ox + 4.2, FRONT + 2.9);
   // a kitchen garden at the front corner, herbs and cabbages in rows
   for (let y = FRONT + 1; y <= FRONT + 2; y++) for (let x = ox; x <= ox + 2; x++) w.paving[I(x, y)] = Paving.Garden;
   for (let y = FRONT + 1; y <= FRONT + 2; y++) for (let x = ox; x <= ox + 2; x++) for (const dx of [0.3, 0.8]) put(tree('cab'), x + dx, y + 0.45, false);
   // a fruit tree behind, a birch at the back corner, bushes and ferns along the back
-  put(tree('oak'), ox + 1.6, FRONT - 2.4); put(tree('birch'), hx + 6.8, FRONT - 3.6);
-  put(tree('bush'), ox + 0.6, FRONT - 0.2); put(tree('fern'), hx + 5.3, FRONT - 3.2, false); put(tree('bush'), ox + 11.6, FRONT + 0.8);
+  if (!ext) { put(tree('oak'), ox + 1.6, FRONT - 2.4); put(tree('birch'), hx + 6.8, FRONT - 3.6); } else { put(tree('oak'), ox + 0.6, FRONT - 3.4); put(tree('birch'), hx + 8.6, FRONT - 3.2); }
+  if (!ext) { put(tree('bush'), ox + 0.6, FRONT - 0.2); put(tree('fern'), hx + 5.3, FRONT - 3.2, false); } put(tree('bush'), ox + 11.6, FRONT + 0.8);
   hints.push({ x: hx + 0.4, y: FRONT, r: 0.9, kind: 'weeds' }, { x: hx + 4.6, y: FRONT, r: 0.8, kind: 'weeds' }, { x: hx + 6.6, y: FRONT + 1.4, r: 0.9, kind: 'straw' },
     { x: doorX, y: FRONT + 0.4, r: 0.6, kind: 'mud' }, { x: ox + 1.6, y: FRONT - 2.2, r: 1.4, kind: 'leaves' }, { x: hx + 6.8, y: FRONT - 3.4, r: 1, kind: 'leaves' });
 }
@@ -70,7 +72,8 @@ class HouseTest extends Phaser.Scene {
   constructor() { super('house'); }
 
   preload(): void {
-    for (const v of ['a', 'm', 'ext']) this.load.image(`dum-${v}`, new URL(`../assets/test/dum-${v}.png`, location.href).href);
+    for (const v of ['a', 'm']) this.load.image(`dum-${v}`, new URL(`../assets/test/dum-${v}.png`, location.href).href);
+    this.load.image('dum-ext', new URL(`../assets/test/${params.has('raw') ? 'dum-ext-raw' : 'dum-ext'}.png`, location.href).href);
   }
 
   async create(): Promise<void> {
@@ -91,7 +94,8 @@ class HouseTest extends Phaser.Scene {
     const labels = dumText().labels;
     for (let k = 0; k < 3; k++) {
       const v = ['a', 'ext', 'm'][k], fx = toPx(houseAt(k)), fy = toPx(FRONT);
-      if (this.textures.exists(`dum-${v}`)) this.add.image(fx - 35, fy - 255, `dum-${v}`).setOrigin(0).setDepth(10 + fy / 1e5);
+      if (v === 'ext' && this.textures.exists('dum-ext')) this.add.image(fx + 66 - 150, fy + 4 - 296, 'dum-ext').setOrigin(0).setDepth(10 + (fy + 4) / 1e5); // bottom centre on the plot
+      else if (this.textures.exists(`dum-${v}`)) this.add.image(fx - 35, fy - 255, `dum-${v}`).setOrigin(0).setDepth(10 + fy / 1e5);
       else {
         // the frame the external sprite must fill: canvas, wall footprint, anchor (front-left foot of the wall)
         const g = this.add.graphics().setDepth(10 + fy / 1e5);

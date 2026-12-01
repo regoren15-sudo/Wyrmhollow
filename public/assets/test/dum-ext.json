@@ -1,0 +1,13 @@
+{
+ "image": "dum-ext.png",
+ "size": [
+  300,
+  300
+ ],
+ "anchor": [
+  150,
+  296
+ ],
+ "source": "dum-gen1.png",
+ "pixelBlock": 1
+}
