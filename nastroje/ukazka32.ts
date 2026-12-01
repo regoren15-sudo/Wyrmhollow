@@ -9,7 +9,8 @@ import { mulberry32 } from '../src/world/rng';
 import { Biome, Paving, Structure, World } from '../src/world/types';
 import { PERSON, WPos, moveBody } from '../src/world/space';
 import { backEdge, groundShadowCached, renderModel } from '../src/gfx/render3d';
-import { GroundHint, groundPix, paintGround } from '../src/gfx/hd/ground';
+import { GroundHint, groundPix, paintGround, waterPixels } from '../src/gfx/hd/ground';
+import { bridgeArt } from '../src/gfx/hd/props';
 import { SUN, Sprite, birch, boulder, bush, cabbage, deadTree, fern, haystack, oak, reeds, spruce, stump, woodpile } from '../src/gfx/hd/flora';
 import { R, SHADOW, snap } from '../src/gfx/hd/palette';
 import { Pix } from '../src/gfx/pixel';
@@ -36,15 +37,18 @@ const I = (x: number, y: number) => y * SIZE + x;
 const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < SIZE && y < VIEW_H;
 
 // a brook from north to south, a cart road across it on a plank bridge
-const riverX = (y: number) => 35 + Math.round(Math.sin(y * 0.21) * 1.4);
-for (let y = 0; y < SIZE; y++) { w.biome[I(riverX(y), y)] = Biome.River; w.biome[I(riverX(y) + 1, y)] = Biome.River; }
+// the brook meanders and changes width; narrow where the road crosses it
+const riverC = (y: number) => 36 + Math.sin(y * 0.17) * 1.6 + Math.sin(y * 0.41 + 1) * 0.5;
+const riverHW = (y: number) => (Math.abs(y - 20.5) < 2.5 ? 1 : 1.1 + 0.45 * Math.sin(y * 0.29 + 2));
+const riverX = (y: number) => Math.round(riverC(y) - riverHW(y));
+for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) if (Math.abs(x + 0.5 - riverC(y + 0.5)) < riverHW(y + 0.5)) w.biome[I(x, y)] = Biome.River;
 const roadY = (x: number) => (x < 29 ? 20 + Math.round(Math.sin(x * 0.17 + 1) * 0.8) : 20);
 for (let x = 0; x < SIZE; x++) for (const y of [roadY(x), roadY(x) + 1]) w.paving[I(x, y)] = w.biome[I(x, y)] === Biome.River ? Paving.Bridge : Paving.Road;
 // the village green: trodden earth in an uneven oval, cobbled round the well
 for (let y = 11; y <= 20; y++)
   for (let x = 11; x <= 24; x++) {
     const e = ((x + 0.5 - 17.6) / 5.4) ** 2 + ((y + 0.5 - 16.4) / 3.7) ** 2 + Math.sin(x * 1.7 + y * 0.9) * 0.12;
-    if (e < 1 && !w.paving[I(x, y)]) w.paving[I(x, y)] = Math.hypot(x + 0.5 - 17.5, (y + 0.5 - 15.6) * 1.2) < 2.8 ? Paving.Plaza : Paving.Yard;
+    if (e < 1 && !w.paving[I(x, y)]) w.paving[I(x, y)] = e < 0.5 ? Paving.Plaza : Paving.Yard;
   }
 
 let uid = 0;
@@ -127,8 +131,11 @@ const kinds: Record<string, (k: number) => Sprite> = {
   hay: (k) => haystack(mulberry32(970 + k), A),
   wood: (k) => woodpile(mulberry32(980 + k), A),
   cabbage: (k) => cabbage(mulberry32(990 + k), A),
+  sapling: (k) => oak(mulberry32(1100 + k), A, 0.5),
+  saplingB: (k) => birch(mulberry32(1200 + k), A, 0.55),
+  saplingS: (k) => spruce(mulberry32(1300 + k), A, 0.45),
 };
-const VARIANTS: Record<string, number> = { oak: 5, autumn: 2, birch: 4, spruce: 5, dead: 1, bush: 4, fern: 3, reeds: 3, boulder: 3, stump: 1, hay: 1, wood: 1, cabbage: 3 };
+const VARIANTS: Record<string, number> = { sapling: 2, saplingB: 2, saplingS: 2, oak: 5, autumn: 2, birch: 4, spruce: 5, dead: 1, bush: 4, fern: 3, reeds: 3, boulder: 3, stump: 1, hay: 1, wood: 1, cabbage: 3 };
 function sprite(kind: string): Sprite {
   let pool = pools.get(kind);
   if (!pool) { pool = Array.from({ length: VARIANTS[kind] }, (_, k) => kinds[kind](k)); pools.set(kind, pool); }
@@ -153,30 +160,35 @@ function plant(kind: string, x: number, y: number, block = false): boolean {
 plant('oak', 11.6, 12.6, true); plant('birch', 32.6, 9.4, true); plant('birch', 32.2, 26.5, true); plant('oak', 31, 31.5, true);
 plant('autumn', 3.4, 24.5, true); plant('hay', 26.5, 31.2); plant('wood', 4.6, 16.2); plant('stump', 29.5, 23.6);
 // forest: north, west, and across the brook; trees on a loose grid, undergrowth along its edge
+const forestFloor: { x: number; y: number }[] = [];
 const forest = (x: number, y: number) => {
   const north = 6.5 + Math.sin(x * 0.33) * 1.6 + Math.sin(x * 0.11) * 1.2 - y;
   const west = 2.6 + Math.sin(y * 0.42) * 1.1 - x;
-  const east = x - (riverX(y) + 3.2);
+  const east = x - (riverC(y) + 3.6);
   return Math.max(north, west, east);
 };
 for (let gy = 0; gy < VIEW_H + 1; gy += 1.9)
   for (let gx = 0; gx < SIZE; gx += 2.1) {
     const x = gx + rnd() * 1.6, y = gy + rnd() * 1.4 + 0.8, f = forest(x, y);
     if (f > 0.3 || (f > -1.2 && rnd() < 0.3)) {
-      const east = x > riverX(y);
+      const east = x > riverC(y);
       const r = rnd();
       const kind = east ? (r < 0.75 ? 'spruce' : 'birch') : y < 9 ? (r < 0.4 ? 'oak' : r < 0.68 ? 'spruce' : r < 0.9 ? 'birch' : 'autumn') : r < 0.55 ? 'oak' : 'spruce';
-      plant(rnd() < 0.03 ? 'dead' : kind, x, y, true);
+      if (plant(rnd() < 0.03 ? 'dead' : kind, x, y, true) && f > -0.2) forestFloor.push({ x, y });
     }
+    // young trees and fallen wood where the forest gives way to the meadow
+    if (f > -2 && f < 0.4 && rnd() < 0.3) plant(rnd() < 0.5 ? 'sapling' : rnd() < 0.6 ? 'saplingB' : 'saplingS', gx + rnd() * 2, gy + rnd() * 1.8 + 0.6);
     // undergrowth: bushes, ferns, now and then a boulder, thickest just outside the trees
     const ux = gx + rnd() * 2, uy = gy + rnd() * 1.8 + 0.5, uf = forest(ux, uy);
     if (uf > -2.2 && uf < 1.5 && rnd() < 0.7) plant(rnd() < 0.5 ? 'bush' : rnd() < 0.85 ? 'fern' : 'boulder', ux, uy);
   }
 // reeds along the brook, boulders on its banks
 for (let y = 0; y < VIEW_H; y++) {
-  if (rnd() < 0.45) plant('reeds', riverX(y) - 0.25, y + 0.5 + rnd() * 0.4);
-  if (rnd() < 0.3) plant('reeds', riverX(y) + 2.3, y + 0.5 + rnd() * 0.4);
-  if (rnd() < 0.06) plant('boulder', riverX(y) - 0.7, y + 0.9);
+  const l = riverC(y + 0.5) - riverHW(y + 0.5), r = riverC(y + 0.5) + riverHW(y + 0.5);
+  if (rnd() < 0.55) plant('reeds', l - 0.35 - rnd() * 0.3, y + 0.5 + rnd() * 0.4);
+  if (rnd() < 0.4) plant('reeds', r + 0.3 + rnd() * 0.3, y + 0.5 + rnd() * 0.4);
+  if (rnd() < 0.08) plant('boulder', l - 0.8, y + 0.9);
+  if (rnd() < 0.12) plant('fern', r + 0.9, y + 0.8);
 }
 // cabbages on the garden ridges
 for (let y = gy0 + 1; y < gy1; y++) for (let x = gx0 + 1; x < gx1; x++) for (const dx of [0.3, 0.8]) if (rnd() < 0.8) plants.push({ sp: sprite('cabbage'), x: x + dx, y: y + 0.45 });
@@ -188,6 +200,7 @@ for (const st of w.structures) {
   else if (st.model && ['house', 'inn', 'smithy'].includes(st.kind)) { hints.push({ x: st.x - 0.2, y: st.y + st.h - 0.2, r: 1, kind: 'weeds' }); hints.push({ x: st.x + st.w + 0.2, y: st.y + st.h - 0.5, r: 1, kind: 'weeds' }); }
 }
 for (const p of plants) if (p.sp.r >= 0.3 && p.sp.pix.w > 100) hints.push({ x: p.x, y: p.y, r: 1.6, kind: 'leaves' });
+for (const f of forestFloor) hints.push({ x: f.x, y: f.y - 0.3, r: 1.9, kind: 'forest' });
 hints.push({ x: 17.5, y: 16.6, r: 1, kind: 'mud' }, { x: 23, y: 26.6, r: 1.6, kind: 'mud' }, { x: 20, y: 17.3, r: 1.2, kind: 'straw' }, { x: 26.5, y: 31.4, r: 1.4, kind: 'straw' });
 
 // ------------------------------------------------------------------ drawing
@@ -201,6 +214,32 @@ class Sample extends Phaser.Scene {
   private stuck = 0;
   private hood = true;
   private n = 0;
+  private water: number[] = [];
+  private waterW = 0;
+  private waterMask = new Uint8Array(0);
+  private glints: { r: Phaser.GameObjects.Rectangle; age: number; life: number; vy: number; len: number }[] = [];
+  private flowRnd = mulberry32(77);
+
+  private respawn(g: { r: Phaser.GameObjects.Rectangle; age: number; life: number; vy: number; len: number }, first = false) {
+    const i = this.water[Math.floor(this.flowRnd() * this.water.length)];
+    g.len = (1 + Math.floor(this.flowRnd() * 3)) * A;
+    g.life = 1.6 + this.flowRnd() * 2.4;
+    g.age = first ? this.flowRnd() * g.life : 0;
+    g.vy = (5 + this.flowRnd() * 8) * A;
+    g.r.setPosition(i % this.waterW, Math.floor(i / this.waterW)).setSize(1, g.len);
+    return g;
+  }
+
+  /** Move the current along: each streak drifts down, fades in and out, and starts again elsewhere. */
+  private flow(dt: number): void {
+    for (const g of this.glints) {
+      g.age += dt / 1000;
+      g.r.y += (g.vy * dt) / 1000;
+      const yy = Math.round(g.r.y + g.len), xx = Math.round(g.r.x);
+      if (g.age > g.life || !this.waterMask[yy * this.waterW + xx]) { this.respawn(g); continue; }
+      g.r.setAlpha(Math.sin((Math.PI * g.age) / g.life) * 0.55);
+    }
+  }
 
   constructor() { super('sample'); }
 
@@ -224,6 +263,25 @@ class Sample extends Phaser.Scene {
       for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (s.data[y * s.w + x]) mark(fx + s.dx + x, fy + s.dy + y, 2);
     }
     this.addPix(groundPix(layers, shade), 0, 0, 0);
+
+    // the footbridge: deck, abutments and posts on the ground, railings standing with the figures
+    let bx0 = 1e9, bx1 = -1, by0 = 1e9, by1 = -1;
+    for (let y = 0; y < VIEW_H; y++) for (let x = 0; x < SIZE; x++) if (w.paving[I(x, y)] === Paving.Bridge) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); }
+    if (bx1 >= 0) {
+      const L = (bx1 - bx0 + 1) * T + 12 * A, D = (by1 - by0 + 1) * T - 5 * A;
+      const left = bx0 * T - 6 * A, top = by0 * T + 3 * A;
+      const b = bridgeArt(L, D, A, w.seed);
+      this.addPix(b.deck, left, top, 0.5);
+      this.addPix(b.railN, left + b.railNAt[0], top + b.railNAt[1], 10 + (top + b.footN) / 1e5);
+      this.addPix(b.railS, left + b.railSAt[0], top + b.railSAt[1], 10 + (top + b.footS) / 1e5);
+    }
+    // the current: thin light streaks drifting downstream over open water, fading in and out
+    this.water = waterPixels(layers);
+    this.waterW = layers.W;
+    this.waterMask = new Uint8Array(layers.W * layers.H);
+    for (const i of this.water) this.waterMask[i] = 1;
+    const glintCol = Phaser.Display.Color.GetColor(...R.water[5]);
+    if (this.water.length) for (let k = 0; k < 110; k++) this.glints.push(this.respawn({ r: this.add.rectangle(0, 0, 1, 1, glintCol, 1).setOrigin(0).setDepth(0.3), age: 0, life: 1, vy: 0, len: 1 }, true));
 
     // buildings split along the back of their footprint: behind it under the figures, the rest over them
     for (const st of w.structures) {
@@ -300,6 +358,7 @@ class Sample extends Phaser.Scene {
 
   update(_t: number, dt: number): void {
     if (!this.actor) return;
+    this.flow(dt);
     const k = this.keys;
     let vx = (k.RIGHT.isDown || k.D.isDown ? 1 : 0) - (k.LEFT.isDown || k.A.isDown ? 1 : 0);
     let vy = (k.DOWN.isDown || k.S.isDown ? 1 : 0) - (k.UP.isDown || k.W.isDown ? 1 : 0);
