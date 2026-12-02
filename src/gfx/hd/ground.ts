@@ -36,7 +36,7 @@ export interface GroundOpts {
 export interface GroundLayers { W: number; H: number; ramp: Uint8Array; step: Int8Array; kind: Uint8Array }
 
 /** Places that shape the ground around them (tiles): weeds at walls and fences, leaves and forest floor under trees, mud, straw. */
-export interface GroundHint { x: number; y: number; r: number; kind: 'weeds' | 'leaves' | 'mud' | 'straw' | 'forest' }
+export interface GroundHint { x: number; y: number; r: number; kind: 'weeds' | 'leaves' | 'mud' | 'straw' | 'forest' | 'puddle' }
 
 const smoothstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -427,6 +427,21 @@ export function paintGround(w: World, x0: number, y0: number, x1: number, y1: nu
   for (const h of hints) {
     if (h.kind === 'forest') continue;
     const hx = (h.x - x0) * T, hy = (h.y - y0) * T, r = h.r * T;
+    if (h.kind === 'puddle') {
+      // a puddle: dark wet rim at the far edge, dull water, the sky's light along the near edge
+      const rx = r * (0.8 + hash2(Math.round(hx), Math.round(hy), s, 990) * 0.5), ry = rx * 0.5;
+      for (let y = Math.floor(hy - ry - 2); y <= hy + ry + 1; y++)
+        for (let x = Math.floor(hx - rx - 2); x <= hx + rx + 2; x++) {
+          if (x < 0 || y < 0 || x >= W || y >= H) continue;
+          const i = y * W + x, k = kind[i];
+          if (k !== K.Way && k !== K.Grass) continue;
+          const e = ((x - hx) / rx) ** 2 + ((y - hy) / ry) ** 2 + ne.noise(x * 0.3, y * 0.3) * 0.25;
+          if (e > 1.35) continue;
+          if (e > 1) { ramp[i] = G.Dirt; step[i] = 1; continue; }
+          ramp[i] = G.Water; step[i] = y > hy + ry * 0.5 ? 4 : e > 0.6 ? 3 : 2;
+        }
+      continue;
+    }
     const n = Math.round((h.kind === 'leaves' ? 0.05 : h.kind === 'weeds' ? 0.05 : 0.02) * r * r);
     for (let k = 0; k < n; k++) {
       const a = hash2(Math.round(hx), Math.round(hy) + k, s, 980) * Math.PI * 2, d = Math.sqrt(hash2(Math.round(hx) + k, Math.round(hy), s, 981)) * r;

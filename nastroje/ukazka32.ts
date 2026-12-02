@@ -143,7 +143,10 @@ const barn = building('barn', 4, 5, 10, 0, { roof: 'shingle', roofTint: R.wood[3
 const farm = building('house', 11, 12, 15, 0, { size: 1, plan: 'L', ...thatch, wall: 'timber', wallTint: R.plaster[4] });
 fenced(1, barn.y + barn.h, 7, 15, [5, 15], Paving.Yard, ['n']);
 // ---- north of the green: a two-storey house with a shingle roof and a lean-to
-const house2 = building('house', 23, 20, 13, 0, { size: 1, floors: 2, roof: 'shingle', roofTint: R.wood[3], wall: 'plank', wallTint: R.wood[3] });
+// the two-storey house north of the green is the generated sprite (gen 12), standing on its own footprint
+const G12 = { cx: 20, cy: 13 }; // bottom centre of its base, in tiles
+for (let y = G12.cy - 3; y < G12.cy; y++) for (let x = G12.cx - 3; x <= G12.cx + 2; x++) w.solid[I(x, y)] = 1;
+const house2 = add({ kind: 'house', x: G12.cx - 3, y: G12.cy - 3, w: 6, h: 3, variant: 0, door: { x: G12.cx - 0.4, y: G12.cy } });
 // ---- the inn and its stable round a courtyard open to the road
 const inn = building('inn', 3, 28, 18, 0, { size: 1, plan: 'T', roof: 'tile', roofTint: R.tile[3], wall: 'timber', wallTint: R.plaster[4] });
 const stable = building('stable', 6, 34, 16, 0, { roof: 'shingle', roofTint: R.wood[3] }, 1.35);
@@ -209,9 +212,9 @@ const free = (x: number, y: number, m = 0) => {
   }
   return true;
 };
-function plant(kind: string, x: number, y: number, block = false): boolean {
+function plant(kind: string, x: number, y: number, block = false, margin = block ? 1 : 0): boolean {
   const tx = Math.floor(x), ty = Math.floor(y - 0.2);
-  if (!free(tx, ty, block ? 1 : 0)) return false;
+  if (!free(tx, ty, margin)) return false;
   const sp = sprite(kind);
   plants.push({ sp, x, y });
   if (block || sp.r >= 0.3) w.solid[I(tx, ty)] = 1;
@@ -234,7 +237,7 @@ plants.push({ sp: sprite('hay'), x: 3.2, y: 12.8 }); w.solid[I(3, 12)] = 1;
 thing('trough', 5.6, 13.8); thing('tools', 6.5, 11.4); thing('cart', 3.4, 18.0);
 thing('washing', 11.3, 10.8, false); w.solid[I(10, 10)] = 1; w.solid[I(12, 10)] = 1;
 // the big house: firewood against its west wall, a bucket by the door
-plants.push({ sp: sprite('wood'), x: 16.8, y: 13.0 }); w.solid[I(16, 12)] = 1; thing('bucket', 22.4, 13.5, false);
+plants.push({ sp: sprite('wood'), x: 16.3, y: 13.0 }); w.solid[I(16, 12)] = 1; thing('bucket', 23.4, 13.5, false);
 // the inn's courtyard: a rail and a trough before the stable, a cart of barrels, sacks by the cellar door
 thing('hitch', 32.6, 17.6); thing('trough', 34.4, 17.9); thing('cart', 33.0, 19.9); thing('sacks', 30.7, 18.8);
 // the green: buckets at the well, apples and sacks at the stall
@@ -247,7 +250,38 @@ thing('hives', 13.2, 31.9); thing('barrow', 14.9, 24.5); thing('tools', 16.6, 24
 thing('logpile', 13.6, 3.3); thing('chopping', 15.4, 4.0); plant('stump', 12.4, 4.7); plant('stump', 16.5, 2.8);
 // the place on the bank where water is drawn
 thing('bucket', 35.9, 18.3, false);
+// storage against the walls on the yard side: what a household keeps outside
+{
+  const cl = mulberry32(55), kinds = ['barrel', 'crate', 'sacks', 'wood', 'bucket', 'tools'];
+  for (const st of w.structures) {
+    if (!['house', 'inn', 'smithy', 'barn', 'stable'].includes(st.kind) || !st.door) continue;
+    for (let k = 0; k < 3; k++) {
+      const side = cl() < 0.5 ? -1 : 1, x = side < 0 ? st.x - 1 : st.x + st.w, y = st.y + st.h - 1 - Math.floor(cl() * 2);
+      if (!inside(x, y) || w.solid[I(x, y)] || w.paving[I(x, y)] === Paving.Path || w.paving[I(x, y)] === Paving.Road || w.biome[I(x, y)] !== Biome.Grass) continue;
+      const kind = kinds[Math.floor(cl() * kinds.length)];
+      if (kind === 'barrel' || kind === 'crate') prop(kind, x, y, 1, 1, Math.floor(cl() * 2));
+      else if (kind === 'wood') { plants.push({ sp: sprite('wood'), x: x + 0.5, y: y + 0.9 }); w.solid[I(x, y)] = 1; }
+      else thing(kind, x + 0.5, y + 0.9);
+    }
+  }
+}
 fenceModels(w);
+// the village core is trodden mud: round every building and yard, grass only further out; puddles in it
+const puddles: { x: number; y: number }[] = [];
+{
+  const B = new Set(['house', 'inn', 'smithy', 'barn', 'stable', 'leanto', 'shed']), dist = new Float32Array(N).fill(99), q: number[] = [];
+  for (const st of w.structures) if (B.has(st.kind)) for (let y = st.y; y < st.y + st.h; y++) for (let x = st.x; x < st.x + st.w; x++) { const i = I(Math.floor(x), Math.floor(y)); dist[i] = 0; q.push(i); }
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h], x = i % SIZE, y = (i / SIZE) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= SIZE || yy >= SIZE) continue; const j = I(xx, yy); if (dist[j] > dist[i] + 1) { dist[j] = dist[i] + 1; q.push(j); } }
+  }
+  const mr = mulberry32(99);
+  for (let y = 0; y < VIEW_H; y++) for (let x = 0; x < SIZE; x++) {
+    const i = I(x, y);
+    if (dist[i] <= 2 + Math.sin(x * 0.9 + y * 1.3) * 0.9 && !w.solid[i] && !w.paving[i] && w.biome[i] === Biome.Grass) w.paving[i] = Paving.Yard;
+  }
+  for (let y = 0; y < VIEW_H; y++) for (let x = 0; x < SIZE; x++) if ((w.paving[I(x, y)] === Paving.Yard || w.paving[I(x, y)] === Paving.Path) && mr() < 0.06) puddles.push({ x: x + 0.3 + mr() * 0.4, y: y + 0.3 + mr() * 0.4 });
+}
 // art direction: wood, plaster and stone in the palette's own tones, whatever the generator picked
 const TAME: Record<string, readonly [number, number, number]> = { plank: R.wood[3], log: R.wood[3], wood: R.wood[3], barrel: R.wood[3], painted: R.wood[3], timber: R.plaster[4], stone: R.stone[3], brick: R.tile[2] };
 for (const st of w.structures) for (const v of st.model?.vols ?? []) {
@@ -266,14 +300,14 @@ const forest = (x: number, y: number) => {
   const west = 1.4 + Math.sin(y * 0.42) * 1.0 - x;
   return Math.max(north, west, x - (waterField(x, y) > 0 ? 99 : 40.5));
 };
-for (let gy = 0; gy < VIEW_H + 1; gy += 1.9)
-  for (let gx = 0; gx < SIZE; gx += 2.1) {
+for (let gy = 0; gy < VIEW_H + 1; gy += 1.45)
+  for (let gx = 0; gx < SIZE; gx += 1.6) {
     const x = gx + rnd() * 1.6, y = gy + rnd() * 1.4 + 0.8, f = forest(x, y);
     const east = x > 38;
     if (f > 0.3 || (f > -1.2 && rnd() < 0.3) || (east && rnd() < 0.75)) {
       const r = rnd();
       const kind = east ? (r < 0.7 ? 'spruce' : 'birch') : y < 8 ? (r < 0.4 ? 'oak' : r < 0.68 ? 'spruce' : r < 0.9 ? 'birch' : 'autumn') : r < 0.55 ? 'oak' : 'spruce';
-      if (plant(rnd() < 0.03 ? 'dead' : kind, x, y, true) && (f > -0.2 || east)) forestFloor.push({ x, y });
+      if (plant(rnd() < 0.03 ? 'dead' : kind, x, y, true, f > 0.6 ? 0 : 1) && (f > -0.2 || east)) forestFloor.push({ x, y });
     }
     // where the forest gives way to the meadow: young trees, bushes, ferns, now and then a fallen trunk
     if ((f > -2 && f < 0.4) || (east && rnd() < 0.3)) {
@@ -305,6 +339,7 @@ for (const st of w.structures) {
 for (const p of plants) if (p.sp.r >= 0.3 && p.sp.pix.w > 100) hints.push({ x: p.x, y: p.y, r: 1.6, kind: 'leaves' });
 for (const f of forestFloor) hints.push({ x: f.x, y: f.y - 0.3, r: 1.9, kind: 'forest' });
 hints.push({ x: WELL[0], y: WELL[1] + 0.3, r: 1, kind: 'mud' });
+for (const pd of puddles) hints.push({ x: pd.x, y: pd.y, r: 0.28, kind: 'puddle' });
 hints.push({ x: 9.8, y: 15.9, r: 0.9, kind: 'straw' }, { x: 8.6, y: 16.6, r: 0.8, kind: 'straw' }, { x: 15.4, y: 4, r: 0.9, kind: 'straw' }, { x: 4, y: 12.8, r: 1.6, kind: 'straw' },
   { x: 5.6, y: 14, r: 0.8, kind: 'mud' }, { x: 34.4, y: 18.1, r: 0.9, kind: 'mud' }, { x: 21.5, y: 30.5, r: 1.4, kind: 'mud' }, { x: 32.6, y: 17.9, r: 1.2, kind: 'straw' });
 
@@ -319,6 +354,20 @@ class Sample extends Phaser.Scene {
   private stuck = 0;
   private hood = true;
   private n = 0;
+  private chimneys: [number, number][] = [];
+  private puffs: { c: Phaser.GameObjects.Arc; age: number; life: number; x: number; y: number; vx: number }[] = [];
+
+  preload(): void { this.load.image('g12', new URL('../assets/test/dum-g12.png', location.href).href); }
+
+  /** Smoke from the chimneys: puffs rising, drifting with the wind, growing and thinning out. */
+  private smoke(dt: number): void {
+    for (const p of this.puffs) {
+      p.age += dt / 1000;
+      if (p.age > p.life) p.age -= p.life;
+      const t = p.age / p.life;
+      p.c.setPosition(p.x + p.vx * t * 20 + Math.sin(t * 5 + p.x) * 2, p.y - t * 36).setRadius(2 + t * 7).setAlpha((1 - t) * 0.4 * Math.min(1, t * 6));
+    }
+  }
   private water: number[] = [];
   private waterW = 0;
   private waterMask = new Uint8Array(0);
@@ -367,7 +416,14 @@ class Sample extends Phaser.Scene {
       const fx = Math.round(toPx(p.x)), fy = Math.round(toPx(p.y));
       for (let y = 0; y < s.h; y++) for (let x = 0; x < s.w; x++) if (s.data[y * s.w + x]) mark(fx + s.dx + x, fy + s.dy + y, 2);
     }
+    { const gx = toPx(G12.cx), gy = toPx(G12.cy);
+      // walls up to the eaves, then the roof narrowing to its ridge
+      for (let h = 0; h <= 120; h += 2) {
+        const narrow = h > 70 ? (h - 70) / 50 : 0, half = 100 * (1 - narrow * 0.85), depth = 64 * (1 - narrow * 0.6);
+        for (let y = Math.round(gy - depth + SUN.ky * h); y <= gy + SUN.ky * h; y++) for (let x = Math.round(gx - half + SUN.kx * h); x <= gx + half + SUN.kx * h; x++) mark(x, y, 2);
+      } }
     this.addPix(groundPix(layers, shade), 0, 0, 0);
+    this.add.image(toPx(G12.cx) - 150, toPx(G12.cy) + 4 - 296, 'g12').setOrigin(0).setDepth(10 + (toPx(G12.cy) + 4) / 1e5);
 
     // the footbridge: deck, abutments and posts on the ground, railings standing with the figures
     let bx0 = 1e9, bx1 = -1, by0 = 1e9, by1 = -1;
@@ -397,12 +453,13 @@ class Sample extends Phaser.Scene {
       const r = renderModel(st.model, A);
       const img = snap(r.pix.outlined());
       const left = Math.round(toPx(st.x + st.w / 2) - r.pix.w / 2) - 1, top = toPx(st.y + st.h) - r.pix.h - 1;
+      if (['house', 'inn', 'smithy'].includes(st.kind)) for (const [cx, cy] of r.chimneys) this.chimneys.push([left + cx + 1, top + cy + 1]);
       if (['house', 'smithy', 'inn'].includes(st.kind)) this.split(st.model, img, left, top, toPx(st.x), toPx(st.y));
       else this.addPix(img, left, top, 10 + (toPx(st.y + st.h) - T / 2) / 1e5);
     }
     // a stone step at every door
     for (const st of w.structures) {
-      if (!st.door || !['house', 'inn', 'smithy'].includes(st.kind)) continue;
+      if (!st.door || !st.model || !['house', 'inn', 'smithy'].includes(st.kind)) continue;
       const step = doorStep(14 * A, A);
       this.addPix(step, toPx(st.door.x + 0.5) - step.w / 2, toPx(st.door.y) - T + 2 * A, 0.8);
     }
@@ -411,6 +468,11 @@ class Sample extends Phaser.Scene {
       this.addPix(p.sp.pix, fx - p.sp.ax, fy - p.sp.ay, 10 + fy / 1e5);
     }
 
+    const smokeCol = Phaser.Display.Color.GetColor(196, 192, 184), pr = mulberry32(5);
+    for (const [x, y] of this.chimneys) for (let k = 0; k < 7; k++) {
+      const life = 2.6 + pr() * 0.8;
+      this.puffs.push({ c: this.add.circle(x, y, 2, smokeCol, 0).setDepth(31), age: (k / 7) * life, life, x, y, vx: 0.6 + pr() * 0.6 });
+    }
     // the figure, with the same shadow colour as everything else
     this.shadow = this.add.ellipse(0, 0, 11 * A, 4 * A, Phaser.Display.Color.GetColor(...SHADOW), 0.45).setDepth(5);
     this.actor = await LayeredActor.load(this, new URL('../assets/postavy/poutnik/', location.href).href);
@@ -474,6 +536,7 @@ class Sample extends Phaser.Scene {
   update(_t: number, dt: number): void {
     if (!this.actor) return;
     this.flow(dt);
+    this.smoke(dt);
     const k = this.keys;
     let vx = (k.RIGHT.isDown || k.D.isDown ? 1 : 0) - (k.LEFT.isDown || k.A.isDown ? 1 : 0);
     let vy = (k.DOWN.isDown || k.S.isDown ? 1 : 0) - (k.UP.isDown || k.W.isDown ? 1 : 0);
