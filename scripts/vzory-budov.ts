@@ -197,9 +197,25 @@ function gablesAll(c: Pix): number {
       const y = y0 + k;
       let edge = false;
       for (let d = 1; d <= 2 && !edge; d++) edge = !isG(x - d, y) || !isG(x + d, y) || !isG(x, y - d);
-      const t = k / h, brace = y > mid && Math.abs(Math.abs(x - cx) - half * 0.75 * (t - tm) / (1 - tm)) < 1.6;
-      const on = edge || y >= g1 - 2 || Math.abs(x - cx) <= 1 || (y >= mid && y <= mid + 1) || brace;
-      const col = on ? R.wood[0] : R.plaster[2], i = at(x, y);
+      // no two gables framed alike, and none mirrored: a village carpenter set the posts where the wood allowed
+      const kind = (n - 1) % 4, t = k / h, l0 = rows[h][0];
+      const post = cx + Math.round(half * [0.18, 0, -0.22, 0.1][kind]);
+      const diag = (side: number, from: number) => y > from && Math.abs((x - post) * side - half * 0.8 * (y - from) / (g1 - from)) < 1.6;
+      let on = edge || y >= g1 - 2;
+      let col: RGB = R.plaster[2];
+      if (kind === 1) { // boarded up: upright boards of uneven width, one patched lighter
+        const b = [0, 5, 9, 15, 19, 24, 30, 33, 38, 44, 48, 53, 59, 62, 68, 73, 77, 83, 88, 92, 97, 103, 106, 111, 117];
+        const bx = x - l0, seam = b.some((s) => s === bx || s + 60 === bx || s + 120 === bx);
+        col = Math.floor((bx + 7) / 23) % 3 === 1 && t > 0.5 ? R.wood[3] : R.wood[2];
+        on = on || seam;
+      } else if (kind === 2) { // studs at uneven spacing, a collar high up, one long brace
+        on = on || [-0.62, -0.2, 0.15, 0.55].some((f) => Math.abs(x - (cx + half * f)) <= 1 && t > 0.35) || (t > 0.33 && t < 0.37) || diag(-1, y0 + Math.round(h * 0.35));
+      } else { // a king post off the middle, a tie beam, and a brace on one side only
+        on = on || (Math.abs(x - post) <= 1 && t > 0.15) || (y >= mid && y <= mid + 1) || diag(kind === 0 ? 1 : -1, mid);
+        if (kind === 3 && y > mid + 3 && x > post + 4 && x < post + 14 && y < g1 - 6) col = R.plaster[1]; // a patch of newer plaster
+      }
+      if (on) col = R.wood[0];
+      const i = at(x, y);
       c.data[i] = col[0]; c.data[i + 1] = col[1]; c.data[i + 2] = col[2];
     }
   }
@@ -509,61 +525,70 @@ const SCENES: Record<string, () => Scene> = {
   // a taller dark-shingled wing with the door on the right
   'hostinec-velky': () => ({
     parts: [
-      ['dum', box(0, 0, 0, 72, 66, 34, 'log', LOG)], // 0 left wing, ground
-      ['dum', box(0, 0, 34, 72, 68, 30, 'timber', PLASTER, gable(1, 40, 'thatch', R.thatch[3]))], // 1 left wing, upper
-      ['dum', box(72, 0, 0, 120, 22, 34, 'log', LOG)], // 2 hall, ground: the back of the arcade
-      ['dum', box(73, 58, 0, 6, 6, 34, 'wood', OAK, null, { open: true })], // 3-7 the arcade's piers
-      ['dum', box(102, 58, 0, 6, 6, 34, 'wood', OAK, null, { open: true })],
-      ['dum', box(131, 58, 0, 6, 6, 34, 'wood', OAK, null, { open: true })],
-      ['dum', box(160, 58, 0, 6, 6, 34, 'wood', OAK, null, { open: true })],
-      ['dum', box(185, 58, 0, 6, 6, 34, 'wood', OAK, null, { open: true })],
-      ['dum', box(72, 0, 34, 120, 64, 26, 'timber', PLASTER, gable(0, 34, 'shingle', R.wood[2]))], // 8 hall, upper, over the arcade
-      ['dum', box(192, -2, 0, 78, 70, 34, 'log', LOG)], // 9 right wing, ground
-      ['dum', box(192, -2, 34, 78, 72, 34, 'timber', PLASTER, gable(1, 46, 'shingle', DARK))], // 10 right wing, upper
-      ['dum', box(116, 42, 60, 24, 14, 14, 'timber', PLASTER, gable(1, 10, 'shingle', R.wood[2], 1))], // 11 dormer
-      ['dum', box(246, 20, 84, 8, 8, 38, 'stone', STONE, null, { chimney: true })], // 12 chimney
-      ['dum', box(22, 16, 78, 8, 8, 34, 'stone', STONE, null, { chimney: true })], // 13 chimney
+      // grown, not drawn: the old low thatched house on the left with a woodshed leaning on it, the hall
+      // added later with its arcade posts where the beams fell, the newer taller wing standing forward
+      ['dum', box(0, 4, 0, 62, 60, 30, 'log', LOG)], // 0 left wing, ground
+      ['dum', box(0, 4, 30, 62, 62, 24, 'timber', PLASTER, gable(1, 34, 'thatch', R.thatch[3]))], // 1 left wing, upper
+      ['dum', box(72 - 10, 0, 0, 130, 22, 34, 'log', LOG)], // 2 hall, ground: the back of the arcade
+      ['dum', box(63, 58, 0, 6, 6, 34, 'wood', OAK, null, { open: true })], // 3-7 the arcade's posts, unevenly set
+      ['dum', box(96, 58, 0, 7, 6, 34, 'wood', OAK, null, { open: true })],
+      ['dum', box(121, 58, 0, 6, 6, 34, 'wood', OAK, null, { open: true })],
+      ['dum', box(158, 58, 0, 7, 6, 34, 'wood', OAK, null, { open: true })],
+      ['dum', box(186, 58, 0, 6, 6, 34, 'wood', OAK, null, { open: true })],
+      ['dum', box(62, 0, 34, 130, 64, 24, 'timber', PLASTER, gable(0, 30, 'shingle', R.wood[2]))], // 8 hall, upper, over the arcade
+      ['dum', box(192, -2, 0, 72, 76, 36, 'log', LOG)], // 9 right wing, ground, standing forward
+      ['dum', box(192, -2, 36, 72, 78, 32, 'timber', PLASTER, gable(1, 46, 'shingle', DARK))], // 10 right wing, upper
+      ['dum', box(148, 42, 58, 20, 14, 12, 'timber', PLASTER, gable(1, 8, 'shingle', R.wood[2], 1))], // 11 dormer, off the middle
+      ['dum', box(206, 24, 86, 8, 8, 34, 'stone', STONE, null, { chimney: true })], // 12 chimney
+      ['dum', box(92, 14, 70, 7, 7, 26, 'stone', STONE, null, { chimney: true })], // 13 chimney
+      ['dum', box(-22, 14, 0, 22, 44, 20, 'plank', R.wood[3], { kind: 'shed', axis: 3, rise: 10, over: 3, mat: 'shingle', tint: [...R.wood[2]] as Vol['tint'] })], // 14 woodshed
+      ['dum', box(198, 74, 26, 24, 8, 1, 'wood', OAK, { kind: 'shed', axis: 0, rise: 5, over: 1, mat: 'shingle', tint: [...R.wood[2]] as Vol['tint'] }, { open: true })], // 15 canopy over the door
       ['lavice', box(8, 74, 0, 24, 4, 5, 'wood', OAK)],
-      ['sud1', barrel(198, 78)], ['sud2', barrel(210, 81, 12)],
-      ['pytle', box(258, 78, 0, 8, 7, 7, 'canvas', SACK, null, { round: 8 })], ['pytle', box(265, 81, 0, 8, 7, 6, 'canvas', SACK, null, { round: 8 })],
-      ['vuz', box(282, 50, 0, 22, 34, 10, 'plank', [176, 132, 86])],
+      ['sud1', barrel(226, 84)], ['sud2', barrel(238, 87, 12)],
+      ['pytle', box(250, 84, 0, 8, 7, 7, 'canvas', SACK, null, { round: 8 })], ['pytle', box(257, 87, 0, 8, 7, 6, 'canvas', SACK, null, { round: 8 })],
+      ['vuz', box(276, 54, 0, 22, 34, 10, 'plank', [176, 132, 86])],
       ['koryto', box(-30, 76, 0, 20, 7, 6, 'wood', OAK)],
-      ['zem', box(72, 22, 0, 120, 42, 1, 'adobe', [70, 56, 44])], // the arcade's floor, in shade
+      ['zem', box(62, 22, 0, 130, 42, 1, 'adobe', [70, 56, 44])], // the arcade's floor, in shade
       ['zem', box(-40, 64, 0, 354, 40, 1, 'adobe', EARTH)], ['zem', box(0, 102, 0, 280, 14, 1, 'adobe', EARTH)],
     ],
     open: [
-      op(0, 'door', 28, 0, 13, 26), W(0, 8), W(0, 54), W(1, 10, 8), W(1, 32, 8), W(1, 54, 8),
-      W(2, 14), op(2, 'door', 52, 0, 14, 26), W(2, 96), op(2, 'sign', 76, 18, 8, 8, { colors: [[200, 160, 90]] }),
-      W(8, 10), W(8, 34), W(8, 62), W(8, 86), W(8, 106), W(11, 8, 2),
-      W(9, 8), op(9, 'door', 30, 0, 15, 28), W(9, 58), W(10, 10, 8), W(10, 34, 8), W(10, 58, 8),
+      op(0, 'door', 36, 0, 13, 26), op(0, 'window', 8, 10, 10, 10), W(1, 8, 6), op(1, 'window', 40, 10, 6, 8),
+      op(2, 'window', 10, 10, 10, 10), op(2, 'door', 70, 0, 14, 26), W(2, 108), op(2, 'sign', 90, 18, 8, 8, { colors: [[200, 160, 90]] }),
+      W(8, 6), W(8, 24), op(8, 'window', 66, 6, 10, 11), W(8, 112), W(11, 6, 1),
+      op(9, 'door', 10, 0, 15, 28), W(9, 44), op(9, 'window', 58, 12, 7, 8), W(10, 12, 9), op(10, 'window', 44, 6, 10, 13),
     ],
     objects: { lavice: 'bench', sud1: 'barrel', sud2: 'barrel', pytle: 'sacks', vuz: 'cart', koryto: 'trough' },
   }),
 
-  // a row of three town houses on the square, no two alike: a red gable, a tall dark gable with a shop under
-  // a striped awning, a lower house with its eaves to the street and its own awning
+  // a row of three houses on the square, grown one against the other: a low thatched house with a lean-to,
+  // a tall log house whose upper floor juts out, its shop under a striped awning, a plank house with its
+  // eaves to the street, the dormer and the chimney where they were needed, not where they look tidy
   'radove-domy-velke': () => ({
     parts: [
-      ['dum', box(0, 0, 0, 66, 62, 34, 'timber', PLASTER)], // 0
-      ['dum', box(0, 0, 34, 66, 64, 28, 'timber', PLASTER, gable(1, 38, 'thatch', R.thatch[3]))], // 1
-      ['dum', box(66, 2, 0, 78, 62, 34, 'log', LOG)], // 2
-      ['dum', box(66, 2, 34, 78, 64, 36, 'timber', PLASTER, gable(1, 46, 'shingle', DARK))], // 3
-      ['dum', awning(70, 64, 70, 22)], // 4
-      ['dum', box(144, 0, 0, 90, 58, 32, 'plank', R.wood[3])], // 5
-      ['dum', box(144, 0, 32, 90, 58, 24, 'timber', PLASTER, gable(0, 34, 'shingle', R.wood[2]))], // 6
-      ['dum', awning(148, 58, 82, 21, [176, 140, 60])], // 7
-      ['dum', box(176, 40, 56, 22, 14, 14, 'timber', PLASTER, gable(1, 10, 'shingle', R.wood[2], 1))], // 8 dormer
-      ['dum', box(210, 16, 56, 8, 8, 40, 'stone', STONE, null, { chimney: true })], // 9
+      ['dum', box(0, 4, 0, 60, 58, 30, 'timber', PLASTER)], // 0
+      ['dum', box(0, 4, 30, 60, 60, 22, 'timber', PLASTER, gable(1, 32, 'thatch', R.thatch[3]))], // 1
+      ['dum', box(60, 0, 0, 80, 62, 32, 'log', LOG)], // 2
+      ['dum', box(60, 0, 32, 80, 68, 36, 'timber', PLASTER, gable(1, 48, 'shingle', DARK))], // 3 jutting out
+      ['dum', awning(78, 64, 48, 22)], // 4 only over the shop
+      ['dum', box(140, 2, 0, 88, 58, 30, 'plank', R.wood[3])], // 5
+      ['dum', box(140, 2, 30, 88, 58, 22, 'timber', PLASTER, gable(0, 30, 'shingle', R.wood[2]))], // 6
+      ['dum', awning(176, 60, 46, 20, [176, 140, 60])], // 7
+      ['dum', box(196, 42, 52, 18, 14, 12, 'timber', PLASTER, gable(1, 8, 'shingle', R.wood[2], 1))], // 8 dormer, off to the right
+      ['dum', box(156, 18, 52, 8, 8, 38, 'stone', STONE, null, { chimney: true })], // 9
+      ['dum', box(-20, 18, 0, 20, 40, 18, 'plank', R.wood[2], { kind: 'shed', axis: 3, rise: 9, over: 3, mat: 'shingle', tint: [...R.wood[2]] as Vol['tint'] })], // 10 lean-to
+      ['dum', box(80, 20, 84, 7, 7, 30, 'stone', STONE, null, { chimney: true })], // 11
       ['lavice', box(14, 68, 0, 22, 4, 5, 'wood', OAK)],
-      ['bedny', box(118, 74, 0, 12, 12, 11, 'plank', [190, 146, 96])], ['bedny', box(120, 76, 11, 8, 8, 7, 'plank', [176, 132, 86])],
-      ['sud', barrel(134, 76)],
+      ['bedny', box(118, 76, 0, 12, 12, 11, 'plank', [190, 146, 96])], ['bedny', box(120, 78, 11, 8, 8, 7, 'plank', [176, 132, 86])],
+      ['sud', barrel(134, 78)],
       ['pytle', box(222, 68, 0, 8, 7, 7, 'canvas', SACK, null, { round: 8 })], ['pytle', box(229, 71, 0, 8, 7, 6, 'canvas', SACK, null, { round: 8 })],
       ['zem', box(-20, 60, 0, 272, 38, 1, 'adobe', EARTH)], ['zem', box(10, 96, 0, 210, 14, 1, 'adobe', EARTH)],
     ],
     open: [
-      op(0, 'door', 26, 0, 13, 26), W(1, 10), W(1, 44),
-      op(2, 'shop', 8, 6, 26, 12, { colors: [[230, 60, 60], [250, 200, 60], [120, 170, 90]] }), op(2, 'door', 48, 0, 13, 26), W(3, 10), W(3, 34), W(3, 58),
-      op(5, 'door', 10, 0, 13, 26), op(5, 'shop', 32, 6, 34, 12, { colors: [[200, 160, 90], [140, 100, 60]] }), W(6, 10, 5), W(6, 38, 5), W(6, 66, 5), W(8, 6, 1),
+      op(0, 'door', 34, 0, 13, 26), op(0, 'window', 8, 10, 9, 9), W(1, 8, 4), op(1, 'window', 40, 10, 6, 7),
+      op(2, 'shop', 20, 6, 26, 12, { colors: [[230, 60, 60], [250, 200, 60], [120, 170, 90]] }), op(2, 'door', 58, 0, 13, 26), op(2, 'window', 6, 12, 7, 8),
+      W(3, 12, 10), op(3, 'window', 48, 6, 11, 13),
+      op(5, 'door', 14, 0, 13, 26), op(5, 'shop', 40, 6, 34, 12, { colors: [[200, 160, 90], [140, 100, 60]] }), W(6, 8, 5), op(6, 'window', 30, 7, 6, 8), W(6, 70, 4), W(8, 5, 1),
+      op(10, 'door', 6, 0, 10, 17),
     ],
     objects: { lavice: 'bench', bedny: 'crates', sud: 'barrel', pytle: 'sacks' },
   }),
