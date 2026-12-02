@@ -192,7 +192,7 @@ function gablesAll(c: Pix): number {
     const h = rows.length - 1;
     if (h < 12 || rows[h][1] - rows[h][0] < 30) continue;
     n++;
-    const g1 = y0 + h, mid = y0 + Math.round(h * 0.45), half = (rows[h][1] - rows[h][0]) / 2, tm = (mid - y0) / h;
+    const g1 = y0 + h, mid = y0 + Math.round(h * 0.45), half = (rows[h][1] - rows[h][0]) / 2;
     for (let k = 0; k <= h; k++) for (let x = rows[k][0]; x <= rows[k][1]; x++) {
       const y = y0 + k;
       let edge = false;
