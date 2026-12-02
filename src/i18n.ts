@@ -330,3 +330,59 @@ const DUM = {
 export function dumText(): (typeof DUM)['cs'] { return DUM[lang]; }
 
 export function sampleText(): (typeof SAMPLE)['cs'] { return SAMPLE[lang]; }
+
+// ------------------------------------------------------------------ usable things (src/world/objects.ts)
+const OBJ = {
+  cs: {
+    names: {
+      anvil: 'Kovadlina', grindstone: 'Brus', forge: 'Výheň', quench: 'Kád s vodou', coal: 'Dřevěné uhlí', bench: 'Lavice',
+      barrel: 'Sud', sacks: 'Pytle', flour: 'Pytle mouky', crates: 'Bedny', firewood: 'Dříví', chopping: 'Špalek', trough: 'Koryto',
+      hay: 'Seno', cart: 'Vozík', millstone: 'Mlýnský kámen', grave: 'Hrob', well: 'Studna',
+    } as Record<string, string>,
+    verbs: {
+      sharpen: 'Nabrousit meč', repair: 'Vyklepat výstroj', wash: 'Opláchnout se', sit: 'Posadit se', search: 'Prohledat', read: 'Přečíst nápis',
+      chop: 'Naštípat dříví', take: 'Vzít poleno', draw: 'Nabrat vodu', look: 'Prohlédnout', pray: 'Pomodlit se', warm: 'Zahřát se',
+    } as Record<string, string>,
+    done: {
+      sharpen: 'Ostří se leskne. Meč je nabroušený.', repair: 'Pár ran kladivem a přezky drží jako nové.', wash: 'Voda je ledová, ale osvěží.',
+      sit: 'Chvíli posedíš a posloucháš vesnici.', search: 'Nic užitečného, jen prach a pavučiny.', chop: 'Pár polen navíc na zimu.',
+      take: 'Bereš si suché poleno.', draw: 'Vědro je plné studené vody.', pray: 'Chvíli stojíš v tichu.', warm: 'Teplo z výhně ti prohřeje ruce.',
+    } as Record<string, string>,
+    look: {
+      anvil: 'Těžká kovadlina, okraje vyleštěné léty práce.', grindstone: 'Pískovcový brus na šlapání, kámen je ještě mokrý.',
+      forge: 'Uhlíky pod popelem ještě dýchají.', quench: 'Voda je černá od okují.', coal: 'Hromada dřevěného uhlí pro výheň.',
+      hay: 'Voní létem.', cart: 'Ruční vozík, jedno kolo trochu hapruje.', millstone: 'Náhradní běhoun, čeká, až se ten starý ohraje.',
+    } as Record<string, string>,
+    epitaphs: ['Zde odpočívá Bořek, kovář. Kladivo ztichlo.', 'Anežka, mlynářova žena. Mouka i laskavost.', 'Neznámý poutník. Došel.',
+      'Vítek, utonul na jaře. Potok si ho vzal.', 'Starý Hamm. Byl tu dřív než brána.'],
+    needs: (what: string): string => (what === 'sword' ? 'Potřebuješ meč.' : 'Něco ti chybí.'),
+    key: 'E',
+  },
+  en: {
+    names: {
+      anvil: 'Anvil', grindstone: 'Grindstone', forge: 'Forge', quench: 'Quench tub', coal: 'Charcoal', bench: 'Bench',
+      barrel: 'Barrel', sacks: 'Sacks', flour: 'Flour sacks', crates: 'Crates', firewood: 'Firewood', chopping: 'Chopping block', trough: 'Trough',
+      hay: 'Hay', cart: 'Handcart', millstone: 'Millstone', grave: 'Grave', well: 'Well',
+    } as Record<string, string>,
+    verbs: {
+      sharpen: 'Sharpen sword', repair: 'Mend gear', wash: 'Wash', sit: 'Sit down', search: 'Search', read: 'Read inscription',
+      chop: 'Chop wood', take: 'Take a log', draw: 'Draw water', look: 'Look', pray: 'Pray', warm: 'Warm up',
+    } as Record<string, string>,
+    done: {
+      sharpen: 'The edge gleams. Your sword is sharp.', repair: 'A few hammer blows and the buckles hold like new.', wash: 'The water is icy, but it wakes you up.',
+      sit: 'You sit a while and listen to the village.', search: 'Nothing useful, only dust and cobwebs.', chop: 'A few more logs for the winter.',
+      take: 'You take a dry log.', draw: 'The bucket is full of cold water.', pray: 'You stand a while in silence.', warm: 'The heat of the forge warms your hands.',
+    } as Record<string, string>,
+    look: {
+      anvil: 'A heavy anvil, its edges polished by years of work.', grindstone: 'A treadle sandstone grinder, the stone still wet.',
+      forge: 'Embers still breathe under the ash.', quench: 'The water is black with scale.', coal: 'A heap of charcoal for the forge.',
+      hay: 'It smells of summer.', cart: 'A handcart, one wheel wobbles a little.', millstone: 'A spare runner stone, waiting for the old one to wear out.',
+    } as Record<string, string>,
+    epitaphs: ['Here lies Borek, smith. The hammer fell silent.', 'Agnes, the miller\'s wife. Flour and kindness.', 'An unknown pilgrim. Arrived.',
+      'Vitek, drowned in spring. The brook took him.', 'Old Hamm — here before the gate.'],
+    needs: (what: string): string => (what === 'sword' ? 'You need a sword.' : 'Something is missing.'),
+    key: 'E',
+  },
+};
+/** Names, verbs and messages of usable things. */
+export function objText(): (typeof OBJ)['cs'] { return OBJ[lang]; }

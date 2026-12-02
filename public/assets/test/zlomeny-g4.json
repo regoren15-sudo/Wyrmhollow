@@ -1,0 +1,13 @@
+{
+ "image": "zlomeny-g4.png",
+ "size": [
+  96,
+  96
+ ],
+ "anchor": [
+  48,
+  92
+ ],
+ "source": "zlomeny-gen4.png",
+ "pixelBlock": 1
+}

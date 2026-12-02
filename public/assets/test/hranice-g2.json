@@ -1,0 +1,13 @@
+{
+ "image": "hranice-g2.png",
+ "size": [
+  72,
+  72
+ ],
+ "anchor": [
+  36,
+  68
+ ],
+ "source": "hranice-gen2.png",
+ "pixelBlock": 1
+}

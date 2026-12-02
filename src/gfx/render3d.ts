@@ -352,7 +352,7 @@ function openingSample(o: Opening, u: number, v: number): Smp | null {
 }
 
 // ------------------------------------------------------------------ render
-export interface Rendered { pix: Pix; windows: [number, number, number, number][]; chimneys: [number, number][] }
+export interface Rendered { pix: Pix; windows: [number, number, number, number][]; chimneys: [number, number][]; /** Per pixel: index of the volume it shows, -1 for none. */ volAt?: Int16Array }
 
 export function renderModel(m: Model, art = 1): Rendered {
   DET = art;
@@ -512,7 +512,10 @@ function renderAt(m: Model, A: number): Rendered {
       }
     pix.rect(Math.round(cx) - 1, Math.round(cy) - 1, Math.round(cx) + 1, Math.round(cy) + 1, wood[2]);
   }
-  return { pix, windows, chimneys };
+  // which volume every pixel shows (-1: none), so a picture repainted from this render can be cut apart again
+  const volAt = new Int16Array(W * H).fill(-1);
+  for (let i = 0; i < W * H; i++) if (fid[i] >= 0) volAt[i] = visible[fid[i]].vol;
+  return { pix, windows, chimneys, volAt };
 }
 
 // ------------------------------------------------------------------ ground shadows

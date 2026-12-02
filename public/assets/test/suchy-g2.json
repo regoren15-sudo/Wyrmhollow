@@ -1,0 +1,13 @@
+{
+ "image": "suchy-g2.png",
+ "size": [
+  128,
+  128
+ ],
+ "anchor": [
+  64,
+  124
+ ],
+ "source": "suchy-gen2.png",
+ "pixelBlock": 1
+}

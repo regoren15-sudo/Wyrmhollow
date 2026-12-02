@@ -1,0 +1,13 @@
+{
+ "image": "houby-g3.png",
+ "size": [
+  24,
+  24
+ ],
+ "anchor": [
+  12,
+  20
+ ],
+ "source": "houby-gen3.png",
+ "pixelBlock": 1
+}

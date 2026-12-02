@@ -1,0 +1,13 @@
+{
+ "image": "stodola-g2.png",
+ "size": [
+  300,
+  300
+ ],
+ "anchor": [
+  150,
+  296
+ ],
+ "source": "stodola-gen2.png",
+ "pixelBlock": 1
+}

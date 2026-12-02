@@ -1,0 +1,13 @@
+{
+ "image": "ker-g4.png",
+ "size": [
+  64,
+  64
+ ],
+ "anchor": [
+  32,
+  60
+ ],
+ "source": "ker-gen4.png",
+ "pixelBlock": 1
+}

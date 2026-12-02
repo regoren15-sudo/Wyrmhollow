@@ -1,0 +1,13 @@
+{
+ "image": "boruvci-g3.png",
+ "size": [
+  32,
+  32
+ ],
+ "anchor": [
+  16,
+  28
+ ],
+ "source": "boruvci-gen3.png",
+ "pixelBlock": 1
+}

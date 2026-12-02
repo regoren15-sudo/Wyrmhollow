@@ -1,0 +1,311 @@
+{
+  "2": {
+    "inputs": {
+      "subject": "a brave knight with a red cape, silver armor and a sword",
+      "style": "character (side view)",
+      "model": "flux2 klein (pixel LoRA)",
+      "art_width": 0,
+      "art_height": 0,
+      "colors": 0,
+      "background": "auto",
+      "long_side": 1024,
+      "extra": ""
+    },
+    "class_type": "SK_StylePreset",
+    "_meta": {
+      "title": "SK Pixel Style Preset"
+    }
+  },
+  "3": {
+    "inputs": {
+      "unet_name": "flux-2-klein-4b.safetensors",
+      "weight_dtype": "default"
+    },
+    "class_type": "UNETLoader",
+    "_meta": {
+      "title": "Load Diffusion Model"
+    }
+  },
+  "4": {
+    "inputs": {
+      "lora_name": "spritekiln_klein_pixel_art.safetensors",
+      "strength_model": [
+        "2",
+        8
+      ],
+      "model": [
+        "3",
+        0
+      ]
+    },
+    "class_type": "LoraLoaderModelOnly",
+    "_meta": {
+      "title": "Pixel-art LoRA (FLUX.2 Klein)"
+    }
+  },
+  "6": {
+    "inputs": {
+      "clip_name": "qwen_3_4b.safetensors",
+      "type": "flux2",
+      "device": "default"
+    },
+    "class_type": "CLIPLoader",
+    "_meta": {
+      "title": "Load CLIP"
+    }
+  },
+  "7": {
+    "inputs": {
+      "vae_name": "flux2-vae.safetensors"
+    },
+    "class_type": "VAELoader",
+    "_meta": {
+      "title": "Load VAE"
+    }
+  },
+  "8": {
+    "inputs": {
+      "text": [
+        "2",
+        0
+      ],
+      "clip": [
+        "6",
+        0
+      ]
+    },
+    "class_type": "CLIPTextEncode",
+    "_meta": {
+      "title": "Prompt"
+    }
+  },
+  "9": {
+    "inputs": {
+      "conditioning": [
+        "8",
+        0
+      ]
+    },
+    "class_type": "ConditioningZeroOut",
+    "_meta": {
+      "title": "Conditioning Zero Out"
+    }
+  },
+  "10": {
+    "inputs": {
+      "width": [
+        "2",
+        4
+      ],
+      "height": [
+        "2",
+        5
+      ],
+      "batch_size": 1
+    },
+    "class_type": "EmptyFlux2LatentImage",
+    "_meta": {
+      "title": "Empty Flux2 Latent"
+    }
+  },
+  "11": {
+    "inputs": {
+      "seed": 1234,
+      "steps": 4,
+      "cfg": 1,
+      "sampler_name": "euler",
+      "scheduler": "simple",
+      "denoise": 1,
+      "model": [
+        "4",
+        0
+      ],
+      "positive": [
+        "8",
+        0
+      ],
+      "negative": [
+        "9",
+        0
+      ],
+      "latent_image": [
+        "10",
+        0
+      ]
+    },
+    "class_type": "KSampler",
+    "_meta": {
+      "title": "KSampler"
+    }
+  },
+  "12": {
+    "inputs": {
+      "samples": [
+        "11",
+        0
+      ],
+      "vae": [
+        "7",
+        0
+      ]
+    },
+    "class_type": "VAEDecode",
+    "_meta": {
+      "title": "VAE Decode"
+    }
+  },
+  "13": {
+    "inputs": {
+      "images": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Raw model output"
+    }
+  },
+  "14": {
+    "inputs": {
+      "bg_removal_name": "birefnet.safetensors"
+    },
+    "class_type": "LoadBackgroundRemovalModel",
+    "_meta": {
+      "title": "Load Background Removal Model"
+    }
+  },
+  "15": {
+    "inputs": {
+      "bg_removal_model": [
+        "14",
+        0
+      ],
+      "image": [
+        "12",
+        0
+      ]
+    },
+    "class_type": "RemoveBackground",
+    "_meta": {
+      "title": "Remove Background"
+    }
+  },
+  "16": {
+    "inputs": {
+      "mode": "mask_and_key",
+      "remove_shadow": true,
+      "tolerance": 0.08,
+      "mask_threshold": 0.5,
+      "enabled": [
+        "2",
+        7
+      ],
+      "image": [
+        "12",
+        0
+      ],
+      "foreground_mask": [
+        "15",
+        0
+      ]
+    },
+    "class_type": "SK_BackgroundRemove",
+    "_meta": {
+      "title": "SK Background → Transparent"
+    }
+  },
+  "17": {
+    "inputs": {
+      "mode": "fixed_size",
+      "width": [
+        "2",
+        2
+      ],
+      "height": [
+        "2",
+        3
+      ],
+      "scale": 16,
+      "method": "dominant",
+      "pre_colors": 48,
+      "image": [
+        "16",
+        0
+      ]
+    },
+    "class_type": "SK_PixelPerfect",
+    "_meta": {
+      "title": "SK Pixel Perfect (unfake / downscale)"
+    }
+  },
+  "18": {
+    "inputs": {
+      "source": "auto",
+      "colors": [
+        "2",
+        6
+      ],
+      "preset": "PICO-8",
+      "dither": "none",
+      "dither_strength": 0.5,
+      "shared_palette": true,
+      "hex_palette": "",
+      "image": [
+        "17",
+        0
+      ]
+    },
+    "class_type": "SK_Palette",
+    "_meta": {
+      "title": "SK Palette (quantize / remap / dither)"
+    }
+  },
+  "19": {
+    "inputs": {
+      "speck_size": 2,
+      "max_contrast": 0.12,
+      "outline": "none",
+      "outline_color": "#140c1c",
+      "outline_diagonal": false,
+      "darken": 0.45,
+      "image": [
+        "18",
+        0
+      ]
+    },
+    "class_type": "SK_Cleanup",
+    "_meta": {
+      "title": "SK Pixel Cleanup + Outline"
+    }
+  },
+  "20": {
+    "inputs": {
+      "filename_prefix": "spritekiln/text2pixel",
+      "upscale": 8,
+      "as_animation": false,
+      "fps": 8,
+      "sheet_columns": 0,
+      "images": [
+        "19",
+        0
+      ]
+    },
+    "class_type": "SK_SavePixelArt",
+    "_meta": {
+      "title": "SK Save Pixel Art (PNG/GIF/APNG/sheet)"
+    }
+  },
+  "21": {
+    "inputs": {
+      "images": [
+        "18",
+        1
+      ]
+    },
+    "class_type": "PreviewImage",
+    "_meta": {
+      "title": "Palette"
+    }
+  }
+}

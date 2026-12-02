@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import { editorApi } from './scripts/editor-api';
+import { saveApi } from './scripts/save-api';
 
 export default defineConfig({
   base: './',
@@ -9,6 +10,7 @@ export default defineConfig({
     rollupOptions: { input: { main: 'index.html', ukazka32: 'nastroje/ukazka32.html', dum32: 'nastroje/dum32.html' } },
   },
   // the world editor's file service: development server only, never part of the built game
-  plugins: [editorApi()],
+  // the dev tools' save service (renders of buildings as generator references): serve only, like the editor's
+  plugins: [editorApi(), saveApi()],
   server: { watch: { ignored: ['**/mapa/**', '**/public/world.next/**', '**/public/world.old/**'] } },
 });

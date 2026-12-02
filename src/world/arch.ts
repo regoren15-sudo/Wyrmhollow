@@ -70,7 +70,7 @@ export interface Model {
   /** Row strings of the solid mask, '#' solid. */
   mask: string[];
   door: [number, number];
-  /** Local → box transform: centre of the local footprint and of the tile box, in px. */
+  /** Local â†’ box transform: centre of the local footprint and of the tile box, in px. */
   lc: [number, number]; bc: [number, number];
 }
 
@@ -183,9 +183,9 @@ export const CLASSIC: Proportions = {
 };
 
 /**
- * Variant A (art at 32 px per tile, a person of 24×44 px = 22 units, about 1.4 tiles): taller
+ * Variant A (art at 32 px per tile, a person of 24Ă—44 px = 22 units, about 1.4 tiles): taller
  * storeys and doors a person walks through upright, windows with the sill at the waist, cottages of
- * 3.5–5.5 tiles, a fence to the chest, barrels and tables to the waist.
+ * 3.5â€“5.5 tiles, a fence to the chest, barrels and tables to the waist.
  */
 export const PROPORTIONS_A: Proportions = {
   name: 'A', person: 22, storey: [30, 3], storey2: 54, door: [13, 26], doorSide: 11,
@@ -239,6 +239,17 @@ function chimneyOn(r: Rnd, vols: Vol[], m: Vol, mat: WallMat): void {
 
 function gableAxis(v: Vol): number { return v.w >= v.d ? 0 : 1; }
 
+/** A second random stream for shape details, seeded from values the main stream already drew (it draws none itself). */
+function shapeRng(w: number, d: number, h: number, a: RGB3, b: RGB3): Rnd {
+  let s = (Math.imul(w, 73856093) ^ Math.imul(d, 19349663) ^ Math.imul(h, 83492791) ^ Math.imul(a[0] + a[1] * 7 + b[2] * 13, 2654435761)) >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 // ------------------------------------------------------------------ designs
 export type Kind = 'house' | 'inn' | 'shop' | 'smithy' | 'barn' | 'stable' | 'chapel' | 'guardhouse' | 'castle' | 'sawmill';
 
@@ -279,6 +290,24 @@ export function design(r: Rnd, kind: Kind, st: Style, opts: DesignOpts = {}): Mo
     const main: Vol = { x: 0, y: 0, z: 0, w, d, h, wall: opts.wall ?? m0.wall, tint: m0.wallTint, roof: null };
     main.roof = roofOf(main);
     vols.push(main);
+    // The shape details below (two-material storeys, a jetty, an annex, dormers) draw from their own generator,
+    // seeded by this house's size, so the main stream (and with it every world already generated) is unchanged.
+    const q = shapeRng(w, d, h, main.tint, m0.roofTint);
+    // only in the 32 px proportions (variant A): the 16 px game and its worlds stay exactly as they were
+    const rich = P.name === 'A';
+    const late: number[] = []; // volumes added here: their windows come from q too, after the main pass
+    // two storeys are now and then built of two materials: a stone ground floor under a timbered or planked
+    // upper floor, which may jut out a little over the front (a jetty). The roof sits on the upper floor.
+    let roofIdx = 0, split = false;
+    if (rich && floors === 2 && !flat && q() < 0.45) {
+      const gh = P.storey[0] + 2;
+      // the jetty only where the house keeps its tiles (a bigger footprint would crowd yards and fields)
+      const j0 = q() < 0.5 ? ri(q, 3, 5) : 0, jetty = Math.ceil((d + j0) / 16) === Math.ceil(d / 16) ? j0 : 0, side = 0;
+      const upperWall: WallMat = main.wall === 'stone' ? pick(q, ['timber', 'plank'] as WallMat[]) : main.wall;
+      vols.push({ x: -side, y: 0, z: gh, w: w + 2 * side, d: d + jetty, h: h - gh, wall: upperWall, tint: upperWall === main.wall ? main.tint : pick(q, WALL_TINT[upperWall]), roof: main.roof });
+      main.h = gh; main.wall = 'stone'; main.tint = pick(q, WALL_TINT.stone); main.roof = null;
+      roofIdx = vols.length - 1; split = true; late.push(roofIdx);
+    }
     // wings: L, T, U plans; the wing's ridge runs the other way and it is often a floor lower
     const wingH = r() < 0.5 ? h : P.storey[0];
     const wing = (x: number, y: number, ww: number, dd: number): number => {
@@ -304,6 +333,14 @@ export function design(r: Rnd, kind: Kind, st: Style, opts: DesignOpts = {}): Mo
       const x = ri(r, 4, Math.max(5, w - ww - 4));
       wing(x, back ? -wd + 2 : d - 2, ww, wd);
       if (!back) { doorVol = vols.length - 1; doorFace = 0; doorU = ri(r, 4, Math.max(5, ww - DW - 3)); }
+    } else if (rich && plan === 'rect' && !opts.simple && q() < 0.3) {
+      // a lower annex against one end, its gable towards the front: a rect house that is not a plain box
+      // (small, so a house still fits its plot: villages keep their yards and fields)
+      const east = q() < 0.5, aw = ri(q, P.wing[0] - 8, P.wing[0]), ad = ri(q, Math.min(d - 4, P.wing[2] - 6), d - 4);
+      const v: Vol = { x: east ? w - 2 : -aw + 2, y: ri(q, 0, Math.max(0, d - ad)), z: 0, w: aw, d: ad, h: P.storey[0] - 2, wall: q() < 0.7 ? main.wall : pick(q, ['stone', 'plank'] as WallMat[]), tint: main.tint, roof: null };
+      v.roof = { kind: 'gable', axis: gableAxis(v), rise: Math.round((gableAxis(v) === 0 ? v.d : v.w) * (0.4 + q() * 0.15)), over: ri(q, P.over[0], P.over[1]), mat: m0.roof, tint: m0.roofTint };
+      vols.push(v);
+      late.push(vols.length - 1);
     }
     // a lean-to shed on one end
     if (!opts.simple && r() < 0.3) {
@@ -319,13 +356,15 @@ export function design(r: Rnd, kind: Kind, st: Style, opts: DesignOpts = {}): Mo
     const doorSkip: [number, number] = [doorU - 2, doorU + DW + 2];
     for (let k = 0; k < vols.length; k++) {
       const v = vols[k];
-      if (v.chimney || v.h < P.storey[0] - 2) continue;
+      if (v.chimney || v.h < P.storey[0] - 2 || late.includes(k)) continue;
       for (let f = 0; f < 4; f++) {
         const len = faceLen(v, f);
         const sk = [...(skip[`${k}:${f}`] ?? []), ...(k === doorVol && f === doorFace ? [doorSkip] : [])];
         const big = r() < 0.4;
         windows(r, open, k, f, len, P.sill, big ? P.winBig : P.win, shutter, sk, f === 0);
-        if (v.h >= P.storey2) windows(r, open, k, f, len, P.sill2, P.win, shutter, f === 0 && k === doorVol ? [] : sk);
+        // a two-material house's ground floor is no longer a full two storeys: its upper windows are drawn
+        // (and thrown away, the upper floor has its own) so the main stream stays as it was
+        if (v.h >= P.storey2 || (split && k === 0)) windows(r, split && k === 0 ? [] : open, k, f, len, P.sill2, P.win, shutter, f === 0 && k === doorVol ? [] : sk);
       }
     }
     if (r() < 0.32 && !flat) {
@@ -334,15 +373,28 @@ export function design(r: Rnd, kind: Kind, st: Style, opts: DesignOpts = {}): Mo
       vols.push({ x: px, y: dv.y + dv.d, z: 0, w: 2, d: 2, h: ph, wall: 'wood', tint: [120, 80, 50], roof: null, open: true });
       vols.push({ x: px + pw - 2, y: dv.y + dv.d, z: 0, w: 2, d: 2, h: ph, wall: 'wood', tint: [120, 80, 50], roof: null, open: true });
       vols.push({ x: px, y: dv.y + dv.d - 1, z: ph, w: pw, d: pd, h: 1, wall: 'wood', tint: [120, 80, 50], roof: { kind: 'shed', axis: 0, rise: 4, over: 1, mat: m0.roof, tint: m0.roofTint }, open: true });
-    } else if (h >= P.storey2 && r() < 0.35) {
+    } else if (h >= P.storey2 && r() < 0.35 && !split) {
       // balcony on the upper floor
       const bx = ri(r, 4, Math.max(5, w - 24));
       vols.push({ x: bx, y: d, z: P.balcony, w: 20, d: 6, h: 2, wall: 'wood', tint: [130, 90, 56], roof: null, open: true });
       vols.push({ x: bx, y: d + 5, z: P.balcony + 2, w: 20, d: 1, h: Math.round(P.person * 0.32), wall: 'wood', tint: [140, 98, 60], roof: null, open: true });
       open.push({ vol: 0, face: 0, u: bx + 6, v: P.balcony + 1, w: Math.min(DW, 8 + (DW - 9)), h: P.storey2 - P.balcony - 3, kind: 'door' });
     }
-    // chimneys, not in a regular place
-    if (!flat) for (let k = 0; k < (r() < 0.25 ? 2 : r() < 0.85 ? 1 : 0); k++) chimneyOn(r, vols, vols[k === 0 ? 0 : Math.min(vols.length - 1, 1)], main.wall);
+    // windows of the volumes added for the shape (upper floor, annex), from q
+    for (const k of late) for (let f = 0; f < 4; f++) windows(q, open, k, f, faceLen(vols[k], f), P.sill, q() < 0.4 ? P.winBig : P.win, shutter, [], f === 0);
+    // dormers on the front slope of a long gable roof: a little gabled box with a window
+    const top = vols[roofIdx];
+    if (rich && top.roof && top.roof.kind === 'gable' && top.roof.axis === 0 && top.w >= 44 && q() < 0.4) {
+      const n = top.w >= 70 && q() < 0.5 ? 2 : 1;
+      for (let k = 0; k < n; k++) {
+        const dw = ri(q, 11, 14), dd = Math.round(top.d * 0.4), dh = Math.max(9, Math.round(top.roof.rise * 0.45));
+        const dx = top.x + Math.round((top.w / (n + 1)) * (k + 1) - dw / 2) + ri(q, -3, 3);
+        vols.push({ x: dx, y: top.y + top.d - dd - 1, z: top.z + top.h - 2, w: dw, d: dd, h: dh, wall: top.wall === 'stone' ? 'plank' : top.wall, tint: top.tint, roof: { kind: 'gable', axis: 1, rise: Math.round(dw * 0.45), over: 1, mat: top.roof.mat, tint: top.roof.tint } });
+        open.push({ vol: vols.length - 1, face: 0, u: Math.round(dw / 2 - P.win[0] / 2), v: 2, w: P.win[0], h: Math.min(P.win[1], dh - 3), kind: 'window', shutter });
+      }
+    }
+    // chimneys, not in a regular place (on the volume that carries the roof)
+    if (!flat) for (let k = 0; k < (r() < 0.25 ? 2 : r() < 0.85 ? 1 : 0); k++) chimneyOn(r, vols, vols[k === 0 ? roofIdx : Math.min(vols.length - 1, 1)], main.wall);
     return { doorVol, doorFace };
   };
 
@@ -550,7 +602,7 @@ function designCastle(r: Rnd, st: Style): Model {
 /**
  * The camera: one orthographic view for every building. After a building is turned about the
  * vertical axis, ground depth (y) is drawn at FORE of its length and heights (z) at full length,
- * so screen y = y·FORE − z. Vertical edges stay vertical, proportions stay the same at any turn.
+ * so screen y = yÂ·FORE â’ z. Vertical edges stay vertical, proportions stay the same at any turn.
  */
 export const FORE = 0.64;
 export interface Placed { tw: number; th: number; mask: string[]; door: [number, number] }
@@ -626,7 +678,7 @@ export function place(m: Model, angle: number, fixed?: [number, number]): Model 
   return m;
 }
 
-/** Snap an angle to the steps buildings are drawn at (15°), so edges stay clean. */
+/** Snap an angle to the steps buildings are drawn at (15Â°), so edges stay clean. */
 export function snapAngle(a: number): number {
   const s = Math.PI / 12;
   return Math.round(a / s) * s;

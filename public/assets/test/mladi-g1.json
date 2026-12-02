@@ -1,0 +1,13 @@
+{
+ "image": "mladi-g1.png",
+ "size": [
+  96,
+  96
+ ],
+ "anchor": [
+  48,
+  92
+ ],
+ "source": "mladi-gen1.png",
+ "pixelBlock": 1
+}

@@ -1,0 +1,13 @@
+{
+ "image": "rakos-g1.png",
+ "size": [
+  64,
+  64
+ ],
+ "anchor": [
+  32,
+  60
+ ],
+ "source": "rakos-gen1.png",
+ "pixelBlock": 1
+}

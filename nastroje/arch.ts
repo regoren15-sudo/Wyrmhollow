@@ -1,9 +1,13 @@
 // Dev tool: `npx vite` and open /nastroje/arch.html — a sheet of generated buildings at different turns.
-import { design, place, propModel, Kind, Model, Style } from '../src/world/arch';
+import { design, place, propModel, setProportions, Kind, Model, PROPORTIONS_A, Style } from '../src/world/arch';
 import { renderModel } from '../src/gfx/render3d';
 import { mulberry32 } from '../src/world/rng';
 
 const params = new URLSearchParams(location.search);
+// ?a: the 32 px proportions (variant A) and art, with their richer shapes (two-material storeys, jetties,
+// annexes, dormers); &kind=house to see only houses
+const ART = params.has('a') ? 2 : 1;
+if (params.has('a')) setProportions(PROPORTIONS_A);
 const seed = Number(params.get('seed') ?? 1);
 const S = Number(params.get('scale') ?? 3);
 const cells: { kind: Kind; style: Style; angle: number; label: string; size?: number }[] = [];
@@ -27,7 +31,7 @@ const propCells = params.has('props') ? PROPS.map(([k, w, h, th], i) => ({ label
 const rendered = params.has('props') ? propCells.map((c) => ({ ...c, img: renderModel(c.m).pix.outlined().toCanvas() })) : cells.map((c, i) => {
   const r = mulberry32(seed * 1000 + i * 7919);
   const m = place(design(r, c.kind, c.style, { size: c.size, goods: [[230, 60, 60], [250, 200, 60]], awning: [66, 112, 210], sign: [190, 40, 50] }), c.angle);
-  const out = renderModel(m);
+  const out = renderModel(m, ART);
   return { ...c, img: out.pix.outlined().toCanvas(), m };
 });
 const cols = Number(params.get('cols') ?? 6);
@@ -40,11 +44,11 @@ ctx.fillStyle = '#5b8740'; ctx.fillRect(0, 0, cv.width, cv.height);
 rendered.forEach((r, i) => {
   const x = (i % cols) * cw, y = Math.floor(i / cols) * ch;
   // the tile box and the solid cells
-  const bx = x + (cw - r.m.tw * 16) / 2, by = y + ch - 20 - r.m.th * 16;
+  const t = 16 * ART, bx = x + (cw - r.m.tw * t) / 2, by = y + ch - 20 - r.m.th * t;
   ctx.fillStyle = 'rgba(0,0,0,0.12)';
-  r.m.mask.forEach((row, ty) => [...row].forEach((c, tx) => { if (c === '#') ctx.fillRect((bx + tx * 16) * S, (by + ty * 16) * S, 16 * S, 16 * S); }));
+  r.m.mask.forEach((row, ty) => [...row].forEach((c, tx) => { if (c === '#') ctx.fillRect((bx + tx * t) * S, (by + ty * t) * S, t * S, t * S); }));
   ctx.fillStyle = 'rgba(255,220,60,0.5)';
-  ctx.fillRect((bx + r.m.door[0] * 16 + 4) * S, (by + r.m.door[1] * 16 + 4) * S, 8 * S, 8 * S);
+  ctx.fillRect((bx + r.m.door[0] * t + t / 4) * S, (by + r.m.door[1] * t + t / 4) * S, (t / 2) * S, (t / 2) * S);
   ctx.drawImage(r.img, (x + (cw - r.img.width) / 2) * S, (y + ch - 20 - r.img.height + 1) * S, r.img.width * S, r.img.height * S);
   ctx.fillStyle = '#14101c'; ctx.font = `${10 * S}px sans-serif`;
   ctx.fillText(`${i + 1}. ${r.label}`, (x + 4) * S, (y + ch - 6) * S);

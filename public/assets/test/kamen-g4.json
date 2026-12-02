@@ -1,0 +1,13 @@
+{
+ "image": "kamen-g4.png",
+ "size": [
+  64,
+  64
+ ],
+ "anchor": [
+  32,
+  60
+ ],
+ "source": "kamen-gen4.png",
+ "pixelBlock": 1
+}

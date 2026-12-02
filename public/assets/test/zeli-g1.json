@@ -1,0 +1,13 @@
+{
+ "image": "zeli-g1.png",
+ "size": [
+  32,
+  32
+ ],
+ "anchor": [
+  16,
+  28
+ ],
+ "source": "zeli-gen1.png",
+ "pixelBlock": 1
+}

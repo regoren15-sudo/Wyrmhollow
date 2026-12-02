@@ -1,0 +1,14 @@
+﻿{
+    "pixelBlock":  1,
+    "anchor":  [
+                   128,
+                   250
+               ],
+    "source":  "chalupa-gen6.png",
+    "size":  [
+                 256,
+                 256
+             ],
+    "image":  "chalupa-g6.png"
+}
+

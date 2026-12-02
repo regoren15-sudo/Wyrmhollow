@@ -1,0 +1,13 @@
+{
+ "image": "vetve-g2.png",
+ "size": [
+  48,
+  48
+ ],
+ "anchor": [
+  24,
+  44
+ ],
+ "source": "vetve-gen2.png",
+ "pixelBlock": 1
+}

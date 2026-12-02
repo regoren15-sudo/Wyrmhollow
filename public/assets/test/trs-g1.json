@@ -1,0 +1,13 @@
+{
+ "image": "trs-g1.png",
+ "size": [
+  32,
+  32
+ ],
+ "anchor": [
+  16,
+  28
+ ],
+ "source": "trs-gen1.png",
+ "pixelBlock": 1
+}

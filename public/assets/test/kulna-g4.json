@@ -1,0 +1,13 @@
+{
+    "pixelBlock":  1,
+    "anchor":  [
+                   128,
+                   250
+               ],
+    "source":  "kulna-gen4.png",
+    "size":  [
+                 256,
+                 256
+             ],
+    "image":  "kulna-g4.png"
+}

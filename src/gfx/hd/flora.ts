@@ -186,6 +186,24 @@ function shadowFrom(mask: Uint8Array, w: number, h: number, ax: number, _ay: num
   return { w: sw, h: sh, data: out, dx: x0, dy: y0 };
 }
 
+/**
+ * A tree from a finished picture (external PNG, already outlined and in the palette) with the foot of its
+ * trunk at (ax, ay): the ground shadow is built like for the drawn trees, from the crown (the rows above
+ * the trunk, where the silhouette gets wide) and a trunk stripe.
+ */
+export function treeFromImage(p: Pix, ax: number, ay: number, r = 0.4): Sprite {
+  const widths: number[] = [];
+  for (let y = 0; y < p.h; y++) { let n = 0; for (let x = 0; x < p.w; x++) if (p.data[(y * p.w + x) * 4 + 3] > 127) n++; widths.push(n); }
+  const widest = Math.max(...widths);
+  let crownBottom = ay;
+  while (crownBottom > 0 && widths[crownBottom] < widest * 0.35) crownBottom--;
+  const trunk = widths.slice(crownBottom + 1, ay - 2).filter((n) => n > 0).sort((a, b) => a - b);
+  const trunkW = trunk.length ? trunk[trunk.length >> 1] : 4;
+  const mask = new Uint8Array(p.w * p.h);
+  for (let y = 0; y <= crownBottom; y++) for (let x = 0; x < p.w; x++) if (p.data[(y * p.w + x) * 4 + 3] > 127) mask[y * p.w + x] = 1;
+  return { pix: p, ax, ay, shadow: shadowFrom(mask, p.w, p.h, ax, ay, (y) => ay - y, trunkW), r };
+}
+
 function finish(p: Pix, ax: number, ay: number, mask: Uint8Array | null, heightOf: (y: number) => number, trunkW: number, r: number): Sprite {
   const shadow = mask ? shadowFrom(mask, p.w, p.h, ax, ay, heightOf, trunkW) : undefined;
   return { pix: snap(p.outlined()), ax: ax + 1, ay: ay + 1, shadow, r };

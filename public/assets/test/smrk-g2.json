@@ -1,0 +1,13 @@
+{
+ "image": "smrk-g2.png",
+ "size": [
+  208,
+  208
+ ],
+ "anchor": [
+  104,
+  204
+ ],
+ "source": "smrk-gen2.png",
+ "pixelBlock": 1
+}

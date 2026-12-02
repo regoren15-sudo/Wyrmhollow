@@ -1,0 +1,13 @@
+{
+    "pixelBlock":  1,
+    "anchor":  [
+                   128,
+                   250
+               ],
+    "source":  "kovarna-gen4.png",
+    "size":  [
+                 256,
+                 256
+             ],
+    "image":  "kovarna-g4.png"
+}
