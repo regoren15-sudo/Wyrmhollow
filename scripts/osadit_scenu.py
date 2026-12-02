@@ -40,7 +40,7 @@ shutil.copy(S + '-skupiny.png', P + '-skupiny.png')
 m = json.load(open(S + '.json', encoding='utf-8'))
 old = json.load(open(P + '.json', encoding='utf-8')) if os.path.exists(P + '.json') else {}
 n = os.path.basename(P)
-m.update(image=n + '.png', labels=n + '-skupiny.png', source=f'{o.scene}-klein1.png' if o.stavba else 'vzor',
+m.update(image=n + '.png', labels=n + '-skupiny.png', source=f'{o.scene}-klein1.png' if o.stavba else old.get('source', 'vzor'),
          split={'veci': n + '-veci.png', 'vzor': n + '-vzor.png'})
 for k in ('windows', 'windowsFrom', 'objects', 'objectsNote', 'mask', 'hide'):
     if k in old and (k != 'windows' or old.get('windowsFrom') == 'obrazek'):
